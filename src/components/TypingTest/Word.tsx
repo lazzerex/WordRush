@@ -14,7 +14,7 @@ interface WordProps {
   wordStatus: WordStatus;
 }
 
-export const Word: React.FC<WordProps> = ({
+const WordComponent: React.FC<WordProps> = ({
   word,
   index,
   currentWordIndex,
@@ -91,3 +91,24 @@ export const Word: React.FC<WordProps> = ({
     </span>
   );
 };
+
+const areWordPropsEqual = (prev: WordProps, next: WordProps): boolean => {
+  const prevIsCurrent = prev.index === prev.currentWordIndex;
+  const nextIsCurrent = next.index === next.currentWordIndex;
+  const prevIsPast = prev.index < prev.currentWordIndex;
+  const nextIsPast = next.index < next.currentWordIndex;
+
+  if (
+    prev.word !== next.word ||
+    prev.index !== next.index ||
+    prevIsCurrent !== nextIsCurrent ||
+    prevIsPast !== nextIsPast ||
+    prev.wordStatus !== next.wordStatus
+  ) {
+    return false;
+  }
+
+  return nextIsCurrent ? prev.currentInput === next.currentInput : true;
+};
+
+export const Word = React.memo(WordComponent, areWordPropsEqual);

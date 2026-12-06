@@ -11,6 +11,7 @@ import { TestResults } from './TypingTest/TestResults';
 import { generateRandomWords, calculateStats } from './TypingTest/helpers';
 import type { DurationOption, WordStatus, KeystrokeData } from './TypingTest/types';
 import { broadcastCoinsEvent } from '@/lib/ui-events';
+import { getStoredThemePreference } from '@/lib/theme';
 import { generateRuntimeUuid } from '@/lib/uuid';
 import { useSupabase } from '@/components/SupabaseProvider';
 
@@ -148,29 +149,27 @@ const TypingTest: React.FC<TypingTestProps> = ({ onOpenMenu }) => {
 
   // Timer effect
   useEffect(() => {
-    let interval: NodeJS.Timeout | undefined;
-
-    if (testActive && timeLeft > 0) {
-      interval = setInterval(() => {
-        setTimeLeft((prevTime) => {
-          const newTime = prevTime - 1;
-          if (newTime <= 0) {
-            clearInterval(interval);
-            // Stop accepting keystrokes immediately when timer hits 0
-            setTestActive(false);
-            // Complete test in next tick to ensure state is updated
-            setTimeout(() => completeTest(), 0);
-            return 0;
-          }
-          return newTime;
-        });
-      }, 1000);
+    if (!testActive) {
+      return;
     }
 
+    const interval = setInterval(() => {
+      setTimeLeft((prevTime) => {
+        const newTime = prevTime - 1;
+        if (newTime <= 0) {
+          clearInterval(interval);
+          setTestActive(false);
+          setTimeout(() => completeTest(), 0);
+          return 0;
+        }
+        return newTime;
+      });
+    }, 1000);
+
     return () => {
-      if (interval) clearInterval(interval);
+      clearInterval(interval);
     };
-  }, [testActive, timeLeft]);
+  }, [testActive]);
 
   // Initialize test with words
   const initializeTest = (words: string[], duration: DurationOption) => {
@@ -280,7 +279,7 @@ const TypingTest: React.FC<TypingTestProps> = ({ onOpenMenu }) => {
           expectedWords: wordsToTypeRef.current,
           duration: selectedDuration,
           startTime: testStartTimeRef.current,
-          theme: 'monkeytype-inspired',
+          theme: getStoredThemePreference()?.themeName || 'monkeytype-inspired',
           language: selectedLanguage,
         }),
       });
@@ -387,7 +386,8 @@ const TypingTest: React.FC<TypingTestProps> = ({ onOpenMenu }) => {
     const value = e.target.value;
 
     // Start test on first keystroke
-    if (!testActive && !testComplete) {
+    const isStarting = !testActive && !testComplete;
+    if (isStarting) {
       setTestActive(true);
       testStartTimeRef.current = Date.now();
       keystrokesRef.current = [];
@@ -395,17 +395,26 @@ const TypingTest: React.FC<TypingTestProps> = ({ onOpenMenu }) => {
     }
 
     // Track keystroke for server validation
-    if (testActive && value.length > currentInput.length) {
-      const newChar = value[value.length - 1];
-      const currentWord = wordsToType[currentWordIndex];
-      const expectedChar = currentWord[value.length - 1];
+    if (testActive || isStarting) {
+      if (value.length > currentInput.length) {
+        const newChar = value[value.length - 1];
+        const currentWord = wordsToType[currentWordIndex] ?? '';
+        const expectedChar = currentWord[value.length - 1];
 
-      keystrokesRef.current.push({
-        timestamp: Date.now(),
-        key: newChar,
-        wordIndex: currentWordIndex,
-        isCorrect: newChar === expectedChar,
-      });
+        keystrokesRef.current.push({
+          timestamp: Date.now(),
+          key: newChar,
+          wordIndex: currentWordIndex,
+          isCorrect: newChar === expectedChar,
+        });
+      } else if (value.length < currentInput.length) {
+        keystrokesRef.current.push({
+          timestamp: Date.now(),
+          key: 'Backspace',
+          wordIndex: currentWordIndex,
+          isCorrect: true,
+        });
+      }
     }
 
     // Check if user pressed space (word complete)

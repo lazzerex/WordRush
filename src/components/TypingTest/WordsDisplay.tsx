@@ -83,7 +83,7 @@ export const WordsDisplay: React.FC<WordsDisplayProps> = ({
 
   useLayoutEffect(() => {
     measureLines();
-  }, [measureLines, wordsToType, currentInput, currentWordIndex, wordStatus]);
+  }, [measureLines, wordsToType]);
 
   useEffect(() => {
     if (!viewportRef.current || typeof ResizeObserver === 'undefined') {

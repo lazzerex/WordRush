@@ -73,11 +73,10 @@ export default function AccountClient({ user }: AccountClientProps) {
     try {
       await supabase.auth.signOut();
 
-      // Do NOT reload. Rely on the global auth listener (e.g. in Navigation) to update UI.
-      // Show a small success toast (brief) and stop loading.
       setShowConfirm(false);
-      setShowToast({ message: 'Signed out', type: 'success' });
-      setTimeout(() => setShowToast(null), 2500);
+      setLoading(false);
+      router.push('/');
+      router.refresh();
     } catch (err) {
       console.error('Error signing out:', err);
       setShowToast({ message: 'Sign out failed', type: 'error' });
