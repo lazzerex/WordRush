@@ -78,9 +78,17 @@ export default function AdminDashboard() {
   const [results, setResults] = useState<Result[]>([]);
   const [logs, setLogs] = useState<AuditLog[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
+  const [debouncedSearchQuery, setDebouncedSearchQuery] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearchQuery(searchQuery);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
 
   useEffect(() => {
     loadStats();
@@ -90,7 +98,7 @@ export default function AdminDashboard() {
     if (activeTab === 'users') loadUsers();
     if (activeTab === 'results') loadResults();
     if (activeTab === 'logs') loadLogs();
-  }, [activeTab, currentPage, searchQuery]);
+  }, [activeTab, currentPage, debouncedSearchQuery]);
 
   const loadStats = async () => {
     try {
@@ -120,7 +128,7 @@ export default function AdminDashboard() {
   const loadUsers = async () => {
     try {
       const response = await fetch(
-        `/api/admin/users?page=${currentPage}&pageSize=20&search=${searchQuery}`
+        `/api/admin/users?page=${currentPage}&pageSize=20&search=${encodeURIComponent(debouncedSearchQuery)}`
       );
       const data = await response.json();
       if (data.success) {
@@ -526,8 +534,8 @@ export default function AdminDashboard() {
                     <tr key={log.id} className="border-b border-zinc-800 hover:bg-zinc-800/30">
                       <td className="py-3 px-4">
                         <div>
-                          <div className="font-medium">{log.profiles.username}</div>
-                          <div className="text-xs text-zinc-500">{log.profiles.email}</div>
+                          <div className="font-medium">{log.profiles?.username || 'Unknown'}</div>
+                          <div className="text-xs text-zinc-500">{log.profiles?.email || ''}</div>
                         </div>
                       </td>
                       <td className="py-3 px-4">
@@ -596,7 +604,7 @@ function Pagination({ currentPage, totalPages, onPageChange }: any) {
       </span>
       <button
         onClick={() => onPageChange(currentPage + 1)}
-        disabled={currentPage === totalPages}
+        disabled={currentPage >= totalPages || totalPages <= 1}
         className="px-4 py-2 bg-zinc-700/50 hover:bg-zinc-700 disabled:opacity-50 disabled:cursor-not-allowed rounded-lg transition"
       >
         Next

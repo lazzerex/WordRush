@@ -3,6 +3,7 @@ import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { chatLimiter, checkRateLimit } from '@/lib/ratelimit';
 import { validateMessage, sanitizeMessage, MESSAGE_CONSTRAINTS } from '@/lib/chat';
+import { parsePositiveInt } from '@/lib/queryParams';
 import { logger } from '@/lib/logger';
 
 /**
@@ -198,7 +199,7 @@ export async function POST(request: NextRequest) {
 export async function GET(request: NextRequest) {
   try {
     const searchParams = request.nextUrl.searchParams;
-    const limit = parseInt(searchParams.get('limit') || '50');
+    const limit = parsePositiveInt(searchParams.get('limit'), 50, 100);
     const before = searchParams.get('before'); // For pagination
 
     // Create supabase client (works for both auth and anon)

@@ -40,6 +40,16 @@ export async function createTypingSession(
   }
 }
 
+export function parseRedisJson<T>(data: unknown): T | null {
+  if (data == null) {
+    return null;
+  }
+  if (typeof data === 'string') {
+    return JSON.parse(data) as T;
+  }
+  return data as T;
+}
+
 /**
  * Get typing test session
  */
@@ -49,13 +59,8 @@ export async function getTypingSession(sessionId: string): Promise<TypingSession
   }
 
   try {
-    const data = await redis.get<string>(`${SESSION_PREFIX}:${sessionId}`);
-
-    if (!data) {
-      return null;
-    }
-
-    return JSON.parse(data) as TypingSession;
+    const data = await redis.get<TypingSession | string>(`${SESSION_PREFIX}:${sessionId}`);
+    return parseRedisJson<TypingSession>(data);
   } catch (error) {
     logger.error('Error getting typing session:', error);
     return null;
@@ -122,7 +127,8 @@ export async function updateUserStreak(userId: string): Promise<UserStreak | nul
 
   try {
     const key = `${STREAK_PREFIX}:${userId}`;
-    const data = await redis.get<UserStreak>(key);
+    const rawData = await redis.get<UserStreak | string>(key);
+    const data = parseRedisJson<UserStreak>(rawData);
 
     const today = new Date().toISOString().split('T')[0];
     let streak: UserStreak;
@@ -180,13 +186,8 @@ export async function getUserStreak(userId: string): Promise<UserStreak | null> 
   }
 
   try {
-    const data = await redis.get<string>(`${STREAK_PREFIX}:${userId}`);
-
-    if (!data) {
-      return null;
-    }
-
-    return JSON.parse(data) as UserStreak;
+    const data = await redis.get<UserStreak | string>(`${STREAK_PREFIX}:${userId}`);
+    return parseRedisJson<UserStreak>(data);
   } catch (error) {
     logger.error('Error getting user streak:', error);
     return null;

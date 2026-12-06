@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { requireAdmin, logAdminAction } from '@/lib/admin';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { checkRateLimit, getRateLimitIdentifier, adminLimiter } from '@/lib/ratelimit';
+import { parsePositiveInt, sanitizeSearchFilter } from '@/lib/queryParams';
 import { logger } from '@/lib/logger';
 
 /**
@@ -76,9 +77,9 @@ export async function GET(request: NextRequest) {
     }
 
     const searchParams = request.nextUrl.searchParams;
-    const page = parseInt(searchParams.get('page') || '1');
-    const pageSize = parseInt(searchParams.get('pageSize') || '20');
-    const search = searchParams.get('search') || '';
+    const page = parsePositiveInt(searchParams.get('page'), 1, 10000);
+    const pageSize = parsePositiveInt(searchParams.get('pageSize'), 20, 100);
+    const search = sanitizeSearchFilter(searchParams.get('search') || '');
 
     const adminClient = createAdminClient();
 
@@ -189,16 +190,44 @@ export async function PATCH(request: NextRequest) {
     const body = await request.json();
     const { userId, updates } = body;
 
-    if (!userId) {
+    if (!userId || typeof userId !== 'string') {
       return NextResponse.json({ error: 'User ID is required' }, { status: 400 });
+    }
+
+    if (!updates || typeof updates !== 'object') {
+      return NextResponse.json({ error: 'Updates object is required' }, { status: 400 });
     }
 
     const adminClient = createAdminClient();
 
     // Only allow updating specific fields
-    const allowedUpdates: any = {};
-    if (updates.is_admin !== undefined) allowedUpdates.is_admin = updates.is_admin;
-    if (updates.coins !== undefined) allowedUpdates.coins = updates.coins;
+    const allowedUpdates: { is_admin?: boolean; coins?: number } = {};
+    if (updates.is_admin !== undefined) {
+      if (typeof updates.is_admin !== 'boolean') {
+        return NextResponse.json({ error: 'is_admin must be a boolean' }, { status: 400 });
+      }
+      if (userId === admin.userId && updates.is_admin === false) {
+        return NextResponse.json({ error: 'Cannot remove your own admin role' }, { status: 400 });
+      }
+      allowedUpdates.is_admin = updates.is_admin;
+    }
+    if (updates.coins !== undefined) {
+      if (
+        typeof updates.coins !== 'number' ||
+        !Number.isInteger(updates.coins) ||
+        updates.coins < 0
+      ) {
+        return NextResponse.json(
+          { error: 'coins must be a non-negative integer' },
+          { status: 400 }
+        );
+      }
+      allowedUpdates.coins = updates.coins;
+    }
+
+    if (Object.keys(allowedUpdates).length === 0) {
+      return NextResponse.json({ error: 'No valid updates provided' }, { status: 400 });
+    }
 
     const { data, error } = await adminClient
       .from('profiles')
