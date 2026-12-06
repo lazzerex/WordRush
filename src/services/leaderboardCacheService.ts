@@ -19,7 +19,6 @@ export async function addToLeaderboardCache(entry: {
   id: string;
   user_id: string;
   username: string;
-  email: string;
   wpm: number;
   accuracy: number;
   created_at: string;
@@ -48,7 +47,6 @@ export async function addToLeaderboardCache(entry: {
       id: entry.id,
       user_id: entry.user_id,
       username: entry.username,
-      email: entry.email,
       wpm: entry.wpm,
       accuracy: entry.accuracy,
       created_at: entry.created_at,
@@ -141,7 +139,6 @@ export async function getLeaderboardFromCache(
             id: String(entryData.id || ''),
             user_id: String(entryData.user_id || ''),
             username: String(entryData.username || 'Unknown'),
-            email: String(entryData.email || ''),
             wpm: Number(entryData.wpm || 0),
             accuracy: Number(entryData.accuracy || 0),
             created_at: String(entryData.created_at || new Date().toISOString()),
@@ -280,7 +277,6 @@ export async function refreshLeaderboardCache(duration: number): Promise<void> {
         id: entry.id,
         user_id: entry.user_id,
         username: entry.username,
-        email: entry.email,
         wpm: entry.wpm,
         accuracy: entry.accuracy,
         created_at: entry.created_at,

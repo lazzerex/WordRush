@@ -27,8 +27,7 @@ async function fetchLeaderboardBatch(
         accuracy,
         created_at,
         profiles!user_id (
-          username,
-          email
+          username
         )
       `,
       { count: 'exact' }
@@ -73,21 +72,18 @@ async function fetchLeaderboardBatch(
 export function mapLeaderboardEntries(
   rawEntries: any[],
   offset: number,
-  profileMap: Record<string, { username?: string; email?: string }>
+  profileMap: Record<string, { username?: string }>
 ): LeaderboardEntry[] {
   return rawEntries.map((entry: any, index: number) => {
     const usernameFromJoin = entry.profiles?.username;
-    const emailFromJoin = entry.profiles?.email;
     const profile = profileMap[entry.user_id] || {};
 
     const username = usernameFromJoin || profile.username || `User ${entry.user_id?.slice(0, 8)}`;
-    const email = emailFromJoin || profile.email || '';
 
     return {
       id: entry.id,
       user_id: entry.user_id,
       username,
-      email,
       wpm: entry.wpm,
       accuracy: entry.accuracy,
       created_at: entry.created_at,
@@ -110,12 +106,12 @@ export async function getLeaderboardPaginated(
 
   const userIds = Array.from(new Set(rawEntries.map((entry) => entry.user_id).filter(Boolean)));
 
-  let profileMap: Record<string, { username?: string; email?: string }> = {};
+  let profileMap: Record<string, { username?: string }> = {};
 
   if (userIds.length > 0) {
     const { data: profilesData, error: profilesError } = await supabase
       .from('profiles')
-      .select('id, username, email')
+      .select('id, username')
       .in('id', userIds);
 
     if (!profilesError && profilesData) {
@@ -123,11 +119,10 @@ export async function getLeaderboardPaginated(
         (acc, profile) => {
           acc[profile.id] = {
             username: profile.username,
-            email: profile.email,
           };
           return acc;
         },
-        {} as Record<string, { username?: string; email?: string }>
+        {} as Record<string, { username?: string }>
       );
     }
   }
@@ -237,8 +232,7 @@ export function subscribeToLeaderboard(
             accuracy,
             created_at,
             profiles:user_id (
-              username,
-              email
+              username
             )
           `)
           .eq('id', payload.new.id)
@@ -246,13 +240,11 @@ export function subscribeToLeaderboard(
 
         if (userData) {
           const username = (userData as any).profiles?.username || 'Anonymous';
-          const email = (userData as any).profiles?.email || '';
 
           callback({
             id: userData.id,
             user_id: userData.user_id,
             username: username,
-            email: email,
             wpm: userData.wpm,
             accuracy: userData.accuracy,
             created_at: userData.created_at,

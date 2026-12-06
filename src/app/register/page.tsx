@@ -6,6 +6,7 @@ import Navigation from '@/components/Navigation';
 import AppLink from '@/components/AppLink';
 import { UserPlus, CheckCircle2, ArrowLeft, Eye, EyeOff } from 'lucide-react';
 import { broadcastLoadingEvent } from '@/lib/ui-events';
+import { getSafeRedirectPath } from '@/lib/redirect';
 import { useSupabase } from '@/components/SupabaseProvider';
 
 function RegisterPageContent() {
@@ -21,7 +22,7 @@ function RegisterPageContent() {
   const [success, setSuccess] = useState(false);
   const router = useRouter();
   const searchParams = useSearchParams();
-  const returnTo = searchParams.get('returnTo') || '/account';
+  const returnTo = getSafeRedirectPath(searchParams.get('returnTo'), '/account');
   const { supabase } = useSupabase();
 
   const handleRegister = async (e: React.FormEvent) => {

@@ -254,7 +254,6 @@ export const TestResults: React.FC<TestResultsProps> = ({
           id: latestResultId,
           user_id: latestResultUserId || 'current-user',
           username: 'You',
-          email: '',
           wpm,
           accuracy,
           created_at: latestResultCreatedAt || new Date().toISOString(),

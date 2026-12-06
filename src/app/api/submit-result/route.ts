@@ -565,7 +565,7 @@ export async function POST(request: NextRequest) {
       // Fetch username for cache
       const { data: profileData } = await adminClient
         .from('profiles')
-        .select('username, email')
+        .select('username')
         .eq('id', user.id)
         .single();
 
@@ -573,7 +573,6 @@ export async function POST(request: NextRequest) {
         id: data.id,
         user_id: user.id,
         username: profileData?.username || `User ${user.id.slice(0, 8)}`,
-        email: profileData?.email || '',
         wpm,
         accuracy,
         created_at: data.created_at || new Date().toISOString(),

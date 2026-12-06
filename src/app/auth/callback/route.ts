@@ -1,12 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@supabase/ssr';
+import { getSafeRedirectPath } from '@/lib/redirect';
 
 export async function GET(request: NextRequest) {
   const requestUrl = new URL(request.url);
   const code = requestUrl.searchParams.get('code');
   const authError = requestUrl.searchParams.get('error');
-  const nextParam = requestUrl.searchParams.get('next');
-  const redirectPath = nextParam && nextParam.startsWith('/') ? nextParam : '/account';
+  const redirectPath = getSafeRedirectPath(requestUrl.searchParams.get('next'), '/account');
   const redirectUrl = new URL(redirectPath, requestUrl.origin);
 
   if (authError) {
