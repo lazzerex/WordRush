@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import { Inter, Roboto_Mono } from 'next/font/google';
+import localFont from 'next/font/local';
 import { headers } from 'next/headers';
 import './globals.css';
 import ThemeInitializer from '@/components/ThemeInitializer';
@@ -7,10 +7,15 @@ import GlobalLoadingOverlay from '@/components/GlobalLoadingOverlay';
 import ClientRoot from '@/components/ClientRoot';
 import ChatBox from '@/components/ChatBoxLazy';
 
-const inter = Inter({ subsets: ['latin'] });
-const robotoMono = Roboto_Mono({
-  subsets: ['latin'],
-  weight: ['400', '700'],
+const inter = localFont({
+  src: './fonts/inter-latin.woff2',
+  weight: '100 900',
+  display: 'swap',
+});
+const robotoMono = localFont({
+  src: './fonts/roboto-mono-latin.woff2',
+  weight: '400 700',
+  display: 'swap',
   variable: '--font-roboto-mono',
 });
 
