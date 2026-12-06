@@ -94,7 +94,7 @@ export async function GET(request: NextRequest) {
         },
         timestamp: new Date(timestamp).toISOString(),
         environment: {
-          url: process.env.UPSTASH_REDIS_REST_URL?.substring(0, 30) + '...',
+          urlConfigured: !!process.env.UPSTASH_REDIS_REST_URL,
           tokenConfigured: !!process.env.UPSTASH_REDIS_REST_TOKEN,
         },
       },
@@ -105,7 +105,6 @@ export async function GET(request: NextRequest) {
       {
         success: false,
         error: 'Redis connection failed',
-        message: error instanceof Error ? error.message : 'Unknown error',
         details: {
           configured: isRedisConfigured(),
           timestamp: new Date().toISOString(),

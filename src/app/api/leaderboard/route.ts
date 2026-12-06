@@ -4,6 +4,7 @@ import {
   refreshLeaderboardCache,
 } from '@/services/leaderboardCacheService';
 import { getLeaderboardPaginated } from '@/lib/leaderboard';
+import { createClient } from '@/lib/supabase/server';
 import { checkRateLimit, getRateLimitIdentifier, leaderboardLimiter } from '@/lib/ratelimit';
 import { logger } from '@/lib/logger';
 
@@ -113,10 +114,11 @@ export async function GET(request: NextRequest) {
     if (result === null) {
       source = 'database';
       const offset = (page - 1) * pageSize;
-      result = await getLeaderboardPaginated(duration, pageSize, offset);
+      const supabase = await createClient();
+      result = await getLeaderboardPaginated(duration, pageSize, offset, supabase);
 
       // Refresh cache in background (non-blocking), only on database fallback path.
-      refreshLeaderboardCache(duration).catch((error) => {
+      refreshLeaderboardCache(duration, supabase).catch((error) => {
         logger.error('Error refreshing cache:', error);
       });
     }

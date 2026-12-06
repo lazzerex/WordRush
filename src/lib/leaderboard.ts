@@ -1,3 +1,4 @@
+import type { SupabaseClient } from '@supabase/supabase-js';
 import { createClient } from '@/lib/supabase/client';
 import type { LeaderboardEntry } from '@/types/leaderboard';
 import { logger } from '@/lib/logger';
@@ -10,9 +11,9 @@ interface RawLeaderboardResult {
 async function fetchLeaderboardBatch(
   duration: number,
   limit: number,
-  offset: number
+  offset: number,
+  supabase: SupabaseClient
 ): Promise<RawLeaderboardResult> {
-  const supabase = createClient();
   const rangeStart = offset;
   const rangeEnd = Math.max(offset + limit - 1, offset);
 
@@ -95,24 +96,36 @@ export function mapLeaderboardEntries(
 export async function getLeaderboardPaginated(
   duration: number,
   limit: number = 100,
-  offset: number = 0
+  offset: number = 0,
+  supabaseClient?: SupabaseClient
 ): Promise<{ entries: LeaderboardEntry[]; total: number }> {
-  const supabase = createClient();
-  const { entries: rawEntries, total } = await fetchLeaderboardBatch(duration, limit, offset);
+  const supabase = supabaseClient ?? createClient();
+  const { entries: rawEntries, total } = await fetchLeaderboardBatch(
+    duration,
+    limit,
+    offset,
+    supabase
+  );
 
   if (rawEntries.length === 0) {
     return { entries: [], total: 0 };
   }
 
-  const userIds = Array.from(new Set(rawEntries.map((entry) => entry.user_id).filter(Boolean)));
+  const missingProfileUserIds = Array.from(
+    new Set(
+      rawEntries
+        .filter((entry) => !entry.profiles?.username && entry.user_id)
+        .map((entry) => entry.user_id)
+    )
+  );
 
   let profileMap: Record<string, { username?: string }> = {};
 
-  if (userIds.length > 0) {
+  if (missingProfileUserIds.length > 0) {
     const { data: profilesData, error: profilesError } = await supabase
       .from('profiles')
       .select('id, username')
-      .in('id', userIds);
+      .in('id', missingProfileUserIds);
 
     if (!profilesError && profilesData) {
       profileMap = (profilesData as any[]).reduce(

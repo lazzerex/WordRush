@@ -144,10 +144,7 @@ export async function POST(request: NextRequest) {
 
     if (insertError) {
       logger.error('Error inserting chat message:', insertError);
-      return NextResponse.json(
-        { error: 'Failed to send message', details: insertError.message },
-        { status: 500 }
-      );
+      return NextResponse.json({ error: 'Failed to send message' }, { status: 500 });
     }
 
     return NextResponse.json({
@@ -156,10 +153,7 @@ export async function POST(request: NextRequest) {
     });
   } catch (error: any) {
     logger.error('Chat API error:', error);
-    return NextResponse.json(
-      { error: 'Internal server error', details: error.message },
-      { status: 500 }
-    );
+    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }
 
@@ -210,9 +204,16 @@ export async function GET(request: NextRequest) {
     // Create supabase client (works for both auth and anon)
     const supabase = await createClient();
 
+    const now = Date.now();
+    const guestCutoff = new Date(now - 60 * 60 * 1000).toISOString();
+    const authCutoff = new Date(now - 24 * 60 * 60 * 1000).toISOString();
+
     let query = supabase
       .from('chat_messages')
       .select('*')
+      .or(
+        `and(is_guest.eq.true,created_at.gte.${guestCutoff}),and(is_guest.eq.false,created_at.gte.${authCutoff})`
+      )
       .order('created_at', { ascending: false })
       .limit(Math.min(limit, 100)); // Cap at 100
 

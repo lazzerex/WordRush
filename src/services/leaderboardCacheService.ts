@@ -6,6 +6,7 @@ import {
   parseLeaderboardMember,
   isRedisConfigured,
 } from '@/lib/redis';
+import type { SupabaseClient } from '@supabase/supabase-js';
 import type { LeaderboardEntry } from '@/types/leaderboard';
 import { getLeaderboardPaginated } from '@/lib/leaderboard';
 import { logger } from '@/lib/logger';
@@ -243,7 +244,10 @@ export async function getUserRankFromCache(
  * Refresh the entire leaderboard cache from database
  * This should be called periodically or when cache is empty
  */
-export async function refreshLeaderboardCache(duration: number): Promise<void> {
+export async function refreshLeaderboardCache(
+  duration: number,
+  supabaseClient?: SupabaseClient
+): Promise<void> {
   if (!isRedisConfigured()) {
     return;
   }
@@ -252,7 +256,12 @@ export async function refreshLeaderboardCache(duration: number): Promise<void> {
     logger.info(`Refreshing leaderboard cache for duration ${duration}...`);
 
     // Fetch top entries from database
-    const { entries } = await getLeaderboardPaginated(duration, MAX_LEADERBOARD_SIZE, 0);
+    const { entries } = await getLeaderboardPaginated(
+      duration,
+      MAX_LEADERBOARD_SIZE,
+      0,
+      supabaseClient
+    );
 
     if (entries.length === 0) {
       logger.info(`No entries found for duration ${duration}`);

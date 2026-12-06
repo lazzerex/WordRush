@@ -466,10 +466,7 @@ export async function POST(request: NextRequest) {
     if (error) {
       await releaseReplayKey();
       logger.error('Database error inserting result:', error);
-      return NextResponse.json(
-        { error: 'Failed to save result', details: error?.message ?? 'Unknown insert error' },
-        { status: 500 }
-      );
+      return NextResponse.json({ error: 'Failed to save result' }, { status: 500 });
     }
 
     if (!data) {
