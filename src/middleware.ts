@@ -19,7 +19,7 @@ function buildCsp(nonce: string) {
     style-src 'self' 'unsafe-inline';
     img-src 'self' data: blob: https:;
     font-src 'self' data:;
-    connect-src 'self' ${process.env.NEXT_PUBLIC_SUPABASE_URL || ''} ${(process.env.NEXT_PUBLIC_SUPABASE_URL || '').replace('https://', 'wss://')} ${process.env.UPSTASH_REDIS_REST_URL || ''} ${sentryIngestOrigin()};
+    connect-src 'self' ${process.env.NEXT_PUBLIC_SUPABASE_URL || ''} ${(process.env.NEXT_PUBLIC_SUPABASE_URL || '').replace('https://', 'wss://')} ${sentryIngestOrigin()};
     object-src 'none';
     base-uri 'self';
     form-action 'self';
@@ -69,6 +69,11 @@ export async function middleware(request: NextRequest) {
     }
   );
 
+  const protectedRoutes = ['/account', '/admin', '/shop', '/customize'];
+  const isProtectedRoute = protectedRoutes.some((route) =>
+    request.nextUrl.pathname.startsWith(route)
+  );
+
   // Refreshing the auth token
   let user = null;
   try {
@@ -76,25 +81,25 @@ export async function middleware(request: NextRequest) {
 
     // If there's a refresh token error, clear the auth cookies
     if (error && error.message.includes('refresh_token_not_found')) {
-      const response = NextResponse.next({
-        request: {
-          headers: requestHeaders,
-        },
-      });
-
-      // Clear all Supabase auth cookies
       const cookiesToClear = request.cookies
         .getAll()
         .filter((cookie) => cookie.name.startsWith('sb-') || cookie.name.includes('auth-token'));
 
+      const response = isProtectedRoute
+        ? (() => {
+            const redirectUrl = new URL('/login', request.url);
+            redirectUrl.searchParams.set('returnTo', request.nextUrl.pathname);
+            return NextResponse.redirect(redirectUrl);
+          })()
+        : NextResponse.next({
+            request: {
+              headers: requestHeaders,
+            },
+          });
+
       cookiesToClear.forEach(({ name }) => {
         response.cookies.delete(name);
       });
-
-      // Redirect to login if trying to access protected routes
-      if (request.nextUrl.pathname.startsWith('/account')) {
-        return withCsp(NextResponse.redirect(new URL('/login', request.url)), nonce);
-      }
 
       return withCsp(response, nonce);
     }
@@ -106,11 +111,6 @@ export async function middleware(request: NextRequest) {
   }
 
   // Protect authenticated routes - redirect to login if not authenticated
-  const protectedRoutes = ['/account', '/admin', '/shop', '/customize'];
-  const isProtectedRoute = protectedRoutes.some((route) =>
-    request.nextUrl.pathname.startsWith(route)
-  );
-
   if (isProtectedRoute && !user) {
     const redirectUrl = new URL('/login', request.url);
     redirectUrl.searchParams.set('returnTo', request.nextUrl.pathname);

@@ -6,6 +6,7 @@ import {
   parseLeaderboardMember,
   isRedisConfigured,
 } from '@/lib/redis';
+import type { SupabaseClient } from '@supabase/supabase-js';
 import type { LeaderboardEntry } from '@/types/leaderboard';
 import { getLeaderboardPaginated } from '@/lib/leaderboard';
 import { logger } from '@/lib/logger';
@@ -19,7 +20,6 @@ export async function addToLeaderboardCache(entry: {
   id: string;
   user_id: string;
   username: string;
-  email: string;
   wpm: number;
   accuracy: number;
   created_at: string;
@@ -48,7 +48,6 @@ export async function addToLeaderboardCache(entry: {
       id: entry.id,
       user_id: entry.user_id,
       username: entry.username,
-      email: entry.email,
       wpm: entry.wpm,
       accuracy: entry.accuracy,
       created_at: entry.created_at,
@@ -141,7 +140,6 @@ export async function getLeaderboardFromCache(
             id: String(entryData.id || ''),
             user_id: String(entryData.user_id || ''),
             username: String(entryData.username || 'Unknown'),
-            email: String(entryData.email || ''),
             wpm: Number(entryData.wpm || 0),
             accuracy: Number(entryData.accuracy || 0),
             created_at: String(entryData.created_at || new Date().toISOString()),
@@ -246,7 +244,10 @@ export async function getUserRankFromCache(
  * Refresh the entire leaderboard cache from database
  * This should be called periodically or when cache is empty
  */
-export async function refreshLeaderboardCache(duration: number): Promise<void> {
+export async function refreshLeaderboardCache(
+  duration: number,
+  supabaseClient?: SupabaseClient
+): Promise<void> {
   if (!isRedisConfigured()) {
     return;
   }
@@ -255,7 +256,12 @@ export async function refreshLeaderboardCache(duration: number): Promise<void> {
     logger.info(`Refreshing leaderboard cache for duration ${duration}...`);
 
     // Fetch top entries from database
-    const { entries } = await getLeaderboardPaginated(duration, MAX_LEADERBOARD_SIZE, 0);
+    const { entries } = await getLeaderboardPaginated(
+      duration,
+      MAX_LEADERBOARD_SIZE,
+      0,
+      supabaseClient
+    );
 
     if (entries.length === 0) {
       logger.info(`No entries found for duration ${duration}`);
@@ -280,7 +286,6 @@ export async function refreshLeaderboardCache(duration: number): Promise<void> {
         id: entry.id,
         user_id: entry.user_id,
         username: entry.username,
-        email: entry.email,
         wpm: entry.wpm,
         accuracy: entry.accuracy,
         created_at: entry.created_at,

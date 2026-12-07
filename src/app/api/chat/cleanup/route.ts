@@ -1,6 +1,20 @@
+import { timingSafeEqual } from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { logger } from '@/lib/logger';
+
+function isValidCronAuth(authHeader: string | null, cronSecret: string | undefined): boolean {
+  if (!authHeader || !cronSecret) {
+    return false;
+  }
+  const expected = `Bearer ${cronSecret}`;
+  const providedBytes = Buffer.from(authHeader);
+  const expectedBytes = Buffer.from(expected);
+  if (providedBytes.length !== expectedBytes.length) {
+    return false;
+  }
+  return timingSafeEqual(providedBytes, expectedBytes);
+}
 
 /**
  * Cleanup expired chat messages
@@ -57,7 +71,7 @@ export async function GET(request: NextRequest) {
     const authHeader = request.headers.get('authorization');
     const cronSecret = process.env.CRON_SECRET;
 
-    if (!cronSecret || authHeader !== `Bearer ${cronSecret}`) {
+    if (!isValidCronAuth(authHeader, cronSecret)) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
@@ -71,8 +85,7 @@ export async function GET(request: NextRequest) {
       return NextResponse.json(
         {
           success: false,
-          error: error.message,
-          details: 'Failed to execute cleanup function',
+          error: 'Failed to execute cleanup function',
         },
         { status: 500 }
       );
@@ -94,7 +107,6 @@ export async function GET(request: NextRequest) {
       {
         success: false,
         error: 'Internal server error',
-        details: error.message,
       },
       { status: 500 }
     );

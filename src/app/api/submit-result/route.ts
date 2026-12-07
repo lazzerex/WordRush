@@ -4,7 +4,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { addToLeaderboardCache } from '@/services/leaderboardCacheService';
 import { checkRateLimit, getRateLimitIdentifier, testSubmissionLimiter } from '@/lib/ratelimit';
 import { updateUserStreak } from '@/lib/session';
-import { redis } from '@/lib/redis';
+import { isRedisConfigured, redis } from '@/lib/redis';
+import { validateSubmitResultPayload } from '@/lib/submitResultValidation';
 import { logger } from '@/lib/logger';
 
 interface KeystrokeEvent {
@@ -152,6 +153,22 @@ function calculateTimingVariance(keystrokes: { timestamp: number }[]) {
  *         description: Internal server error
  */
 export async function POST(request: NextRequest) {
+  let replayKey: string | null = null;
+  let replayKeyClaimed = false;
+  let resultPersisted = false;
+
+  const releaseReplayKey = async () => {
+    if (!replayKey || !replayKeyClaimed || resultPersisted || !isRedisConfigured()) {
+      return;
+    }
+    replayKeyClaimed = false;
+    try {
+      await redis.del(replayKey);
+    } catch (delError) {
+      logger.error('[ReplayProtection] Failed to release test ID:', delError);
+    }
+  };
+
   try {
     const supabase = await createClient();
     const adminClient = createAdminClient();
@@ -164,46 +181,6 @@ export async function POST(request: NextRequest) {
     if (authError || !user) {
       return NextResponse.json({ error: 'Unauthorized - Please log in' }, { status: 401 });
     }
-
-    const body = await request.json();
-    const {
-      testId,
-      keystrokes,
-      wordsTyped,
-      expectedWords,
-      duration,
-      startTime,
-      theme,
-      language = 'en',
-    } = body;
-
-    //Idempotency/replay protection with atomic operation
-    if (!testId || typeof testId !== 'string') {
-      logger.error('[ReplayProtection] Missing or invalid test ID');
-      return NextResponse.json({ error: 'Missing test ID' }, { status: 400 });
-    }
-
-    // Validate testId format (UUID v4)
-    const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-    if (!uuidRegex.test(testId)) {
-      logger.error('[ReplayProtection] Invalid test ID format:', testId);
-      return NextResponse.json({ error: 'Invalid test ID format' }, { status: 400 });
-    }
-
-    // Use Redis SET with NX for atomic check-and-set (prevents race conditions)
-    const testKey = `test:${user.id}:${testId}`;
-    logger.info('[ReplayProtection] Checking test ID:', testId);
-
-    // Use SET with options object, the classic ioredis/upstash style i guess
-    const wasSet = await redis.set(testKey, '1', { ex: 86400, nx: true });
-
-    if (!wasSet) {
-      logger.warn('[ReplayProtection] Duplicate submission detected for test:', testId);
-      logger.warn('[ReplayProtection] User:', user.id);
-      return NextResponse.json({ error: 'Test result already submitted' }, { status: 400 });
-    }
-
-    logger.info('[ReplayProtection] Test ID accepted:', testId);
 
     // Check rate limit (20 submissions per minute per user)
     const identifier = getRateLimitIdentifier(request, user.id);
@@ -227,18 +204,22 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Validate request data
-    if (!keystrokes || !Array.isArray(keystrokes)) {
-      return NextResponse.json({ error: 'Invalid keystroke data' }, { status: 400 });
+    const body = await request.json();
+    const payloadValidation = validateSubmitResultPayload(body ?? {});
+    if (!payloadValidation.valid) {
+      return NextResponse.json({ error: payloadValidation.error }, { status: 400 });
     }
 
-    if (!wordsTyped || !expectedWords || !duration || !startTime) {
-      return NextResponse.json({ error: 'Missing required fields' }, { status: 400 });
-    }
-
-    if (!Array.isArray(wordsTyped) || !Array.isArray(expectedWords)) {
-      return NextResponse.json({ error: 'Invalid word data' }, { status: 400 });
-    }
+    const {
+      testId,
+      keystrokes,
+      wordsTyped,
+      expectedWords,
+      duration,
+      startTime,
+      theme,
+      language = 'en',
+    } = body as SubmitResultRequest & { testId: string };
 
     // Verify keystroke timestamps are sequential and within test duration
 
@@ -440,6 +421,20 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Suspicious typing pattern' }, { status: 400 });
     }
 
+    replayKey = `test:${user.id}:${testId}`;
+    if (isRedisConfigured()) {
+      try {
+        const wasSet = await redis.set(replayKey, '1', { ex: 86400, nx: true });
+        if (!wasSet) {
+          logger.warn('[ReplayProtection] Duplicate submission detected for test:', testId);
+          return NextResponse.json({ error: 'Test result already submitted' }, { status: 400 });
+        }
+        replayKeyClaimed = true;
+      } catch (redisError) {
+        logger.error('[ReplayProtection] Redis unavailable, skipping replay guard:', redisError);
+      }
+    }
+
     //Insert validated result into database
     const { data, error } = (await adminClient
       .rpc('insert_validated_typing_result', {
@@ -469,20 +464,21 @@ export async function POST(request: NextRequest) {
     };
 
     if (error) {
+      await releaseReplayKey();
       logger.error('Database error inserting result:', error);
-      return NextResponse.json(
-        { error: 'Failed to save result', details: error?.message ?? 'Unknown insert error' },
-        { status: 500 }
-      );
+      return NextResponse.json({ error: 'Failed to save result' }, { status: 500 });
     }
 
     if (!data) {
+      await releaseReplayKey();
       logger.error('No data returned from insert_validated_typing_result');
       return NextResponse.json(
         { error: 'Failed to save result - no data returned' },
         { status: 500 }
       );
     }
+
+    resultPersisted = true;
 
     logger.info('[Success] Test result saved:', {
       testId,
@@ -565,7 +561,7 @@ export async function POST(request: NextRequest) {
       // Fetch username for cache
       const { data: profileData } = await adminClient
         .from('profiles')
-        .select('username, email')
+        .select('username')
         .eq('id', user.id)
         .single();
 
@@ -573,7 +569,6 @@ export async function POST(request: NextRequest) {
         id: data.id,
         user_id: user.id,
         username: profileData?.username || `User ${user.id.slice(0, 8)}`,
-        email: profileData?.email || '',
         wpm,
         accuracy,
         created_at: data.created_at || new Date().toISOString(),
@@ -609,6 +604,7 @@ export async function POST(request: NextRequest) {
       },
     });
   } catch (error) {
+    await releaseReplayKey();
     logger.error('Error in submit-result API:', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { requireAdmin, logAdminAction } from '@/lib/admin';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { checkRateLimit, getRateLimitIdentifier, adminLimiter } from '@/lib/ratelimit';
+import { parsePositiveInt } from '@/lib/queryParams';
 import { logger } from '@/lib/logger';
 
 /**
@@ -71,8 +72,8 @@ export async function GET(request: NextRequest) {
     }
 
     const searchParams = request.nextUrl.searchParams;
-    const page = parseInt(searchParams.get('page') || '1');
-    const pageSize = parseInt(searchParams.get('pageSize') || '50');
+    const page = parsePositiveInt(searchParams.get('page'), 1, 10000);
+    const pageSize = parsePositiveInt(searchParams.get('pageSize'), 50, 100);
 
     const adminClient = createAdminClient();
 

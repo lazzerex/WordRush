@@ -2,7 +2,6 @@ export interface LeaderboardEntry {
   id: string;
   user_id: string;
   username: string;
-  email: string;
   wpm: number;
   accuracy: number;
   created_at: string;

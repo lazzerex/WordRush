@@ -3,6 +3,7 @@ import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { chatLimiter, checkRateLimit } from '@/lib/ratelimit';
 import { validateMessage, sanitizeMessage, MESSAGE_CONSTRAINTS } from '@/lib/chat';
+import { parsePositiveInt } from '@/lib/queryParams';
 import { logger } from '@/lib/logger';
 
 /**
@@ -144,10 +145,7 @@ export async function POST(request: NextRequest) {
 
     if (insertError) {
       logger.error('Error inserting chat message:', insertError);
-      return NextResponse.json(
-        { error: 'Failed to send message', details: insertError.message },
-        { status: 500 }
-      );
+      return NextResponse.json({ error: 'Failed to send message' }, { status: 500 });
     }
 
     return NextResponse.json({
@@ -156,10 +154,7 @@ export async function POST(request: NextRequest) {
     });
   } catch (error: any) {
     logger.error('Chat API error:', error);
-    return NextResponse.json(
-      { error: 'Internal server error', details: error.message },
-      { status: 500 }
-    );
+    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }
 
@@ -204,15 +199,22 @@ export async function POST(request: NextRequest) {
 export async function GET(request: NextRequest) {
   try {
     const searchParams = request.nextUrl.searchParams;
-    const limit = parseInt(searchParams.get('limit') || '50');
+    const limit = parsePositiveInt(searchParams.get('limit'), 50, 100);
     const before = searchParams.get('before'); // For pagination
 
     // Create supabase client (works for both auth and anon)
     const supabase = await createClient();
 
+    const now = Date.now();
+    const guestCutoff = new Date(now - 60 * 60 * 1000).toISOString();
+    const authCutoff = new Date(now - 24 * 60 * 60 * 1000).toISOString();
+
     let query = supabase
       .from('chat_messages')
       .select('*')
+      .or(
+        `and(is_guest.eq.true,created_at.gte.${guestCutoff}),and(is_guest.eq.false,created_at.gte.${authCutoff})`
+      )
       .order('created_at', { ascending: false })
       .limit(Math.min(limit, 100)); // Cap at 100
 

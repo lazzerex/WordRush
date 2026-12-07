@@ -49,7 +49,14 @@ export async function GET(request: NextRequest) {
       .map((entry) => entry.word)
       .filter((word): word is string => Boolean(word && word.trim().length > 0));
 
-    return NextResponse.json({ words });
+    return NextResponse.json(
+      { words },
+      {
+        headers: {
+          'Cache-Control': 'public, s-maxage=3600, stale-while-revalidate=86400',
+        },
+      }
+    );
   } catch (err) {
     logger.error('[word-pool API] Unexpected error:', err);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });

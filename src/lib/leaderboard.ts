@@ -1,3 +1,4 @@
+import type { SupabaseClient } from '@supabase/supabase-js';
 import { createClient } from '@/lib/supabase/client';
 import type { LeaderboardEntry } from '@/types/leaderboard';
 import { logger } from '@/lib/logger';
@@ -10,9 +11,9 @@ interface RawLeaderboardResult {
 async function fetchLeaderboardBatch(
   duration: number,
   limit: number,
-  offset: number
+  offset: number,
+  supabase: SupabaseClient
 ): Promise<RawLeaderboardResult> {
-  const supabase = createClient();
   const rangeStart = offset;
   const rangeEnd = Math.max(offset + limit - 1, offset);
 
@@ -27,8 +28,7 @@ async function fetchLeaderboardBatch(
         accuracy,
         created_at,
         profiles!user_id (
-          username,
-          email
+          username
         )
       `,
       { count: 'exact' }
@@ -73,21 +73,18 @@ async function fetchLeaderboardBatch(
 export function mapLeaderboardEntries(
   rawEntries: any[],
   offset: number,
-  profileMap: Record<string, { username?: string; email?: string }>
+  profileMap: Record<string, { username?: string }>
 ): LeaderboardEntry[] {
   return rawEntries.map((entry: any, index: number) => {
     const usernameFromJoin = entry.profiles?.username;
-    const emailFromJoin = entry.profiles?.email;
     const profile = profileMap[entry.user_id] || {};
 
     const username = usernameFromJoin || profile.username || `User ${entry.user_id?.slice(0, 8)}`;
-    const email = emailFromJoin || profile.email || '';
 
     return {
       id: entry.id,
       user_id: entry.user_id,
       username,
-      email,
       wpm: entry.wpm,
       accuracy: entry.accuracy,
       created_at: entry.created_at,
@@ -99,35 +96,46 @@ export function mapLeaderboardEntries(
 export async function getLeaderboardPaginated(
   duration: number,
   limit: number = 100,
-  offset: number = 0
+  offset: number = 0,
+  supabaseClient?: SupabaseClient
 ): Promise<{ entries: LeaderboardEntry[]; total: number }> {
-  const supabase = createClient();
-  const { entries: rawEntries, total } = await fetchLeaderboardBatch(duration, limit, offset);
+  const supabase = supabaseClient ?? createClient();
+  const { entries: rawEntries, total } = await fetchLeaderboardBatch(
+    duration,
+    limit,
+    offset,
+    supabase
+  );
 
   if (rawEntries.length === 0) {
     return { entries: [], total: 0 };
   }
 
-  const userIds = Array.from(new Set(rawEntries.map((entry) => entry.user_id).filter(Boolean)));
+  const missingProfileUserIds = Array.from(
+    new Set(
+      rawEntries
+        .filter((entry) => !entry.profiles?.username && entry.user_id)
+        .map((entry) => entry.user_id)
+    )
+  );
 
-  let profileMap: Record<string, { username?: string; email?: string }> = {};
+  let profileMap: Record<string, { username?: string }> = {};
 
-  if (userIds.length > 0) {
+  if (missingProfileUserIds.length > 0) {
     const { data: profilesData, error: profilesError } = await supabase
       .from('profiles')
-      .select('id, username, email')
-      .in('id', userIds);
+      .select('id, username')
+      .in('id', missingProfileUserIds);
 
     if (!profilesError && profilesData) {
       profileMap = (profilesData as any[]).reduce(
         (acc, profile) => {
           acc[profile.id] = {
             username: profile.username,
-            email: profile.email,
           };
           return acc;
         },
-        {} as Record<string, { username?: string; email?: string }>
+        {} as Record<string, { username?: string }>
       );
     }
   }
@@ -237,8 +245,7 @@ export function subscribeToLeaderboard(
             accuracy,
             created_at,
             profiles:user_id (
-              username,
-              email
+              username
             )
           `)
           .eq('id', payload.new.id)
@@ -246,13 +253,11 @@ export function subscribeToLeaderboard(
 
         if (userData) {
           const username = (userData as any).profiles?.username || 'Anonymous';
-          const email = (userData as any).profiles?.email || '';
 
           callback({
             id: userData.id,
             user_id: userData.user_id,
             username: username,
-            email: email,
             wpm: userData.wpm,
             accuracy: userData.accuracy,
             created_at: userData.created_at,

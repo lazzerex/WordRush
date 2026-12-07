@@ -6,6 +6,7 @@ import Navigation from '@/components/Navigation';
 import AppLink from '@/components/AppLink';
 import { LogIn, ArrowLeft, Eye, EyeOff } from 'lucide-react';
 import { broadcastLoadingEvent } from '@/lib/ui-events';
+import { getSafeRedirectPath } from '@/lib/redirect';
 import { useSupabase } from '@/components/SupabaseProvider';
 
 function LoginPageContent() {
@@ -17,7 +18,7 @@ function LoginPageContent() {
   const [error, setError] = useState<string | null>(null);
   const router = useRouter();
   const searchParams = useSearchParams();
-  const returnTo = searchParams.get('returnTo') || '/account';
+  const returnTo = getSafeRedirectPath(searchParams.get('returnTo'), '/account');
   const { supabase } = useSupabase();
 
   const handleLogin = async (e: React.FormEvent) => {
