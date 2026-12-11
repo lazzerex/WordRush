@@ -11,7 +11,19 @@ import type { LeaderboardEntry } from '@/types/leaderboard';
 import { getLeaderboardPaginated } from '@/lib/leaderboard';
 import { logger } from '@/lib/logger';
 
-const MAX_LEADERBOARD_SIZE = 1000; // Keep top 1000 entries per duration
+const MAX_LEADERBOARD_SIZE = 1000;
+const ENTRY_TTL_SECONDS = 60 * 60 * 24 * 7;
+
+export function findStaleEntryIds(previousMembers: string[], nextEntryIds: Set<string>): string[] {
+  const stale: string[] = [];
+  for (const member of previousMembers) {
+    const { entryId } = parseLeaderboardMember(member);
+    if (entryId && !nextEntryIds.has(entryId)) {
+      stale.push(entryId);
+    }
+  }
+  return stale;
+}
 
 /**
  * Add a new typing result to the Redis leaderboard cache
@@ -37,13 +49,10 @@ export async function addToLeaderboardCache(entry: {
     const leaderboardKey = LEADERBOARD_KEYS.leaderboard(entry.duration);
     const entryKey = LEADERBOARD_KEYS.entry(entry.id);
 
-    // Use pipeline for atomic operations
     const pipeline = redis.pipeline();
 
-    // Add to sorted set
     pipeline.zadd(leaderboardKey, { score, member });
 
-    // Store full entry details in a hash
     pipeline.hset(entryKey, {
       id: entry.id,
       user_id: entry.user_id,
@@ -54,15 +63,27 @@ export async function addToLeaderboardCache(entry: {
       duration: entry.duration,
       language: entry.language || 'en',
     });
+    pipeline.expire(entryKey, ENTRY_TTL_SECONDS);
 
-    // Don't set TTL on entry hashes - they should persist as long as they're in the leaderboard
-    // The leaderboard sorted set will manage which entries are kept (via ZREMRANGEBYRANK)
-
-    // Trim leaderboard to top N entries
-    pipeline.zremrangebyrank(leaderboardKey, 0, -(MAX_LEADERBOARD_SIZE + 1));
-
-    // Execute all commands
     await pipeline.exec();
+
+    const evictedMembers = await redis.zrange<string[]>(
+      leaderboardKey,
+      0,
+      -(MAX_LEADERBOARD_SIZE + 1)
+    );
+
+    if (evictedMembers && evictedMembers.length > 0) {
+      const cleanupPipeline = redis.pipeline();
+      for (const evictedMember of evictedMembers) {
+        cleanupPipeline.zrem(leaderboardKey, evictedMember);
+        const { entryId } = parseLeaderboardMember(evictedMember);
+        if (entryId) {
+          cleanupPipeline.del(LEADERBOARD_KEYS.entry(entryId));
+        }
+      }
+      await cleanupPipeline.exec();
+    }
 
     logger.info(`✅ Added entry ${entry.id} to leaderboard cache for duration ${entry.duration}`);
   } catch (error) {
@@ -255,7 +276,6 @@ export async function refreshLeaderboardCache(
   try {
     logger.info(`Refreshing leaderboard cache for duration ${duration}...`);
 
-    // Fetch top entries from database
     const { entries } = await getLeaderboardPaginated(
       duration,
       MAX_LEADERBOARD_SIZE,
@@ -263,17 +283,25 @@ export async function refreshLeaderboardCache(
       supabaseClient
     );
 
+    const leaderboardKey = LEADERBOARD_KEYS.leaderboard(duration);
+    const previousMembers = ((await redis.zrange<string[]>(leaderboardKey, 0, -1)) || []).map(
+      String
+    );
+    const nextEntryIds = new Set(entries.map((entry) => entry.id));
+    const staleEntryIds = findStaleEntryIds(previousMembers, nextEntryIds);
+
+    const clearPipeline = redis.pipeline();
+    clearPipeline.del(leaderboardKey);
+    for (const staleId of staleEntryIds) {
+      clearPipeline.del(LEADERBOARD_KEYS.entry(staleId));
+    }
+    await clearPipeline.exec();
+
     if (entries.length === 0) {
       logger.info(`No entries found for duration ${duration}`);
       return;
     }
 
-    const leaderboardKey = LEADERBOARD_KEYS.leaderboard(duration);
-
-    // Clear existing cache
-    await redis.del(leaderboardKey);
-
-    // Add all entries
     const pipeline = redis.pipeline();
 
     for (const entry of entries) {
@@ -291,7 +319,7 @@ export async function refreshLeaderboardCache(
         created_at: entry.created_at,
         duration: duration,
       });
-      // Don't set TTL - entries persist as long as they're in the sorted set
+      pipeline.expire(entryKey, ENTRY_TTL_SECONDS);
     }
 
     await pipeline.exec();
@@ -304,9 +332,29 @@ export async function refreshLeaderboardCache(
   }
 }
 
-/**
- * Clear all leaderboard caches
- */
+export async function removeFromLeaderboardCache(entry: {
+  id: string;
+  user_id: string;
+  duration: number;
+}): Promise<void> {
+  if (!isRedisConfigured()) {
+    return;
+  }
+
+  try {
+    const leaderboardKey = LEADERBOARD_KEYS.leaderboard(entry.duration);
+    const member = createLeaderboardMember(entry.user_id, entry.id);
+    const entryKey = LEADERBOARD_KEYS.entry(entry.id);
+
+    const pipeline = redis.pipeline();
+    pipeline.zrem(leaderboardKey, member);
+    pipeline.del(entryKey);
+    await pipeline.exec();
+  } catch (error) {
+    logger.error('Error removing entry from leaderboard cache:', error);
+  }
+}
+
 export async function clearLeaderboardCache(): Promise<void> {
   if (!isRedisConfigured()) {
     return;
@@ -317,7 +365,16 @@ export async function clearLeaderboardCache(): Promise<void> {
 
     for (const duration of durations) {
       const leaderboardKey = LEADERBOARD_KEYS.leaderboard(duration);
-      await redis.del(leaderboardKey);
+      const members = ((await redis.zrange<string[]>(leaderboardKey, 0, -1)) || []).map(String);
+      const pipeline = redis.pipeline();
+      pipeline.del(leaderboardKey);
+      for (const member of members) {
+        const { entryId } = parseLeaderboardMember(member);
+        if (entryId) {
+          pipeline.del(LEADERBOARD_KEYS.entry(entryId));
+        }
+      }
+      await pipeline.exec();
     }
 
     logger.info('Cleared all leaderboard caches');

@@ -3,6 +3,7 @@ import { requireAdmin, logAdminAction } from '@/lib/admin';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { checkRateLimit, getRateLimitIdentifier, adminLimiter } from '@/lib/ratelimit';
 import { parsePositiveInt } from '@/lib/queryParams';
+import { removeFromLeaderboardCache } from '@/services/leaderboardCacheService';
 import { logger } from '@/lib/logger';
 
 /**
@@ -215,10 +216,18 @@ export async function DELETE(request: NextRequest) {
 
     const adminClient = createAdminClient();
 
-    // Delete result
-    const { error } = await adminClient.from('typing_results').delete().eq('id', resultId);
+    const { data: deletedResult, error } = await adminClient
+      .from('typing_results')
+      .delete()
+      .eq('id', resultId)
+      .select('id, user_id, duration')
+      .maybeSingle();
 
     if (error) throw error;
+
+    if (deletedResult) {
+      await removeFromLeaderboardCache(deletedResult);
+    }
 
     await logAdminAction(admin.userId, 'delete_result', 'result', resultId);
 
