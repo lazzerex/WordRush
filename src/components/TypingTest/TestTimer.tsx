@@ -13,13 +13,13 @@ export const TestTimer: React.FC<TestTimerProps> = ({ timeLeft }) => {
   return (
     <div className="text-center">
       <div
-        className={`text-6xl font-bold text-yellow-500 tracking-tight transition-smooth ${
-          timeLeft <= 10 ? 'animate-pulse-smooth text-red-400' : ''
+        className={`text-5xl sm:text-6xl font-bold tracking-tight tabular-nums transition-colors duration-150 ${
+          timeLeft <= 10 ? 'text-red-400' : 'text-yellow-500 wr-accent'
         }`}
       >
         {timeLeft}
       </div>
-      <div className="text-sm text-zinc-600 mt-2">seconds remaining</div>
+      <div className="text-sm text-zinc-400 wr-text-secondary mt-2">seconds remaining</div>
     </div>
   );
 };

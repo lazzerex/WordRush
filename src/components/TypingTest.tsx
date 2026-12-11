@@ -1,8 +1,9 @@
 'use client';
 
 import React, { useState, useEffect, useRef } from 'react';
+import { useRouter } from 'next/navigation';
 import { getWordPool } from '@/lib/wordPool';
-import { Menu, ShoppingBag, Palette, RotateCcw, Globe } from 'lucide-react';
+import { ShoppingBag, Palette, RotateCcw, Globe } from 'lucide-react';
 import Dock from './TypingTest/Dock';
 import { TestTimer } from './TypingTest/TestTimer';
 import { WordsDisplay } from './TypingTest/WordsDisplay';
@@ -22,12 +23,8 @@ const SUPPORTED_LANGUAGES = [
   { code: 'vi', label: 'Tiếng Việt (Beta)' },
 ];
 
-export interface TypingTestProps {
-  onOpenMenu?: () => void;
-}
-
-const TypingTest: React.FC<TypingTestProps> = ({ onOpenMenu }) => {
-  // Unique test ID for replay protection
+const TypingTest: React.FC = () => {
+  const router = useRouter();
   const testIdRef = useRef<string | null>(null);
 
   const { isInitialized } = useSupabase();
@@ -129,23 +126,6 @@ const TypingTest: React.FC<TypingTestProps> = ({ onOpenMenu }) => {
     // Generate a new testId for each test initialization
     generateNewTestId();
   }, [selectedDuration, selectedLanguage, isInitialized]);
-
-  // Handle menu open from logo (custom event)
-  useEffect(() => {
-    const handler = () => {
-      // Immediately stop any active test
-      if (testActive) {
-        setTestActive(false);
-      }
-
-      if (!overlayVisible) {
-        handleReset();
-      }
-      if (onOpenMenu) onOpenMenu();
-    };
-    window.addEventListener('wordrush:openMenu', handler);
-    return () => window.removeEventListener('wordrush:openMenu', handler);
-  }, [overlayVisible, onOpenMenu, testActive]);
 
   // Timer effect
   useEffect(() => {
@@ -503,10 +483,39 @@ const TypingTest: React.FC<TypingTestProps> = ({ onOpenMenu }) => {
     }
   }, [overlayVisible, testComplete]);
 
-  // Allow starting test by pressing any key
   useEffect(() => {
     if (!testActive && overlayVisible && !testComplete && !isLoadingWords && !wordPoolError) {
       const handleKeyDown = (e: KeyboardEvent) => {
+        if (e.ctrlKey || e.metaKey || e.altKey) {
+          return;
+        }
+        if (
+          e.key === 'Tab' ||
+          e.key === 'Escape' ||
+          e.key === 'Shift' ||
+          e.key === 'Control' ||
+          e.key === 'Alt' ||
+          e.key === 'Meta' ||
+          e.key === 'Enter' ||
+          e.key.startsWith('Arrow') ||
+          e.key.startsWith('F')
+        ) {
+          return;
+        }
+        const target = e.target as HTMLElement | null;
+        if (
+          target &&
+          (target.tagName === 'INPUT' ||
+            target.tagName === 'TEXTAREA' ||
+            target.tagName === 'SELECT' ||
+            target.tagName === 'BUTTON' ||
+            target.isContentEditable)
+        ) {
+          return;
+        }
+        if (e.key.length !== 1) {
+          return;
+        }
         setOverlayVisible(false);
         inputRef.current?.focus();
       };
@@ -519,81 +528,54 @@ const TypingTest: React.FC<TypingTestProps> = ({ onOpenMenu }) => {
 
   return (
     <div className="max-w-6xl mx-auto">
-      {/* Dock bar between header and typing area */}
-      <div className="flex justify-center mb-10">
+      <div className="flex justify-center mb-8">
         <Dock
           items={[
             {
-              icon: <Menu className="w-5 h-5 text-zinc-400" />,
-              label: 'Menu',
-              onClick: () => {
-                // Stop and reset the test, then open the menu
-                if (!overlayVisible) {
-                  handleReset();
-                }
-                if (onOpenMenu) onOpenMenu();
-              },
-              className: 'hover:bg-zinc-800',
-            },
-            {
-              icon: <ShoppingBag className="w-5 h-5 text-zinc-400" />,
+              icon: <ShoppingBag className="w-5 h-5" />,
               label: 'Shop',
-              onClick: () => (window.location.href = '/shop'),
-              className: 'hover:bg-zinc-800',
+              onClick: () => router.push('/shop'),
             },
             {
-              icon: <Palette className="w-5 h-5 text-zinc-400" />,
+              icon: <Palette className="w-5 h-5" />,
               label: 'Customize',
-              onClick: () => (window.location.href = '/customize'),
-              className: 'hover:bg-zinc-800',
+              onClick: () => router.push('/customize'),
             },
-            {
-              icon: <div className="w-px h-8 bg-zinc-800" />,
-              label: '',
-              onClick: () => {},
-              className: 'pointer-events-none bg-transparent border-none shadow-none',
-            },
+            { kind: 'divider' },
             ...([15, 30, 60, 120] as DurationOption[]).map((duration) => ({
               icon: (
                 <span
-                  className={`text-sm font-semibold ${selectedDuration === duration ? 'text-yellow-500' : 'text-zinc-500'}`}
+                  className={`text-sm font-semibold tabular-nums ${selectedDuration === duration ? 'text-yellow-400 wr-accent' : 'text-zinc-300'}`}
                 >
                   {duration}s
                 </span>
               ),
               label: `${duration} seconds`,
+              active: selectedDuration === duration,
               onClick: () => handleDurationChange(duration),
-              className: `${selectedDuration === duration ? 'bg-zinc-800 border-zinc-700' : 'hover:bg-zinc-800'}`,
+              className: selectedDuration === duration ? 'border-yellow-500/50 bg-zinc-800' : '',
             })),
+            { kind: 'divider' },
             {
-              icon: <div className="w-px h-8 bg-zinc-800" />,
-              label: '',
-              onClick: () => {},
-              className: 'pointer-events-none bg-transparent border-none shadow-none',
-            },
-            {
-              icon: <RotateCcw className="w-5 h-5 text-zinc-400" />,
+              icon: <RotateCcw className="w-5 h-5" />,
               label: 'Reset',
               onClick: handleReset,
-              className: 'hover:bg-zinc-800',
             },
             {
-              icon: <Globe className="w-5 h-5 text-zinc-400" />,
+              icon: <Globe className="w-5 h-5" />,
               label:
                 SUPPORTED_LANGUAGES.find((l) => l.code === selectedLanguage)?.label || 'Language',
               onClick: () => {
-                // Toggle to next language in SUPPORTED_LANGUAGES
                 const idx = SUPPORTED_LANGUAGES.findIndex((l) => l.code === selectedLanguage);
                 const nextIdx = (idx + 1) % SUPPORTED_LANGUAGES.length;
                 setSelectedLanguage(SUPPORTED_LANGUAGES[nextIdx].code);
               },
-              className: 'hover:bg-zinc-800',
             },
           ]}
           spring={{ mass: 0.1, stiffness: 150, damping: 12 }}
-          magnification={70}
+          magnification={62}
           distance={140}
-          baseItemSize={50}
+          baseItemSize={46}
         />
       </div>
 

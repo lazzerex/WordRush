@@ -109,28 +109,35 @@ export const WordsDisplay: React.FC<WordsDisplayProps> = ({
     <div className="relative">
       <div
         ref={containerRef}
-        className={`bg-zinc-800/30 rounded-2xl p-12 min-h-[280px] focus:outline-none cursor-text transition-smooth ${
-          !testActive
-            ? 'ring-2 ring-yellow-500/30 hover:ring-yellow-500/50'
-            : 'ring-2 ring-yellow-500/60'
+        className={`bg-zinc-800/40 border rounded-xl p-6 sm:p-10 min-h-[240px] sm:min-h-[280px] cursor-text transition-colors duration-150 ${
+          !testActive ? 'border-zinc-700/70 hover:border-yellow-500/40' : 'border-yellow-500/60'
         }`}
         onClick={onContainerClick}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            onContainerClick();
+          }
+        }}
         tabIndex={0}
       >
         <div
           ref={viewportRef}
-          className="text-3xl md:text-4xl leading-relaxed font-mono roboto-mono font-medium tracking-wide overflow-hidden relative"
+          className="text-2xl sm:text-3xl md:text-4xl leading-relaxed font-mono roboto-mono font-medium tracking-wide overflow-hidden relative"
           style={{
             height: `${lineHeightPx * 3}px`,
             lineHeight: `${lineHeightPx}px`,
           }}
         >
           {isLoadingWords ? (
-            <div className="h-full flex items-center justify-center text-zinc-600 animate-pulse">
+            <div className="h-full flex items-center justify-center text-zinc-400 text-lg animate-pulse">
               Loading word pool...
             </div>
           ) : wordPoolError ? (
-            <div className="h-full flex items-center justify-center text-red-400 text-center px-8">
+            <div
+              role="alert"
+              className="h-full flex items-center justify-center text-red-400 text-base sm:text-lg text-center px-4 sm:px-8"
+            >
               {wordPoolError}
             </div>
           ) : (
@@ -159,13 +166,12 @@ export const WordsDisplay: React.FC<WordsDisplayProps> = ({
           )}
         </div>
 
-        {/* Click to focus overlay */}
         {!testActive && overlayVisible && !isLoadingWords && !wordPoolError && (
-          <div className="absolute inset-0 flex items-center justify-center pointer-events-none animate-fadeIn">
-            <div className="bg-zinc-900/90 border border-yellow-500/40 rounded-xl px-6 py-3 backdrop-blur-sm transform transition-smooth hover:scale-105">
-              <div className="flex items-center gap-3 text-yellow-400/90">
-                <Keyboard className="w-5 h-5" />
-                <span className="text-base font-medium">Start typing</span>
+          <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+            <div className="bg-zinc-900/95 border border-yellow-500/40 rounded-xl px-5 py-2.5 shadow-lg">
+              <div className="flex items-center gap-2.5 text-yellow-400">
+                <Keyboard className="w-4 h-4" aria-hidden="true" />
+                <span className="text-sm sm:text-base font-medium">Start typing</span>
               </div>
             </div>
           </div>

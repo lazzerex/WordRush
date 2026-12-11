@@ -81,15 +81,15 @@ const StatsChart: React.FC<StatsChartProps> = ({
 
   return (
     <div
-      className={`max-w-5xl mx-auto transition-opacity duration-500 ${mounted ? 'opacity-100' : 'opacity-0'}`}
+      className={`max-w-5xl mx-auto transition-opacity duration-300 ${mounted ? 'opacity-100' : 'opacity-0'}`}
     >
-      {/* Main Stats Row - Compact */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
-        {/* WPM */}
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4 mb-4">
         <div className="bg-zinc-800/50 rounded-xl p-4 border border-zinc-700/50">
           <div className="text-zinc-400 text-xs uppercase tracking-wider mb-1">wpm</div>
-          <div className="text-5xl font-bold text-yellow-500 leading-none mb-2">{wpm}</div>
-          <div className="text-zinc-500 text-xs">
+          <div className="text-4xl sm:text-5xl font-bold text-yellow-500 leading-none mb-2 tabular-nums">
+            {wpm}
+          </div>
+          <div className="text-zinc-400 text-xs">
             {wpm >= 100
               ? 'Expert'
               : wpm >= 80
@@ -102,11 +102,12 @@ const StatsChart: React.FC<StatsChartProps> = ({
           </div>
         </div>
 
-        {/* Accuracy */}
         <div className="bg-zinc-800/50 rounded-xl p-4 border border-zinc-700/50">
           <div className="text-zinc-400 text-xs uppercase tracking-wider mb-1">acc</div>
-          <div className="text-4xl font-bold text-green-500 leading-none mb-2">{accuracy}%</div>
-          <div className="text-zinc-500 text-xs">
+          <div className="text-3xl sm:text-4xl font-bold text-green-400 leading-none mb-2 tabular-nums">
+            {accuracy}%
+          </div>
+          <div className="text-zinc-400 text-xs">
             {accuracy >= 95
               ? 'Excellent'
               : accuracy >= 90
@@ -117,61 +118,48 @@ const StatsChart: React.FC<StatsChartProps> = ({
           </div>
         </div>
 
-        {/* Test Type Info */}
         <div className="bg-zinc-800/50 rounded-xl p-4 border border-zinc-700/50">
           <div className="text-zinc-400 text-xs uppercase tracking-wider mb-1">test type</div>
-          <div className="text-xl font-semibold text-zinc-300 mb-1">time {duration}</div>
-          <div className="text-zinc-500 text-xs">english</div>
+          <div className="text-xl font-semibold text-zinc-200 mb-1 tabular-nums">
+            time {duration}s
+          </div>
+          <div className="text-zinc-400 text-xs">standard</div>
         </div>
 
-        {/* Additional Stats */}
         <div className="bg-zinc-800/50 rounded-xl p-4 border border-zinc-700/50">
           <div className="text-zinc-400 text-xs uppercase tracking-wider mb-1">raw</div>
-          <div className="text-xl font-semibold text-zinc-400 mb-1">{rawWpm}</div>
-          <div className="text-zinc-500 text-xs mt-2">
-            <span className="text-green-500">{correctChars}</span>
-            <span className="text-zinc-600">/</span>
-            <span className="text-red-500">{incorrectChars}</span>
-            <span className="text-zinc-600">/</span>
-            <span className="text-zinc-500">0</span>
-            <span className="text-zinc-600">/</span>
-            <span className="text-zinc-500">0</span>
+          <div className="text-xl font-semibold text-zinc-200 mb-1 tabular-nums">{rawWpm}</div>
+          <div className="text-zinc-400 text-xs mt-2 tabular-nums">
+            <span className="text-green-400">{correctChars}</span>
+            <span className="text-zinc-500">/</span>
+            <span className="text-red-400">{incorrectChars}</span>
           </div>
         </div>
       </div>
 
-      {/* Additional Metrics Row - Very Compact */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
+      <div className="grid grid-cols-3 gap-3 sm:gap-4 mb-5">
         <div className="bg-zinc-800/50 rounded-xl p-3 border border-zinc-700/50">
-          <div className="text-zinc-500 text-xs mb-1">characters</div>
-          <div className="text-yellow-500 font-semibold">
-            {correctChars}/{incorrectChars}/0/0
+          <div className="text-zinc-400 text-xs mb-1">characters</div>
+          <div className="text-yellow-500 font-semibold tabular-nums">
+            {correctChars}/{incorrectChars}
           </div>
         </div>
 
         <div className="bg-zinc-800/50 rounded-xl p-3 border border-zinc-700/50">
-          <div className="text-zinc-500 text-xs mb-1">consistency</div>
-          <div className="text-yellow-500 font-semibold">{consistency}%</div>
+          <div className="text-zinc-400 text-xs mb-1">consistency</div>
+          <div className="text-yellow-500 font-semibold tabular-nums">{consistency}%</div>
         </div>
 
         <div className="bg-zinc-800/50 rounded-xl p-3 border border-zinc-700/50">
-          <div className="text-zinc-500 text-xs mb-1">time</div>
-          <div className="text-yellow-500 font-semibold">{duration}s</div>
-        </div>
-
-        <div className="bg-zinc-800/50 rounded-xl p-3 border border-zinc-700/50">
-          <div className="text-zinc-500 text-xs mb-1 flex items-center gap-1">
-            <span>00:00:36</span>
-          </div>
-          <div className="text-yellow-500 font-semibold text-xs">session</div>
+          <div className="text-zinc-400 text-xs mb-1">time</div>
+          <div className="text-yellow-500 font-semibold tabular-nums">{duration}s</div>
         </div>
       </div>
 
-      {/* Chart Section - Compact */}
-      <div className="bg-zinc-800/50 rounded-xl p-6 border border-zinc-700/50">
+      <div className="bg-zinc-800/50 rounded-xl p-5 border border-zinc-700/50">
         <div className="flex items-center justify-between mb-4">
-          <h3 className="text-sm font-medium text-zinc-300">Speed Progression</h3>
-          <div className="text-xs text-zinc-500">Your WPM throughout the test</div>
+          <h3 className="text-sm font-medium text-zinc-200">Speed Progression</h3>
+          <div className="text-xs text-zinc-400">Estimated WPM trend</div>
         </div>
 
         {/* Chart */}

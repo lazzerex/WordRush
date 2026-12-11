@@ -393,29 +393,30 @@ export const TestResults: React.FC<TestResultsProps> = ({
   };
 
   return (
-    <div className="animate-scaleIn">
-      <div className="bg-zinc-800/30 rounded-2xl p-6 space-y-6">
+    <div className="animate-fadeIn">
+      <div className="bg-zinc-800/40 border border-zinc-700/60 rounded-xl p-5 sm:p-6 space-y-6">
         <div className="flex items-center justify-between gap-4">
-          <div className="text-left space-y-1 animate-fadeIn">
-            <h2 className="text-2xl font-bold text-zinc-50">Test Complete!</h2>
+          <div className="text-left space-y-1">
+            <h2 className="text-2xl font-bold text-zinc-100">Test Complete</h2>
             <p className="text-sm text-zinc-400">Your score is in. Check where you landed.</p>
           </div>
 
           <button
+            type="button"
             onClick={() => setShowLeaderboard((current) => !current)}
-            className="inline-flex items-center gap-2 rounded-xl border border-zinc-700 bg-zinc-900/60 px-3 py-2 text-xs font-semibold uppercase tracking-wider text-zinc-300 transition-smooth hover:border-zinc-500 hover:text-zinc-100"
+            className="inline-flex items-center gap-2 rounded-lg border border-zinc-700 bg-zinc-900/60 px-3 py-2 text-xs font-semibold uppercase tracking-wider text-zinc-300 transition-colors duration-150 hover:border-zinc-500 hover:text-zinc-100"
             aria-label={showLeaderboard ? 'Hide leaderboard' : 'Show leaderboard'}
             title={showLeaderboard ? 'Hide leaderboard' : 'Show leaderboard'}
           >
             {showLeaderboard ? (
               <>
-                <Globe className="w-3.5 h-3.5" />
+                <Globe className="w-3.5 h-3.5" aria-hidden="true" />
                 <span className="sr-only">Hide leaderboard</span>
               </>
             ) : (
               <>
-                <Eye className="w-3.5 h-3.5" />
-                Show leaderboard
+                <Eye className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>Show leaderboard</span>
               </>
             )}
           </button>
@@ -426,21 +427,24 @@ export const TestResults: React.FC<TestResultsProps> = ({
         >
           <div className="space-y-6">
             {isSaving && (
-              <div className="flex items-center justify-center gap-2 text-xs text-zinc-500 animate-fadeIn">
-                <RotateCcw className="w-3.5 h-3.5 animate-spin" />
-                Saving result…
+              <div className="flex items-center justify-center gap-2 text-xs text-zinc-400">
+                <RotateCcw className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                <span>Saving result…</span>
               </div>
             )}
             {!isSaving && saveFailed && (
-              <div className="flex items-center justify-center gap-3 rounded-xl border border-zinc-700 bg-zinc-900/60 px-3 py-2 text-xs text-zinc-400 animate-fadeIn">
+              <div
+                role="alert"
+                className="flex flex-wrap items-center justify-center gap-3 rounded-xl border border-zinc-700 bg-zinc-900/60 px-3 py-2 text-xs text-zinc-300"
+              >
                 <span>Result not saved to your account — the stats above are still yours.</span>
                 {onRetrySave && (
                   <button
                     type="button"
                     onClick={onRetrySave}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-600 px-2.5 py-1 font-semibold text-zinc-200 transition-smooth hover:border-zinc-500 hover:bg-zinc-800"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-600 px-2.5 py-1 font-semibold text-zinc-200 transition-colors duration-150 hover:border-zinc-500 hover:bg-zinc-800"
                   >
-                    <RotateCcw className="w-3 h-3" />
+                    <RotateCcw className="w-3 h-3" aria-hidden="true" />
                     Retry
                   </button>
                 )}
@@ -448,18 +452,20 @@ export const TestResults: React.FC<TestResultsProps> = ({
             )}
 
             {typeof coinsEarned === 'number' && coinsEarned > 0 && (
-              <div className="bg-yellow-500/10 border border-yellow-500/20 rounded-xl p-4 animate-fadeIn animation-delay-100">
+              <div className="bg-yellow-500/10 border border-yellow-500/20 rounded-xl p-4">
                 <div className="flex items-center justify-center gap-3">
-                  <Coins className="w-6 h-6 text-yellow-500" />
+                  <Coins className="w-6 h-6 text-yellow-500" aria-hidden="true" />
                   <div className="text-center">
-                    <div className="text-2xl font-bold text-yellow-500">+{coinsEarned} WRCoins</div>
-                    <div className="text-xs text-zinc-400">Great job! Keep it up!</div>
+                    <div className="text-2xl font-bold text-yellow-500 tabular-nums">
+                      +{coinsEarned} WRCoins
+                    </div>
+                    <div className="text-xs text-zinc-400">Added to your balance</div>
                   </div>
                 </div>
               </div>
             )}
 
-            <div className="animate-fadeIn animation-delay-200">
+            <div>
               <StatsChart
                 wpm={wpm}
                 accuracy={accuracy}
@@ -469,33 +475,32 @@ export const TestResults: React.FC<TestResultsProps> = ({
               />
             </div>
 
-            <div className="flex items-center justify-center gap-4 pt-2 animate-fadeIn animation-delay-400">
+            <div className="flex items-center justify-center gap-4 pt-2">
               <button
+                type="button"
                 onClick={onReset}
-                className="px-6 py-2.5 bg-yellow-600 text-zinc-900 rounded-xl hover:bg-yellow-500 transition-smooth font-medium flex items-center gap-2 hover:scale-105 hover:shadow-lg hover:shadow-yellow-500/30"
+                className="px-6 py-2.5 bg-yellow-500 text-zinc-950 rounded-lg hover:bg-yellow-400 transition-colors duration-150 font-semibold flex items-center gap-2 wr-accent-bg"
               >
-                <RotateCcw className="w-4 h-4" />
+                <RotateCcw className="w-4 h-4" aria-hidden="true" />
                 Try Again
               </button>
             </div>
           </div>
 
           {showLeaderboard && (
-            <div className="rounded-2xl border border-zinc-700/70 bg-zinc-900/50 p-4 md:p-5 animate-fadeIn">
+            <div className="rounded-xl border border-zinc-700/70 bg-zinc-900/50 p-4 md:p-5">
               <div className="mb-4 flex items-center justify-between gap-2">
                 <div>
-                  <p className="text-[11px] uppercase tracking-[0.2em] text-zinc-500">
-                    Live leaderboard
-                  </p>
-                  <h3 className="text-lg font-semibold text-zinc-100 flex items-center gap-2">
-                    <Trophy className="w-4 h-4 text-yellow-400" />
+                  <p className="text-xs font-medium text-zinc-400">Live leaderboard</p>
+                  <h3 className="text-lg font-semibold text-zinc-100 flex items-center gap-2 tabular-nums">
+                    <Trophy className="w-4 h-4 text-yellow-400" aria-hidden="true" />
                     {windowContext} {PREVIEW_SIZE} for {duration}s
                   </h3>
                 </div>
                 <div className="flex items-center gap-2">
                   <div className="min-h-[24px]">
                     {refreshingLeaderboard || updateHint === 'new' || removedRowsCount > 0 ? (
-                      <span className="inline-flex items-center rounded-full border border-zinc-700 bg-zinc-800/80 px-2.5 py-1 text-[10px] uppercase tracking-[0.14em] text-zinc-300">
+                      <span className="inline-flex items-center rounded-full border border-zinc-700 bg-zinc-800/80 px-2.5 py-1 text-xs text-zinc-300">
                         {refreshingLeaderboard || updateHint === 'updating'
                           ? 'Updating'
                           : updateHint === 'new'
@@ -508,10 +513,10 @@ export const TestResults: React.FC<TestResultsProps> = ({
                   <AppLink
                     href={`/leaderboard?duration=${duration}`}
                     loadingMessage="Loading leaderboard..."
-                    className="inline-flex items-center gap-1 rounded-lg border border-zinc-700 px-2.5 py-1.5 text-xs text-zinc-300 hover:text-zinc-100 hover:border-zinc-500 transition-smooth"
+                    className="inline-flex items-center gap-1 rounded-lg border border-zinc-700 px-2.5 py-1.5 text-xs text-zinc-300 hover:text-zinc-100 hover:border-zinc-500 transition-colors duration-150"
                   >
                     See full
-                    <ChevronRight className="w-3.5 h-3.5" />
+                    <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
                   </AppLink>
                 </div>
               </div>
@@ -527,7 +532,7 @@ export const TestResults: React.FC<TestResultsProps> = ({
                     ))}
                   </div>
                 ) : rowsToRender.length === 0 ? (
-                  <div className="rounded-xl border border-zinc-800 bg-zinc-900/50 p-4 text-sm text-zinc-500">
+                  <div className="rounded-xl border border-zinc-800 bg-zinc-900/50 p-4 text-sm text-zinc-400">
                     No scores yet. Set the first record.
                   </div>
                 ) : (
@@ -538,17 +543,17 @@ export const TestResults: React.FC<TestResultsProps> = ({
                     return (
                       <div
                         key={entry.id}
-                        className={`flex items-center justify-between rounded-xl border px-3 py-2.5 transition-smooth ${
+                        className={`flex items-center justify-between rounded-xl border px-3 py-2.5 transition-colors ${
                           highlighted
-                            ? 'border-yellow-500/60 bg-yellow-500/10 shadow-[0_0_0_1px_rgba(234,179,8,0.2)]'
+                            ? 'border-yellow-500/60 bg-yellow-500/10'
                             : delta?.type === 'insert'
-                              ? 'border-emerald-500/50 bg-emerald-500/10'
+                              ? 'border-green-500/40 bg-green-500/10'
                               : delta?.type === 'move'
-                                ? 'border-sky-500/50 bg-sky-500/10'
+                                ? 'border-yellow-500/40 bg-yellow-500/5'
                                 : 'border-zinc-800 bg-zinc-900/40'
                         }`}
                         style={{
-                          transitionDelay: `${index * 60}ms`,
+                          transitionDelay: prefersReducedMotion ? '0ms' : `${index * 40}ms`,
                           transitionDuration: prefersReducedMotion
                             ? '0ms'
                             : `${ROW_TRANSITION_MS}ms`,
@@ -557,7 +562,7 @@ export const TestResults: React.FC<TestResultsProps> = ({
                         <div className="min-w-0">
                           <div className="flex items-center gap-2 text-sm">
                             <span
-                              className={`font-semibold ${highlighted ? 'text-yellow-300' : 'text-zinc-300'}`}
+                              className={`font-semibold tabular-nums ${highlighted ? 'text-yellow-300' : 'text-zinc-300'}`}
                             >
                               #{entry.rank || '-'}
                             </span>
@@ -567,7 +572,7 @@ export const TestResults: React.FC<TestResultsProps> = ({
                               {highlighted ? 'You' : entry.username}
                             </span>
                           </div>
-                          <p className="text-[11px] text-zinc-500">
+                          <p className="text-xs text-zinc-400">
                             {highlighted
                               ? 'Latest run added to leaderboard'
                               : delta?.type === 'insert'
@@ -578,13 +583,13 @@ export const TestResults: React.FC<TestResultsProps> = ({
                           </p>
                         </div>
 
-                        <div className="text-right">
+                        <div className="text-right tabular-nums">
                           <div
                             className={`text-sm font-semibold ${highlighted ? 'text-yellow-300' : 'text-zinc-100'}`}
                           >
                             {entry.wpm} WPM
                           </div>
-                          <p className="text-[11px] text-zinc-500">{entry.accuracy}% acc</p>
+                          <p className="text-xs text-zinc-400">{entry.accuracy}% acc</p>
                         </div>
                       </div>
                     );
