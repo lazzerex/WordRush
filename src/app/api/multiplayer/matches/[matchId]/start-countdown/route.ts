@@ -1,5 +1,12 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
+import { verifyOrigin } from '@/lib/apiHandler';
+import {
+  checkRateLimit,
+  createRateLimitResponse,
+  generalLimiter,
+  getRateLimitIdentifier,
+} from '@/lib/ratelimit';
 import { logger } from '@/lib/logger';
 
 interface StartCountdownParams {
@@ -40,9 +47,13 @@ interface StartCountdownParams {
  *         description: Internal server error
  */
 export async function POST(
-  _request: Request,
+  request: Request,
   { params }: { params: Promise<StartCountdownParams> }
 ) {
+  if (!verifyOrigin(request)) {
+    return NextResponse.json({ error: 'Origin check failed' }, { status: 403 });
+  }
+
   const supabase = await createClient();
   const {
     data: { user },
@@ -50,6 +61,15 @@ export async function POST(
 
   if (!user) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
+
+  const rateLimitResult = await checkRateLimit(
+    generalLimiter,
+    getRateLimitIdentifier(request, user.id),
+    60
+  );
+  if (!rateLimitResult.success) {
+    return createRateLimitResponse(rateLimitResult);
   }
 
   const { matchId } = await params;

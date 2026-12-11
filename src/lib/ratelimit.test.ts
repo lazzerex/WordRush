@@ -1,0 +1,85 @@
+import type { Ratelimit } from '@upstash/ratelimit';
+import { describe, expect, it, vi } from 'vitest';
+import { checkRateLimit, createRateLimitResponse, getRateLimitIdentifier } from './ratelimit';
+
+describe('checkRateLimit fallback', () => {
+  it('enforces the in-memory limit when Redis limiter is null', async () => {
+    const id = `test-null-${Date.now()}-${Math.random()}`;
+    const first = await checkRateLimit(null, id, 2);
+    const second = await checkRateLimit(null, id, 2);
+    const third = await checkRateLimit(null, id, 2);
+
+    expect(first.success).toBe(true);
+    expect(first.remaining).toBe(1);
+    expect(second.success).toBe(true);
+    expect(second.remaining).toBe(0);
+    expect(third.success).toBe(false);
+    expect(third.remaining).toBe(0);
+    expect(third.error).toBeDefined();
+    expect(third.reset).toBeGreaterThan(Date.now());
+  });
+
+  it('isolates fallback buckets per identifier', async () => {
+    const idA = `test-a-${Date.now()}-${Math.random()}`;
+    const idB = `test-b-${Date.now()}-${Math.random()}`;
+
+    await checkRateLimit(null, idA, 1);
+    const blockedA = await checkRateLimit(null, idA, 1);
+    const allowedB = await checkRateLimit(null, idB, 1);
+
+    expect(blockedA.success).toBe(false);
+    expect(allowedB.success).toBe(true);
+  });
+
+  it('falls back to in-memory limiter when Redis throws', async () => {
+    const id = `test-err-${Date.now()}-${Math.random()}`;
+    const brokenLimiter = {
+      limit: vi.fn().mockRejectedValue(new Error('redis down')),
+    } as unknown as Ratelimit;
+
+    const first = await checkRateLimit(brokenLimiter, id, 1);
+    const second = await checkRateLimit(brokenLimiter, id, 1);
+
+    expect(first.success).toBe(true);
+    expect(second.success).toBe(false);
+  });
+});
+
+describe('getRateLimitIdentifier', () => {
+  it('prefers userId over IP headers', () => {
+    const req = new Request('http://localhost/api/test', {
+      headers: { 'x-forwarded-for': '203.0.113.10' },
+    });
+    expect(getRateLimitIdentifier(req, 'user-1')).toBe('user:user-1');
+  });
+
+  it('extracts trimmed first x-forwarded-for IP and falls back to x-real-ip or unknown', () => {
+    const forwarded = new Request('http://localhost/api/test', {
+      headers: { 'x-forwarded-for': ' 198.51.100.2 , 10.0.0.1 ' },
+    });
+    const realIp = new Request('http://localhost/api/test', {
+      headers: { 'x-real-ip': ' 192.0.2.5 ' },
+    });
+    const unknown = new Request('http://localhost/api/test');
+
+    expect(getRateLimitIdentifier(forwarded)).toBe('ip:198.51.100.2');
+    expect(getRateLimitIdentifier(realIp)).toBe('ip:192.0.2.5');
+    expect(getRateLimitIdentifier(unknown)).toBe('ip:unknown');
+  });
+});
+
+describe('createRateLimitResponse', () => {
+  it('returns 429 with Retry-After and rate limit headers', () => {
+    const res = createRateLimitResponse({
+      limit: 30,
+      remaining: 0,
+      reset: Date.now() + 15000,
+      error: 'Too many requests',
+    });
+
+    expect(res.status).toBe(429);
+    expect(Number(res.headers.get('Retry-After'))).toBeGreaterThanOrEqual(1);
+    expect(res.headers.get('X-RateLimit-Limit')).toBe('30');
+    expect(res.headers.get('X-RateLimit-Remaining')).toBe('0');
+  });
+});

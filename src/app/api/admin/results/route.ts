@@ -1,8 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAdmin, logAdminAction } from '@/lib/admin';
+import { verifyOrigin } from '@/lib/apiHandler';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { checkRateLimit, getRateLimitIdentifier, adminLimiter } from '@/lib/ratelimit';
 import { parsePositiveInt } from '@/lib/queryParams';
+import { removeFromLeaderboardCache } from '@/services/leaderboardCacheService';
 import { logger } from '@/lib/logger';
 
 /**
@@ -135,16 +137,19 @@ export async function GET(request: NextRequest) {
 
     await logAdminAction(admin.userId, 'view_results', 'results', undefined, { duration, page });
 
-    return NextResponse.json({
-      success: true,
-      data: {
-        results,
-        total: count || 0,
-        page,
-        pageSize,
-        totalPages: Math.ceil((count || 0) / pageSize),
+    return NextResponse.json(
+      {
+        success: true,
+        data: {
+          results,
+          total: count || 0,
+          page,
+          pageSize,
+          totalPages: Math.ceil((count || 0) / pageSize),
+        },
       },
-    });
+      { headers: { 'Cache-Control': 'no-store' } }
+    );
   } catch (error: any) {
     logger.error('Error fetching results:', error);
 
@@ -193,6 +198,13 @@ export async function GET(request: NextRequest) {
  */
 export async function DELETE(request: NextRequest) {
   try {
+    if (!verifyOrigin(request)) {
+      return NextResponse.json(
+        { error: 'Origin check failed' },
+        { status: 403, headers: { 'Cache-Control': 'no-store' } }
+      );
+    }
+
     const admin = await requireAdmin();
 
     const rateLimitResult = await checkRateLimit(
@@ -215,17 +227,28 @@ export async function DELETE(request: NextRequest) {
 
     const adminClient = createAdminClient();
 
-    // Delete result
-    const { error } = await adminClient.from('typing_results').delete().eq('id', resultId);
+    const { data: deletedResult, error } = await adminClient
+      .from('typing_results')
+      .delete()
+      .eq('id', resultId)
+      .select('id, user_id, duration')
+      .maybeSingle();
 
     if (error) throw error;
 
+    if (deletedResult) {
+      await removeFromLeaderboardCache(deletedResult);
+    }
+
     await logAdminAction(admin.userId, 'delete_result', 'result', resultId);
 
-    return NextResponse.json({
-      success: true,
-      message: 'Result deleted successfully',
-    });
+    return NextResponse.json(
+      {
+        success: true,
+        message: 'Result deleted successfully',
+      },
+      { headers: { 'Cache-Control': 'no-store' } }
+    );
   } catch (error: any) {
     logger.error('Error deleting result:', error);
 

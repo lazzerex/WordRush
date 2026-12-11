@@ -1,6 +1,6 @@
 import { createClient } from './supabase/server';
 import { createAdminClient } from './supabase/admin';
-import { logger } from '@/lib/logger';
+import { logger, redactSensitiveData } from '@/lib/logger';
 
 export interface AdminStats {
   totalUsers: number;
@@ -78,15 +78,21 @@ export async function requireAdmin(): Promise<{ userId: string; email: string }>
   return { userId: user.id, email: profile.email || user.email || '' };
 }
 
-/**
- * Log admin action for audit trail
- */
+export function sanitizeAuditDetails(
+  details: Record<string, unknown> | null | undefined
+): Record<string, unknown> | null {
+  if (!details || typeof details !== 'object' || Array.isArray(details)) {
+    return null;
+  }
+  return redactSensitiveData(details) as Record<string, unknown>;
+}
+
 export async function logAdminAction(
   adminId: string,
   action: string,
   targetType?: string,
   targetId?: string,
-  details?: Record<string, any>
+  details?: Record<string, unknown>
 ): Promise<void> {
   try {
     const adminClient = createAdminClient();
@@ -95,7 +101,7 @@ export async function logAdminAction(
       p_action: action,
       p_target_type: targetType || null,
       p_target_id: targetId || null,
-      p_details: details || null,
+      p_details: sanitizeAuditDetails(details),
     });
   } catch (error) {
     logger.error('[AUDIT_LOG_FAILURE] Admin action was not recorded:', {
@@ -108,93 +114,39 @@ export async function logAdminAction(
   }
 }
 
-/**
- * Get admin dashboard statistics
- */
-export async function getAdminStats(): Promise<AdminStats> {
-  const adminClient = createAdminClient();
-
-  // Get total users
-  const { count: totalUsers } = await adminClient
-    .from('profiles')
-    .select('*', { count: 'exact', head: true });
-
-  // Get total tests
-  const { count: totalTests } = await adminClient
-    .from('typing_results')
-    .select('*', { count: 'exact', head: true });
-
-  // Get total coins distributed
-  const { data: coinsData } = await adminClient.from('profiles').select('coins');
-
-  const totalCoinsDistributed = coinsData?.reduce((sum, p) => sum + (p.coins || 0), 0) || 0;
-
-  // Get tests today
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-
-  const { count: testsToday } = await adminClient
-    .from('typing_results')
-    .select('*', { count: 'exact', head: true })
-    .gte('created_at', today.toISOString());
-
-  // Get active users today (users who completed tests today)
-  const { data: activeUsersData } = await adminClient
-    .from('typing_results')
-    .select('user_id')
-    .gte('created_at', today.toISOString());
-
-  const activeUsersToday = new Set(activeUsersData?.map((r) => r.user_id)).size;
-
-  // Get average WPM
-  const { data: wpmData } = await adminClient.from('typing_results').select('wpm');
-
-  const averageWpm = wpmData?.length
-    ? wpmData.reduce((sum, r) => sum + r.wpm, 0) / wpmData.length
-    : 0;
-
-  // Get top players
-  const { data: topPlayersData } = await adminClient
-    .from('profiles')
-    .select('id, username, email, coins')
-    .order('coins', { ascending: false })
-    .limit(10);
-
-  const playerIds = (topPlayersData || []).map((player) => player.id);
-
-  // Single round trip for all top players' results, aggregated in JS,
-  // instead of 2 queries per player (count + best wpm).
-  const { data: topPlayersResults } = playerIds.length
-    ? await adminClient.from('typing_results').select('user_id, wpm').in('user_id', playerIds)
-    : { data: [] as { user_id: string; wpm: number }[] };
-
-  const resultsByPlayer = new Map<string, { totalTests: number; bestWpm: number }>();
-  for (const result of topPlayersResults || []) {
-    const entry = resultsByPlayer.get(result.user_id) || { totalTests: 0, bestWpm: 0 };
-    entry.totalTests += 1;
-    entry.bestWpm = Math.max(entry.bestWpm, result.wpm);
-    resultsByPlayer.set(result.user_id, entry);
-  }
-
-  const topPlayers = (topPlayersData || []).map((player) => {
-    const stats = resultsByPlayer.get(player.id);
-    return {
-      id: player.id,
-      username: player.username || 'Unknown',
-      email: player.email || '',
-      totalTests: stats?.totalTests || 0,
-      bestWpm: stats?.bestWpm || 0,
-      coins: player.coins || 0,
-    };
-  });
+export function normalizeAdminStats(raw: unknown): AdminStats {
+  const data = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const rawPlayers = Array.isArray(data.topPlayers) ? data.topPlayers : [];
 
   return {
-    totalUsers: totalUsers || 0,
-    totalTests: totalTests || 0,
-    totalCoinsDistributed,
-    activeUsersToday,
-    testsToday: testsToday || 0,
-    averageWpm: Math.round(averageWpm * 10) / 10,
-    topPlayers,
+    totalUsers: Number(data.totalUsers ?? 0),
+    totalTests: Number(data.totalTests ?? 0),
+    totalCoinsDistributed: Number(data.totalCoinsDistributed ?? 0),
+    activeUsersToday: Number(data.activeUsersToday ?? 0),
+    testsToday: Number(data.testsToday ?? 0),
+    averageWpm: Math.round(Number(data.averageWpm ?? 0) * 10) / 10,
+    topPlayers: rawPlayers.map((entry) => {
+      const player = (entry && typeof entry === 'object' ? entry : {}) as Record<string, unknown>;
+      return {
+        id: String(player.id ?? ''),
+        username: String(player.username ?? 'Unknown'),
+        email: String(player.email ?? ''),
+        totalTests: Number(player.totalTests ?? 0),
+        bestWpm: Number(player.bestWpm ?? 0),
+        coins: Number(player.coins ?? 0),
+      };
+    }),
   };
+}
+
+export async function getAdminStats(): Promise<AdminStats> {
+  const adminClient = createAdminClient();
+  const { data, error } = await adminClient.rpc('get_admin_dashboard_stats');
+
+  if (error) {
+    logger.error('Failed to fetch admin dashboard stats via RPC:', error);
+    throw error;
+  }
+
+  return normalizeAdminStats(data);
 }

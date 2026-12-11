@@ -1,10 +1,35 @@
+import { createClient as createSupabaseClient } from '@supabase/supabase-js';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
-import { createAdminClient } from '@/lib/supabase/admin';
-import { chatLimiter, checkRateLimit } from '@/lib/ratelimit';
-import { validateMessage, sanitizeMessage, MESSAGE_CONSTRAINTS } from '@/lib/chat';
+import {
+  chatLimiter,
+  checkRateLimit,
+  generalLimiter,
+  getRateLimitIdentifier,
+} from '@/lib/ratelimit';
+import {
+  isValidGuestUsername,
+  isValidUuid,
+  resolveAuthenticatedChatUsername,
+  sanitizeMessage,
+  validateMessage,
+} from '@/lib/chat';
 import { parsePositiveInt } from '@/lib/queryParams';
+import { verifyOrigin } from '@/lib/apiHandler';
 import { logger } from '@/lib/logger';
+
+function createAnonClient() {
+  return createSupabaseClient(
+    process.env.NEXT_PUBLIC_SUPABASE_URL!,
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+    {
+      auth: {
+        autoRefreshToken: false,
+        persistSession: false,
+      },
+    }
+  );
+}
 
 /**
  * @swagger
@@ -53,35 +78,46 @@ import { logger } from '@/lib/logger';
  */
 export async function POST(request: NextRequest) {
   try {
-    const body = await request.json();
-    const { message, guestId, username, isGuest } = body;
+    let body: Record<string, unknown>;
+    try {
+      body = await request.json();
+    } catch {
+      return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
+    }
+    const { message, guestId, username } = body ?? {};
+    const isGuest = Boolean(body?.isGuest);
 
-    // Validate required fields
-    if (!message || !username) {
-      return NextResponse.json({ error: 'Message and username are required' }, { status: 400 });
+    if (typeof message !== 'string') {
+      return NextResponse.json({ error: 'Message is required' }, { status: 400 });
     }
 
-    // Validate guest requirements
-    if (isGuest && !guestId) {
-      return NextResponse.json(
-        { error: 'Guest ID is required for guest messages' },
-        { status: 400 }
-      );
-    }
-
-    // Validate message content
     const validation = validateMessage(message);
     if (!validation.valid) {
       return NextResponse.json({ error: validation.error }, { status: 400 });
     }
 
-    // Get user session for authenticated users
+    let validatedGuestId: string | null = null;
+    let validatedGuestUsername: string | null = null;
+
+    if (isGuest) {
+      if (!isValidUuid(guestId)) {
+        return NextResponse.json({ error: 'Valid guest ID is required' }, { status: 400 });
+      }
+      if (!isValidGuestUsername(username)) {
+        return NextResponse.json(
+          { error: 'Guest username must start with guest_ and use 4-24 safe characters' },
+          { status: 400 }
+        );
+      }
+      validatedGuestId = guestId;
+      validatedGuestUsername = username;
+    }
+
     const supabase = await createClient();
     const {
       data: { user },
     } = await supabase.auth.getUser();
 
-    // Verify authenticated user consistency
     if (!isGuest && !user) {
       return NextResponse.json(
         { error: 'Authentication required for non-guest messages' },
@@ -89,15 +125,15 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Rate limiting
-    // Use user ID for authenticated users, guest ID for guests
-    const rateLimitKey = isGuest ? `guest:${guestId}` : `user:${user?.id}`;
+    const rateLimitKey = isGuest
+      ? getRateLimitIdentifier(request)
+      : getRateLimitIdentifier(request, user!.id);
 
     const rateLimitResult = await checkRateLimit(chatLimiter, rateLimitKey, 5);
 
     if (!rateLimitResult.success) {
       const retryAfter = rateLimitResult.reset
-        ? Math.ceil((rateLimitResult.reset - Date.now()) / 1000)
+        ? Math.max(1, Math.ceil((rateLimitResult.reset - Date.now()) / 1000))
         : 60;
 
       return NextResponse.json(
@@ -105,41 +141,51 @@ export async function POST(request: NextRequest) {
           error: rateLimitResult.error || 'Rate limit exceeded',
           retryAfter,
         },
-        { status: 429 }
+        {
+          status: 429,
+          headers: { 'Retry-After': String(retryAfter) },
+        }
       );
     }
 
-    // Sanitize message
     const sanitizedMessage = sanitizeMessage(message);
 
-    // Prepare message data
-    const messageData: any = {
-      username,
-      message: sanitizedMessage,
-      is_guest: isGuest,
-    };
-
+    let resolvedUsername: string;
     if (isGuest) {
-      messageData.guest_id = guestId;
-      messageData.user_id = null;
+      resolvedUsername = validatedGuestUsername!;
     } else {
-      messageData.user_id = user!.id;
-      messageData.guest_id = null;
+      const { data: profile } = await supabase
+        .from('profiles')
+        .select('username')
+        .eq('id', user!.id)
+        .maybeSingle();
+
+      resolvedUsername = resolveAuthenticatedChatUsername(
+        profile?.username,
+        user!.user_metadata?.username,
+        user!.id
+      );
     }
 
-    // Insert message using appropriate client
-    // For guest messages, we need to use anon client
-    // For authenticated messages, use the user's client
-    let insertResult;
+    const messageData = isGuest
+      ? {
+          username: resolvedUsername,
+          message: sanitizedMessage,
+          is_guest: true,
+          guest_id: validatedGuestId,
+          user_id: null,
+        }
+      : {
+          username: resolvedUsername,
+          message: sanitizedMessage,
+          is_guest: false,
+          user_id: user!.id,
+          guest_id: null,
+        };
 
-    if (isGuest) {
-      // Use admin client with service role to bypass RLS for guest inserts
-      const adminClient = createAdminClient();
-      insertResult = await adminClient.from('chat_messages').insert(messageData).select().single();
-    } else {
-      // Use user's client for authenticated messages
-      insertResult = await supabase.from('chat_messages').insert(messageData).select().single();
-    }
+    const insertResult = isGuest
+      ? await createAnonClient().from('chat_messages').insert(messageData).select().single()
+      : await supabase.from('chat_messages').insert(messageData).select().single();
 
     const { data: newMessage, error: insertError } = insertResult;
 
@@ -152,7 +198,7 @@ export async function POST(request: NextRequest) {
       success: true,
       message: newMessage,
     });
-  } catch (error: any) {
+  } catch (error: unknown) {
     logger.error('Chat API error:', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
@@ -198,9 +244,24 @@ export async function POST(request: NextRequest) {
  */
 export async function GET(request: NextRequest) {
   try {
+    const rateLimitResult = await checkRateLimit(
+      generalLimiter,
+      getRateLimitIdentifier(request),
+      60
+    );
+    if (!rateLimitResult.success) {
+      return NextResponse.json(
+        { error: rateLimitResult.error || 'Rate limit exceeded' },
+        { status: 429 }
+      );
+    }
+
     const searchParams = request.nextUrl.searchParams;
     const limit = parsePositiveInt(searchParams.get('limit'), 50, 100);
-    const before = searchParams.get('before'); // For pagination
+    const before = searchParams.get('before');
+    if (before && Number.isNaN(Date.parse(before))) {
+      return NextResponse.json({ error: 'Invalid before timestamp' }, { status: 400 });
+    }
 
     // Create supabase client (works for both auth and anon)
     const supabase = await createClient();
@@ -280,14 +341,17 @@ export async function GET(request: NextRequest) {
  */
 export async function DELETE(request: NextRequest) {
   try {
+    if (!verifyOrigin(request)) {
+      return NextResponse.json({ error: 'Origin check failed' }, { status: 403 });
+    }
+
     const searchParams = request.nextUrl.searchParams;
     const messageId = searchParams.get('messageId');
 
-    if (!messageId) {
-      return NextResponse.json({ error: 'Message ID is required' }, { status: 400 });
+    if (!isValidUuid(messageId)) {
+      return NextResponse.json({ error: 'Valid message ID is required' }, { status: 400 });
     }
 
-    // Get user session
     const supabase = await createClient();
     const {
       data: { user },
@@ -295,6 +359,18 @@ export async function DELETE(request: NextRequest) {
 
     if (!user) {
       return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
+    }
+
+    const rateLimitResult = await checkRateLimit(
+      generalLimiter,
+      getRateLimitIdentifier(request, user.id),
+      60
+    );
+    if (!rateLimitResult.success) {
+      return NextResponse.json(
+        { error: rateLimitResult.error || 'Rate limit exceeded' },
+        { status: 429 }
+      );
     }
 
     // Delete message (RLS ensures user can only delete their own)

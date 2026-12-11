@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAdmin, logAdminAction } from '@/lib/admin';
+import { verifyOrigin } from '@/lib/apiHandler';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { checkRateLimit, getRateLimitIdentifier, adminLimiter } from '@/lib/ratelimit';
 import { parsePositiveInt, sanitizeSearchFilter } from '@/lib/queryParams';
@@ -104,16 +105,19 @@ export async function GET(request: NextRequest) {
 
     await logAdminAction(admin.userId, 'view_users', 'users', undefined, { search, page });
 
-    return NextResponse.json({
-      success: true,
-      data: {
-        users,
-        total: count || 0,
-        page,
-        pageSize,
-        totalPages: Math.ceil((count || 0) / pageSize),
+    return NextResponse.json(
+      {
+        success: true,
+        data: {
+          users,
+          total: count || 0,
+          page,
+          pageSize,
+          totalPages: Math.ceil((count || 0) / pageSize),
+        },
       },
-    });
+      { headers: { 'Cache-Control': 'no-store' } }
+    );
   } catch (error: any) {
     logger.error('Error fetching users:', error);
 
@@ -174,6 +178,13 @@ export async function GET(request: NextRequest) {
  */
 export async function PATCH(request: NextRequest) {
   try {
+    if (!verifyOrigin(request)) {
+      return NextResponse.json(
+        { error: 'Origin check failed' },
+        { status: 403, headers: { 'Cache-Control': 'no-store' } }
+      );
+    }
+
     const admin = await requireAdmin();
 
     const rateLimitResult = await checkRateLimit(
@@ -240,10 +251,13 @@ export async function PATCH(request: NextRequest) {
 
     await logAdminAction(admin.userId, 'update_user', 'user', userId, allowedUpdates);
 
-    return NextResponse.json({
-      success: true,
-      data,
-    });
+    return NextResponse.json(
+      {
+        success: true,
+        data,
+      },
+      { headers: { 'Cache-Control': 'no-store' } }
+    );
   } catch (error: any) {
     logger.error('Error updating user:', error);
 
@@ -293,6 +307,13 @@ export async function PATCH(request: NextRequest) {
  */
 export async function DELETE(request: NextRequest) {
   try {
+    if (!verifyOrigin(request)) {
+      return NextResponse.json(
+        { error: 'Origin check failed' },
+        { status: 403, headers: { 'Cache-Control': 'no-store' } }
+      );
+    }
+
     const admin = await requireAdmin();
 
     const rateLimitResult = await checkRateLimit(
@@ -327,10 +348,13 @@ export async function DELETE(request: NextRequest) {
 
     await logAdminAction(admin.userId, 'delete_user', 'user', userId);
 
-    return NextResponse.json({
-      success: true,
-      message: 'User deleted successfully',
-    });
+    return NextResponse.json(
+      {
+        success: true,
+        message: 'User deleted successfully',
+      },
+      { headers: { 'Cache-Control': 'no-store' } }
+    );
   } catch (error: any) {
     logger.error('Error deleting user:', error);
 

@@ -1,5 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
+import {
+  checkRateLimit,
+  createRateLimitResponse,
+  generalLimiter,
+  getRateLimitIdentifier,
+} from '@/lib/ratelimit';
 import { logger } from '@/lib/logger';
 
 /**
@@ -30,6 +36,11 @@ import { logger } from '@/lib/logger';
  *         description: Internal server error
  */
 export async function GET(request: NextRequest) {
+  const rateLimitResult = await checkRateLimit(generalLimiter, getRateLimitIdentifier(request), 60);
+  if (!rateLimitResult.success) {
+    return createRateLimitResponse(rateLimitResult);
+  }
+
   const language = request.nextUrl.searchParams.get('language') || 'en';
 
   try {

@@ -1,5 +1,6 @@
 import { refreshLeaderboardCache, clearLeaderboardCache } from '@/services/leaderboardCacheService';
 import { isRedisConfigured } from '@/lib/redis';
+import { assertNonProductionTargets } from '@/lib/envSafety';
 
 /**
  * Utility script to manage Redis cache
@@ -11,6 +12,7 @@ import { isRedisConfigured } from '@/lib/redis';
  */
 
 async function refreshAll() {
+  assertNonProductionTargets();
   console.log('🔄 Refreshing all leaderboard caches...');
   const durations = [15, 30, 60, 120];
   
@@ -27,6 +29,7 @@ async function refreshAll() {
 }
 
 async function clearAll() {
+  assertNonProductionTargets();
   console.log('🧹 Clearing all leaderboard caches...');
   
   try {

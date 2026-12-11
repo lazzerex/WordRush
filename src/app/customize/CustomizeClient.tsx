@@ -95,7 +95,6 @@ export default function CustomizeClient() {
   };
 
   const applyTheme = async (theme: ThemeWithOwnership) => {
-    if (!supabase) return;
     if (!theme.owned) {
       setMessage({ text: 'You need to buy this theme from the shop first!', type: 'error' });
       return;
@@ -105,28 +104,23 @@ export default function CustomizeClient() {
     setMessage(null);
 
     try {
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
-      if (!user) return;
+      const response = await fetch('/api/customize/theme', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ themeId: theme.id }),
+      });
 
-      // Update or insert user settings
-      const { error } = await supabase.from('user_settings').upsert(
-        {
-          user_id: user.id,
-          active_theme_id: theme.id,
-          updated_at: new Date().toISOString(),
-        },
-        {
-          onConflict: 'user_id',
-        }
-      );
+      const payload = await response.json().catch(() => null);
+      if (!response.ok) {
+        const errorMessage =
+          typeof payload?.error === 'string'
+            ? payload.error
+            : payload?.error?.message || 'Failed to apply theme. Please try again.';
+        setMessage({ text: errorMessage, type: 'error' });
+        return;
+      }
 
-      if (error) throw error;
-
-      // Apply theme CSS variables
       applyThemeSelection(theme);
-
       setActiveThemeId(theme.id);
       setMessage({ text: `${theme.display_name} theme applied successfully!`, type: 'success' });
     } catch (error) {

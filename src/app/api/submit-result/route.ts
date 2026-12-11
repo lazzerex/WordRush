@@ -6,6 +6,7 @@ import { checkRateLimit, getRateLimitIdentifier, testSubmissionLimiter } from '@
 import { updateUserStreak } from '@/lib/session';
 import { isRedisConfigured, redis } from '@/lib/redis';
 import { validateSubmitResultPayload } from '@/lib/submitResultValidation';
+import { verifyOrigin } from '@/lib/apiHandler';
 import { logger } from '@/lib/logger';
 
 interface KeystrokeEvent {
@@ -170,6 +171,10 @@ export async function POST(request: NextRequest) {
   };
 
   try {
+    if (!verifyOrigin(request)) {
+      return NextResponse.json({ error: 'Origin check failed' }, { status: 403 });
+    }
+
     const supabase = await createClient();
     const adminClient = createAdminClient();
 

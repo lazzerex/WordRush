@@ -72,7 +72,6 @@ export default function ShopClient() {
   };
 
   const purchaseTheme = async (theme: ThemeWithOwnership) => {
-    if (!supabase) return;
     if (theme.owned) {
       setMessage({ text: 'You already own this theme!', type: 'error' });
       return;
@@ -87,36 +86,30 @@ export default function ShopClient() {
     setMessage(null);
 
     try {
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
-      if (!user) return;
-
-      // Start a transaction-like operation
-      // 1. Deduct coins
-      const { error: coinsError } = await supabase.rpc('add_coins', {
-        user_uuid: user.id,
-        amount: -theme.price,
+      const response = await fetch('/api/shop/purchase', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ themeId: theme.id }),
       });
 
-      if (coinsError) throw coinsError;
+      const payload = await response.json().catch(() => null);
+      if (!response.ok) {
+        const errorMessage =
+          typeof payload?.error === 'string'
+            ? payload.error
+            : payload?.error?.message || 'Failed to purchase theme. Please try again.';
+        setMessage({ text: errorMessage, type: 'error' });
+        return;
+      }
 
-      // 2. Add theme to user_themes
-      const { error: themeError } = await supabase.from('user_themes').insert({
-        user_id: user.id,
-        theme_id: theme.id,
-      });
+      const remainingCoins =
+        typeof payload?.data?.remainingCoins === 'number'
+          ? payload.data.remainingCoins
+          : Math.max(0, userCoins - theme.price);
 
-      if (themeError) throw themeError;
-
-      // Update local state
-      setUserCoins((prev) => {
-        const updated = Math.max(0, prev - theme.price);
-        broadcastCoinsEvent(updated);
-        return updated;
-      });
+      setUserCoins(remainingCoins);
+      broadcastCoinsEvent(remainingCoins);
       setThemes((prev) => prev.map((t) => (t.id === theme.id ? { ...t, owned: true } : t)));
-
       setMessage({ text: `Successfully purchased ${theme.display_name}!`, type: 'success' });
     } catch (error) {
       console.error('Error purchasing theme:', error);

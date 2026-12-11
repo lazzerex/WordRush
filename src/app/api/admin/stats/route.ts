@@ -82,10 +82,13 @@ export async function GET(request: NextRequest) {
     // Log action
     await logAdminAction(admin.userId, 'view_dashboard');
 
-    return NextResponse.json({
-      success: true,
-      data: stats,
-    });
+    return NextResponse.json(
+      {
+        success: true,
+        data: stats,
+      },
+      { headers: { 'Cache-Control': 'no-store' } }
+    );
   } catch (error: any) {
     logger.error('Error fetching admin stats:', error);
 

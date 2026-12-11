@@ -1,5 +1,11 @@
-import { NextResponse } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
+import {
+  checkRateLimit,
+  createRateLimitResponse,
+  generalLimiter,
+  getRateLimitIdentifier,
+} from '@/lib/ratelimit';
 import { logger } from '@/lib/logger';
 
 /**
@@ -35,8 +41,17 @@ import { logger } from '@/lib/logger';
  *       500:
  *         description: Internal server error
  */
-export async function GET() {
+export async function GET(request: NextRequest) {
   try {
+    const rateLimitResult = await checkRateLimit(
+      generalLimiter,
+      getRateLimitIdentifier(request),
+      60
+    );
+    if (!rateLimitResult.success) {
+      return createRateLimitResponse(rateLimitResult);
+    }
+
     const supabase = await createClient();
     const {
       data: { user },
@@ -48,7 +63,10 @@ export async function GET() {
     }
 
     if (!user) {
-      return NextResponse.json({ user: null, coins: 0, isAdmin: false });
+      return NextResponse.json(
+        { user: null, coins: 0, isAdmin: false },
+        { headers: { 'Cache-Control': 'no-store' } }
+      );
     }
 
     const { data: profile, error: profileError } = await supabase
@@ -64,15 +82,18 @@ export async function GET() {
     const displayName =
       profile?.username || user.user_metadata?.username || user.email?.split('@')[0] || 'User';
 
-    return NextResponse.json({
-      user: {
-        id: user.id,
-        email: user.email,
-        displayName,
+    return NextResponse.json(
+      {
+        user: {
+          id: user.id,
+          email: user.email,
+          displayName,
+        },
+        coins: profile?.coins ?? 0,
+        isAdmin: profile?.is_admin ?? false,
       },
-      coins: profile?.coins ?? 0,
-      isAdmin: profile?.is_admin ?? false,
-    });
+      { headers: { 'Cache-Control': 'no-store' } }
+    );
   } catch (error) {
     logger.error('[api/me] Unexpected error', error);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });

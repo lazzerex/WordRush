@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { requireAdmin, logAdminAction } from '@/lib/admin';
+import { requireAdmin, sanitizeAuditDetails } from '@/lib/admin';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { checkRateLimit, getRateLimitIdentifier, adminLimiter } from '@/lib/ratelimit';
 import { parsePositiveInt } from '@/lib/queryParams';
@@ -98,16 +98,24 @@ export async function GET(request: NextRequest) {
 
     if (error) throw error;
 
-    return NextResponse.json({
-      success: true,
-      data: {
-        logs,
-        total: count || 0,
-        page,
-        pageSize,
-        totalPages: Math.ceil((count || 0) / pageSize),
+    const sanitizedLogs = (logs || []).map((entry) => ({
+      ...entry,
+      details: sanitizeAuditDetails(entry.details as Record<string, unknown> | null | undefined),
+    }));
+
+    return NextResponse.json(
+      {
+        success: true,
+        data: {
+          logs: sanitizedLogs,
+          total: count || 0,
+          page,
+          pageSize,
+          totalPages: Math.ceil((count || 0) / pageSize),
+        },
       },
-    });
+      { headers: { 'Cache-Control': 'no-store' } }
+    );
   } catch (error: any) {
     logger.error('Error fetching logs:', error);
 

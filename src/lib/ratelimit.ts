@@ -1,24 +1,45 @@
 import { Ratelimit } from '@upstash/ratelimit';
+import { NextResponse } from 'next/server';
 import { redis, isRedisConfigured } from './redis';
 import { LRUCache } from 'lru-cache';
 import { logger } from '@/lib/logger';
-// Fallback in-memory rate limiter (used if Redis is down)
+
+const FALLBACK_WINDOW_MS = 60000;
+
 const memoryLimiter = new LRUCache<string, number[]>({
-  max: 10000, // max unique identifiers
-  ttl: 60000, // 1 minute
+  max: 10000,
+  ttl: FALLBACK_WINDOW_MS,
 });
 
-function fallbackRateLimit(identifier: string, limit: number): boolean {
+function fallbackRateLimit(
+  identifier: string,
+  limit: number
+): {
+  success: boolean;
+  limit: number;
+  remaining: number;
+  reset: number;
+} {
   const now = Date.now();
   const requests = memoryLimiter.get(identifier) || [];
-  // Remove requests older than 1 minute
-  const recent = requests.filter((time: number) => now - time < 60000);
+  const recent = requests.filter((time: number) => now - time < FALLBACK_WINDOW_MS);
   if (recent.length >= limit) {
-    return false;
+    const oldest = recent[0] ?? now;
+    return {
+      success: false,
+      limit,
+      remaining: 0,
+      reset: oldest + FALLBACK_WINDOW_MS,
+    };
   }
   recent.push(now);
   memoryLimiter.set(identifier, recent);
-  return true;
+  return {
+    success: true,
+    limit,
+    remaining: Math.max(0, limit - recent.length),
+    reset: recent[0] + FALLBACK_WINDOW_MS,
+  };
 }
 
 // Rate limiters for different endpoints
@@ -49,20 +70,6 @@ export const leaderboardLimiter = isRedisConfigured()
       limiter: Ratelimit.slidingWindow(30, '60 s'),
       analytics: true,
       prefix: 'ratelimit:leaderboard',
-    })
-  : null;
-
-/**
- * Authentication rate limiter
- * Prevents brute force attacks
- * Limit: 5 login attempts per 60 seconds per IP
- */
-export const authLimiter = isRedisConfigured()
-  ? new Ratelimit({
-      redis,
-      limiter: Ratelimit.slidingWindow(5, '60 s'),
-      analytics: true,
-      prefix: 'ratelimit:auth',
     })
   : null;
 
@@ -123,7 +130,7 @@ export const adminLimiter = isRedisConfigured()
 export async function checkRateLimit(
   limiter: Ratelimit | null,
   identifier: string,
-  fallbackLimit: number = 20 // default fallback limit per minute
+  fallbackLimit: number = 20
 ): Promise<{
   success: boolean;
   limit?: number;
@@ -132,9 +139,11 @@ export async function checkRateLimit(
   error?: string;
 }> {
   if (!limiter) {
-    // Rate limiting disabled (Redis not configured)
-    logger.warn('Rate limiting disabled - Redis not configured');
-    return { success: true };
+    const fallback = fallbackRateLimit(identifier, fallbackLimit);
+    return {
+      ...fallback,
+      error: fallback.success ? undefined : 'Rate limit exceeded. Please try again later.',
+    };
   }
 
   try {
@@ -151,34 +160,44 @@ export async function checkRateLimit(
       'Rate limit check error - falling back to in-memory limiter (per-instance only, not distributed):',
       error
     );
-    const allowed = fallbackRateLimit(identifier, fallbackLimit);
-    if (!allowed) {
-      return {
-        success: false,
-        error: 'Rate limiting temporarily unavailable. Please try again.',
-      };
-    }
-    // If allowed by fallback, return limited info
+    const fallback = fallbackRateLimit(identifier, fallbackLimit);
     return {
-      success: true,
-      error: 'Redis unavailable, using fallback rate limiter.',
+      ...fallback,
+      error: fallback.success ? undefined : 'Rate limit exceeded. Please try again later.',
     };
   }
 }
 
-/**
- * Get client identifier for rate limiting
- * Uses user ID if authenticated, otherwise falls back to IP address
- */
+export function createRateLimitResponse(result: {
+  limit?: number;
+  remaining?: number;
+  reset?: number;
+  error?: string;
+}) {
+  const retryAfter = result.reset ? Math.max(1, Math.ceil((result.reset - Date.now()) / 1000)) : 60;
+
+  return NextResponse.json(
+    { error: result.error || 'Too many requests. Please try again later.' },
+    {
+      status: 429,
+      headers: {
+        'Retry-After': String(retryAfter),
+        'X-RateLimit-Limit': String(result.limit ?? 0),
+        'X-RateLimit-Remaining': String(result.remaining ?? 0),
+        'X-RateLimit-Reset': String(result.reset ?? 0),
+      },
+    }
+  );
+}
+
 export function getRateLimitIdentifier(request: Request, userId?: string): string {
   if (userId) {
     return `user:${userId}`;
   }
 
-  // Try to get IP from various headers (works on Vercel and other platforms)
   const forwarded = request.headers.get('x-forwarded-for');
   const realIp = request.headers.get('x-real-ip');
-  const ip = forwarded?.split(',')[0] || realIp || 'unknown';
+  const ip = forwarded?.split(',')[0]?.trim() || realIp?.trim() || 'unknown';
 
   return `ip:${ip}`;
 }

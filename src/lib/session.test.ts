@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseRedisJson, type UserStreak } from './session';
+import { canTrackGuestForIp, parseRedisJson, type UserStreak } from './session';
 
 describe('parseRedisJson', () => {
   const sample: UserStreak = {
@@ -19,5 +19,16 @@ describe('parseRedisJson', () => {
 
   it('parses serialized JSON strings', () => {
     expect(parseRedisJson<UserStreak>(JSON.stringify(sample))).toEqual(sample);
+  });
+});
+
+describe('canTrackGuestForIp', () => {
+  it('allows new guests below the per-IP cap and existing guests at the cap', () => {
+    expect(canTrackGuestForIp(['g1', 'g2'], 'g3', 5)).toBe(true);
+    expect(canTrackGuestForIp(['g1', 'g2', 'g3', 'g4', 'g5'], 'g3', 5)).toBe(true);
+  });
+
+  it('blocks additional distinct guests once the per-IP cap is reached', () => {
+    expect(canTrackGuestForIp(['g1', 'g2', 'g3', 'g4', 'g5'], 'g6', 5)).toBe(false);
   });
 });

@@ -198,11 +198,52 @@ export async function getUserStreak(userId: string): Promise<UserStreak | null> 
  * Active user tracking (for online counter)
  */
 const ACTIVE_USERS_KEY = 'active:users';
-const ACTIVE_USER_TTL = 60; // 1 minute
+const ACTIVE_IP_GUESTS_PREFIX = 'active:ip-guests';
+const ACTIVE_WINDOW_MS = 120000;
+const ACTIVE_IP_TTL_SECONDS = 120;
+export const MAX_GUESTS_PER_IP = 5;
 
-/**
- * Mark user as active
- */
+export function canTrackGuestForIp(
+  activeGuestIds: string[],
+  guestId: string,
+  maxPerIp: number = MAX_GUESTS_PER_IP
+): boolean {
+  return activeGuestIds.includes(guestId) || activeGuestIds.length < maxPerIp;
+}
+
+export async function markGuestActiveForIp(
+  ipIdentifier: string,
+  guestId: string
+): Promise<boolean> {
+  if (!isRedisConfigured()) {
+    return true;
+  }
+
+  try {
+    const now = Date.now();
+    const cutoff = now - ACTIVE_WINDOW_MS;
+    const ipKey = `${ACTIVE_IP_GUESTS_PREFIX}:${ipIdentifier}`;
+
+    await redis.zremrangebyscore(ipKey, 0, cutoff);
+    const activeGuests = ((await redis.zrange(ipKey, 0, -1)) || []).map(String);
+
+    if (!canTrackGuestForIp(activeGuests, guestId)) {
+      return false;
+    }
+
+    const pipeline = redis.pipeline();
+    pipeline.zadd(ipKey, { score: now, member: guestId });
+    pipeline.expire(ipKey, ACTIVE_IP_TTL_SECONDS);
+    pipeline.zadd(ACTIVE_USERS_KEY, { score: now, member: `guest:${guestId}` });
+    pipeline.zremrangebyscore(ACTIVE_USERS_KEY, 0, cutoff);
+    await pipeline.exec();
+    return true;
+  } catch (error) {
+    logger.error('Error marking guest active:', error);
+    return true;
+  }
+}
+
 export async function markUserActive(userId: string): Promise<void> {
   if (!isRedisConfigured()) {
     return;
@@ -211,8 +252,7 @@ export async function markUserActive(userId: string): Promise<void> {
   try {
     const timestamp = Date.now();
     await redis.zadd(ACTIVE_USERS_KEY, { score: timestamp, member: userId });
-    // Clean up inactive users (older than 2 minutes)
-    const twoMinutesAgo = timestamp - 120000;
+    const twoMinutesAgo = timestamp - ACTIVE_WINDOW_MS;
     await redis.zremrangebyscore(ACTIVE_USERS_KEY, 0, twoMinutesAgo);
   } catch (error) {
     logger.error('Error marking user active:', error);

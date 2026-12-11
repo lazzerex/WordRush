@@ -1,5 +1,12 @@
-import { NextResponse } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
+import { verifyOrigin } from '@/lib/apiHandler';
+import {
+  checkRateLimit,
+  createRateLimitResponse,
+  generalLimiter,
+  getRateLimitIdentifier,
+} from '@/lib/ratelimit';
 import { logger } from '@/lib/logger';
 
 const DEFAULT_DURATION = 30;
@@ -43,7 +50,11 @@ const DEFAULT_DURATION = 30;
  *       500:
  *         description: Internal server error
  */
-export async function POST() {
+export async function POST(request: NextRequest) {
+  if (!verifyOrigin(request)) {
+    return NextResponse.json({ error: 'Origin check failed' }, { status: 403 });
+  }
+
   const supabase = await createClient();
   const {
     data: { user },
@@ -57,6 +68,15 @@ export async function POST() {
 
   if (!user) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
+
+  const rateLimitResult = await checkRateLimit(
+    generalLimiter,
+    getRateLimitIdentifier(request, user.id),
+    60
+  );
+  if (!rateLimitResult.success) {
+    return createRateLimitResponse(rateLimitResult);
   }
 
   const { data: profile, error: profileError } = await supabase
@@ -138,7 +158,11 @@ export async function POST() {
  *       500:
  *         description: Internal server error
  */
-export async function DELETE() {
+export async function DELETE(request: NextRequest) {
+  if (!verifyOrigin(request)) {
+    return NextResponse.json({ error: 'Origin check failed' }, { status: 403 });
+  }
+
   const supabase = await createClient();
   const {
     data: { user },
@@ -146,6 +170,15 @@ export async function DELETE() {
 
   if (!user) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
+
+  const rateLimitResult = await checkRateLimit(
+    generalLimiter,
+    getRateLimitIdentifier(request, user.id),
+    60
+  );
+  if (!rateLimitResult.success) {
+    return createRateLimitResponse(rateLimitResult);
   }
 
   const { error } = await supabase.from('multiplayer_queue').delete().eq('user_id', user.id);
