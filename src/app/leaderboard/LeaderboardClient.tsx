@@ -62,6 +62,7 @@ export default function LeaderboardClient() {
   const [selectedDuration, setSelectedDuration] = useState<DurationOption>(30);
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
   const [loading, setLoading] = useState(true);
+  const [fetchError, setFetchError] = useState<string | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [user, setUser] = useState<User | null>(null);
@@ -164,6 +165,7 @@ export default function LeaderboardClient() {
     setRowDeltas({});
     setRemovedRowsCount(0);
     setHasNewScores(false);
+    setFetchError(null);
     setLoading(true);
 
     fetchLeaderboardChunk(selectedDuration, 1, CHUNK_SIZE).then((result) => {
@@ -171,6 +173,9 @@ export default function LeaderboardClient() {
       if (result) {
         setLeaderboard(result.entries);
         setTotalCount(result.total);
+        setFetchError(null);
+      } else {
+        setFetchError('Could not load leaderboard scores. Please try again.');
       }
       setLoading(false);
     });
@@ -245,6 +250,9 @@ export default function LeaderboardClient() {
         setLeaderboard(result.entries);
         setTotalCount(result.total);
         setHasNewScores(false);
+        setFetchError(null);
+      } else if (source === 'manual') {
+        setFetchError('Could not refresh leaderboard scores. Please try again.');
       }
 
       if (source === 'manual') setRefreshing(false);
@@ -366,9 +374,8 @@ export default function LeaderboardClient() {
   const getWpmColor = (wpm: number) => {
     if (wpm >= 100) return 'text-yellow-400';
     if (wpm >= 80) return 'text-green-400';
-    if (wpm >= 60) return 'text-blue-400';
-    if (wpm >= 40) return 'text-orange-400';
-    return 'text-zinc-400';
+    if (wpm >= 60) return 'text-zinc-100';
+    return 'text-zinc-300';
   };
 
   const isCurrentUser = (userId: string) => {
@@ -393,57 +400,61 @@ export default function LeaderboardClient() {
   const GRID_COLUMNS = 'grid-cols-[5rem_1fr_9rem_9rem_8rem]';
 
   return (
-    <div className="min-h-screen bg-zinc-900 text-zinc-100">
+    <div className="min-h-screen bg-zinc-900 text-zinc-100 wr-bg-primary wr-text-primary">
       <Navigation />
-      <main className="max-w-6xl mx-auto px-4 pt-24 pb-12 space-y-10">
-        <div className="text-center space-y-3 animate-fadeIn">
-          <div className="inline-flex items-center gap-2 rounded-full border border-yellow-500/30 bg-yellow-500/10 px-4 py-1 text-xs font-semibold uppercase tracking-[0.3em] text-yellow-400">
+      <main className="max-w-6xl mx-auto px-4 pt-24 pb-12 space-y-8">
+        <div className="text-center space-y-2">
+          <p className="text-xs font-semibold uppercase tracking-widest text-yellow-400 wr-accent">
             Global Leaderboard
-          </div>
-          <h1 className="text-4xl font-bold text-zinc-50">Chase the crown</h1>
+          </p>
+          <h1 className="text-3xl sm:text-4xl font-bold text-zinc-100">Chase the crown</h1>
           <p className="text-sm text-zinc-400">
             Compete with WordRush typists across every duration.
           </p>
         </div>
 
-        {/* User Rank Card (if logged in) */}
         {user && userRank && (
-          <div className="bg-zinc-800/60 border border-zinc-700/50 rounded-3xl p-6 md:p-8 backdrop-blur-sm shadow-[0_20px_60px_-30px_rgba(0,0,0,0.7)] animate-slideInUp animation-delay-100">
-            <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-6">
+          <div className="bg-zinc-800/60 border border-zinc-700/60 rounded-xl p-6 wr-surface">
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
               <div>
-                <p className="text-xs uppercase tracking-[0.3em] text-zinc-500">Your standing</p>
-                <div className="mt-4 flex items-baseline gap-3">
-                  <span className="text-4xl font-semibold text-zinc-50">#{userRank.rank}</span>
-                  <span className="text-sm text-zinc-500">out of {userRank.total} players</span>
+                <p className="text-xs font-medium uppercase tracking-wider text-zinc-400">
+                  Your standing
+                </p>
+                <div className="mt-2 flex items-baseline gap-3 tabular-nums">
+                  <span className="text-3xl sm:text-4xl font-bold text-zinc-100">
+                    #{userRank.rank}
+                  </span>
+                  <span className="text-sm text-zinc-400">out of {userRank.total} players</span>
                 </div>
-                <p className="mt-2 text-sm text-zinc-500">{selectedDuration}s test</p>
+                <p className="mt-1 text-sm text-zinc-400 tabular-nums">{selectedDuration}s test</p>
               </div>
               <AppLink
-                href="/?mode=singleplayer"
+                href="/"
                 loadingMessage="Loading typing test…"
-                className="inline-flex items-center gap-2 rounded-2xl bg-yellow-500/90 px-5 py-2.5 text-sm font-semibold text-zinc-900 transition-smooth hover:bg-yellow-400 hover:scale-105"
+                className="inline-flex items-center justify-center gap-2 rounded-lg bg-yellow-500 px-4 py-2.5 text-sm font-semibold text-zinc-950 transition-colors duration-150 hover:bg-yellow-400 wr-accent-bg"
               >
                 Improve rank
-                <ArrowRight className="w-4 h-4" />
+                <ArrowRight className="w-4 h-4" aria-hidden="true" />
               </AppLink>
             </div>
           </div>
         )}
 
-        {/* Duration Selector */}
-        <div className="bg-zinc-800/60 border border-zinc-700/50 rounded-3xl p-6 md:p-8 backdrop-blur-sm animate-slideInUp animation-delay-200">
-          <h3 className="text-sm font-semibold text-zinc-300 uppercase tracking-[0.3em] mb-6">
+        <div className="bg-zinc-800/60 border border-zinc-700/60 rounded-xl p-5 sm:p-6 wr-surface">
+          <h2 className="text-xs font-semibold text-zinc-400 uppercase tracking-wider mb-4">
             Select duration
-          </h3>
+          </h2>
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
             {[15, 30, 60, 120].map((duration) => (
               <button
                 key={duration}
+                type="button"
+                aria-pressed={selectedDuration === duration}
                 onClick={() => setSelectedDuration(duration as DurationOption)}
-                className={`rounded-2xl border px-4 py-3 text-sm font-semibold transition-smooth ${
+                className={`rounded-lg border px-4 py-2.5 text-sm font-semibold tabular-nums transition-colors duration-150 ${
                   selectedDuration === duration
-                    ? 'border-yellow-500/70 bg-yellow-500/10 text-yellow-400 shadow-[0_15px_40px_-30px_rgba(234,179,8,0.8)] scale-105'
-                    : 'border-zinc-700 bg-zinc-900/50 text-zinc-400 hover:border-zinc-600 hover:text-zinc-200 hover:scale-105'
+                    ? 'border-yellow-500/70 bg-yellow-500/15 text-yellow-400'
+                    : 'border-zinc-700 bg-zinc-900/50 text-zinc-300 hover:border-zinc-600 hover:text-zinc-100'
                 }`}
               >
                 {duration}s
@@ -452,212 +463,254 @@ export default function LeaderboardClient() {
           </div>
         </div>
 
-        {/* Leaderboard */}
-        <div className="bg-zinc-800/60 border border-zinc-700/50 rounded-3xl overflow-hidden backdrop-blur-sm animate-slideInUp animation-delay-300">
-          <div className="flex flex-col gap-4 border-b border-zinc-700/60 bg-zinc-900/40 p-6 md:flex-row md:items-center md:justify-between">
+        <div className="bg-zinc-800/60 border border-zinc-700/60 rounded-xl overflow-hidden wr-surface">
+          <div className="flex flex-col gap-4 border-b border-zinc-700/60 bg-zinc-900/40 p-5 sm:p-6 md:flex-row md:items-center md:justify-between">
             <div>
-              <div className="flex items-center gap-3">
-                <p className="text-xs uppercase tracking-[0.3em] text-zinc-500">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <p className="text-xs font-medium uppercase tracking-wider text-zinc-400 tabular-nums">
                   Top scores • Loaded {leaderboard.length} of {totalCount || 0}
                 </p>
                 {liveUpdatesEnabled && (
                   <div
-                    className="flex items-center gap-1.5 rounded-full bg-green-500/10 border border-green-500/30 px-2.5 py-1"
-                    title="Real-time updates enabled via Supabase Realtime"
+                    className="flex items-center gap-1.5 rounded-full bg-green-500/10 border border-green-500/30 px-2.5 py-0.5"
+                    title="Real-time updates enabled"
                   >
-                    <div className="relative">
-                      <div className="h-1.5 w-1.5 rounded-full bg-green-400 animate-pulse" />
-                      <div className="absolute inset-0 h-1.5 w-1.5 rounded-full bg-green-400 animate-ping" />
-                    </div>
-                    <span className="text-[10px] uppercase tracking-wider text-green-400 font-semibold">
-                      Live
-                    </span>
+                    <span className="h-1.5 w-1.5 rounded-full bg-green-400" aria-hidden="true" />
+                    <span className="text-xs text-green-300 font-medium">Live</span>
                   </div>
                 )}
                 {hasNewScores && (
                   <button
+                    type="button"
                     onClick={resolveNewScores}
-                    className="inline-flex items-center gap-1.5 rounded-full border border-yellow-500/40 bg-yellow-500/10 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-yellow-300 transition-smooth hover:bg-yellow-500/20"
-                    title="New scores detected"
+                    className="inline-flex items-center gap-1.5 rounded-full border border-yellow-500/40 bg-yellow-500/10 px-2.5 py-0.5 text-xs font-semibold text-yellow-300 transition-colors duration-150 hover:bg-yellow-500/20"
                   >
-                    <span className={prefersReducedMotion ? '' : 'animate-pulse'}>New scores</span>
+                    New scores
                   </button>
                 )}
                 {removedRowsCount > 0 && (
-                  <div className="rounded-full border border-zinc-700 px-2.5 py-1 text-[10px] uppercase tracking-wider text-zinc-400">
+                  <div className="rounded-full border border-zinc-700 px-2.5 py-0.5 text-xs text-zinc-400 tabular-nums">
                     {removedRowsCount} out
                   </div>
                 )}
               </div>
-              <h2 className="mt-2 text-2xl font-semibold text-zinc-50">
+              <h2 className="mt-1.5 text-xl sm:text-2xl font-semibold text-zinc-100 tabular-nums">
                 {selectedDuration} second test
               </h2>
-              <p className="text-sm text-zinc-500">
+              <p className="text-sm text-zinc-400">
                 {liveUpdatesEnabled
-                  ? 'New scores appear instantly at the top; scroll up or tap "New scores" to refresh further down'
-                  : 'Best verified runs from the community'}
+                  ? 'New scores appear automatically at the top.'
+                  : 'Best verified runs from the community.'}
               </p>
             </div>
             <button
+              type="button"
               onClick={() => {
                 isNearTopRef.current = true;
                 rowVirtualizer.scrollToOffset(0);
                 void refreshTop('manual');
               }}
               disabled={loading || refreshing}
-              className="inline-flex items-center gap-2 rounded-2xl border border-zinc-700/60 bg-zinc-900/60 px-4 py-2 text-sm font-medium text-zinc-300 transition-smooth hover:border-zinc-600 hover:text-zinc-100 hover:scale-105 disabled:cursor-not-allowed disabled:opacity-60"
+              className="self-start md:self-auto inline-flex items-center gap-2 rounded-lg border border-zinc-700 bg-zinc-900/60 px-4 py-2 text-sm font-medium text-zinc-200 transition-colors duration-150 hover:border-zinc-500 hover:text-zinc-100 disabled:cursor-not-allowed disabled:opacity-60"
             >
-              <RefreshCcw className={`w-4 h-4 ${loading || refreshing ? 'animate-spin' : ''}`} />
+              <RefreshCcw
+                className={`w-4 h-4 ${loading || refreshing ? 'animate-spin' : ''}`}
+                aria-hidden="true"
+              />
               {loading || refreshing ? 'Refreshing' : 'Refresh'}
             </button>
           </div>
 
+          {fetchError && leaderboard.length > 0 && (
+            <div
+              role="alert"
+              className="flex flex-wrap items-center justify-between gap-3 border-b border-red-500/30 bg-red-500/10 px-6 py-3 text-sm text-red-300"
+            >
+              <span>{fetchError}</span>
+              <button
+                type="button"
+                onClick={() => void refreshTop('manual')}
+                className="rounded-lg border border-red-400/40 px-3 py-1 text-xs font-semibold text-red-200 hover:bg-red-500/20 transition-colors duration-150"
+              >
+                Retry
+              </button>
+            </div>
+          )}
+
           {loading ? (
-            <div className="flex flex-col items-center justify-center py-16 text-zinc-500 animate-fadeIn">
-              <div className="h-12 w-12 rounded-full border-2 border-zinc-700 border-t-yellow-500 animate-spin" />
+            <div className="flex flex-col items-center justify-center py-16 text-zinc-400">
+              <div className="h-10 w-10 rounded-full border-2 border-zinc-700 border-t-yellow-500 animate-spin" />
               <p className="mt-4 text-sm">Loading leaderboard…</p>
             </div>
+          ) : fetchError && leaderboard.length === 0 ? (
+            <div
+              role="alert"
+              className="flex flex-col items-center justify-center py-16 px-4 text-center"
+            >
+              <p className="text-sm text-red-300">{fetchError}</p>
+              <button
+                type="button"
+                onClick={() => void refreshTop('manual')}
+                className="mt-5 inline-flex items-center gap-2 rounded-lg bg-yellow-500 px-4 py-2 text-sm font-semibold text-zinc-950 hover:bg-yellow-400 transition-colors duration-150 wr-accent-bg"
+              >
+                <RefreshCcw className="w-4 h-4" aria-hidden="true" />
+                Try again
+              </button>
+            </div>
           ) : leaderboard.length === 0 ? (
-            <div className="flex flex-col items-center justify-center py-16 text-center text-zinc-400 animate-fadeIn">
+            <div className="flex flex-col items-center justify-center py-16 text-center text-zinc-400">
               <p className="text-sm">No scores yet for this duration.</p>
-              <p className="mt-1 text-xs text-zinc-500">Be the first to set the pace.</p>
+              <p className="mt-1 text-xs text-zinc-400">Be the first to set the pace.</p>
               <AppLink
-                href="/?mode=singleplayer"
+                href="/"
                 loadingMessage="Loading typing test…"
-                className="mt-6 inline-flex items-center gap-2 rounded-2xl bg-yellow-500/90 px-5 py-2.5 text-sm font-semibold text-zinc-900 transition-smooth hover:bg-yellow-400 hover:scale-105"
+                className="mt-5 inline-flex items-center gap-2 rounded-lg bg-yellow-500 px-5 py-2.5 text-sm font-semibold text-zinc-950 transition-colors duration-150 hover:bg-yellow-400 wr-accent-bg"
               >
                 Set a record
-                <ArrowRight className="w-4 h-4" />
+                <ArrowRight className="w-4 h-4" aria-hidden="true" />
               </AppLink>
             </div>
           ) : (
-            <div role="table" aria-label="Leaderboard" className="animate-fadeIn">
-              <div
-                role="row"
-                className={`grid ${GRID_COLUMNS} bg-zinc-900/40 text-left text-xs uppercase tracking-[0.3em] text-zinc-500`}
-              >
-                <div role="columnheader" className="px-6 py-4">
-                  Rank
-                </div>
-                <div role="columnheader" className="px-6 py-4">
-                  Player
-                </div>
-                <div role="columnheader" className="px-6 py-4">
-                  WPM
-                </div>
-                <div role="columnheader" className="px-6 py-4">
-                  Accuracy
-                </div>
-                <div role="columnheader" className="px-6 py-4">
-                  When
-                </div>
-              </div>
+            <div role="table" aria-label="Leaderboard">
+              <div className="overflow-x-auto">
+                <div className="min-w-[720px]">
+                  <div
+                    role="row"
+                    className={`grid ${GRID_COLUMNS} bg-zinc-900/40 text-left text-xs font-medium uppercase tracking-wider text-zinc-400`}
+                  >
+                    <div role="columnheader" className="px-6 py-3.5">
+                      Rank
+                    </div>
+                    <div role="columnheader" className="px-6 py-3.5">
+                      Player
+                    </div>
+                    <div role="columnheader" className="px-6 py-3.5">
+                      WPM
+                    </div>
+                    <div role="columnheader" className="px-6 py-3.5">
+                      Accuracy
+                    </div>
+                    <div role="columnheader" className="px-6 py-3.5">
+                      When
+                    </div>
+                  </div>
 
-              <div
-                ref={scrollParentRef}
-                onScroll={handleScroll}
-                tabIndex={0}
-                role="rowgroup"
-                aria-label="Leaderboard rows, scrollable"
-                className="h-[640px] overflow-y-auto overflow-x-auto focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-yellow-500/50"
-              >
-                <div
-                  style={{
-                    height: rowVirtualizer.getTotalSize(),
-                    position: 'relative',
-                    minWidth: '720px',
-                  }}
-                >
-                  {virtualItems.map((virtualRow) => {
-                    const entry = leaderboard[virtualRow.index];
-                    if (!entry) return null;
+                  <div
+                    ref={scrollParentRef}
+                    onScroll={handleScroll}
+                    tabIndex={0}
+                    role="rowgroup"
+                    aria-label="Leaderboard rows, scrollable"
+                    className="h-[640px] overflow-y-auto"
+                  >
+                    <div
+                      style={{
+                        height: rowVirtualizer.getTotalSize(),
+                        position: 'relative',
+                      }}
+                    >
+                      {virtualItems.map((virtualRow) => {
+                        const entry = leaderboard[virtualRow.index];
+                        if (!entry) return null;
 
-                    return (
-                      <div
-                        key={entry.id}
-                        data-index={virtualRow.index}
-                        ref={rowVirtualizer.measureElement}
-                        role="row"
-                        className={`absolute top-0 left-0 w-full grid ${GRID_COLUMNS} border-b border-zinc-800/80 transition-smooth ${
-                          rowDeltas[entry.id]?.type === 'insert'
-                            ? 'bg-emerald-500/10'
-                            : rowDeltas[entry.id]?.type === 'move'
-                              ? 'bg-sky-500/10'
-                              : isCurrentUser(entry.user_id)
-                                ? 'bg-yellow-500/10'
-                                : 'hover:bg-zinc-900/40'
-                        }`}
-                        style={{
-                          transform: `translateY(${virtualRow.start}px)`,
-                          transitionDuration: prefersReducedMotion
-                            ? '0ms'
-                            : `${ROW_TRANSITION_MS}ms`,
-                        }}
-                      >
-                        <div role="cell" className="px-6 py-5 text-lg font-semibold">
+                        return (
                           <div
-                            className={`flex items-center gap-3 ${getRankColor(entry.rank || 0)}`}
+                            key={entry.id}
+                            data-index={virtualRow.index}
+                            ref={rowVirtualizer.measureElement}
+                            role="row"
+                            className={`absolute top-0 left-0 w-full grid ${GRID_COLUMNS} border-b border-zinc-800/80 transition-colors ${
+                              rowDeltas[entry.id]?.type === 'insert'
+                                ? 'bg-green-500/10'
+                                : rowDeltas[entry.id]?.type === 'move'
+                                  ? 'bg-yellow-500/5'
+                                  : isCurrentUser(entry.user_id)
+                                    ? 'bg-yellow-500/10'
+                                    : 'hover:bg-zinc-900/40'
+                            }`}
+                            style={{
+                              transform: `translateY(${virtualRow.start}px)`,
+                              transitionDuration: prefersReducedMotion
+                                ? '0ms'
+                                : `${ROW_TRANSITION_MS}ms`,
+                            }}
                           >
-                            {getMedalIcon(entry.rank || 0)}
-                          </div>
-                        </div>
-                        <div role="cell" className="px-6 py-5">
-                          <div className="flex items-center gap-4">
-                            <div className="flex h-10 w-10 items-center justify-center rounded-full bg-gradient-to-br from-zinc-700 to-zinc-900 text-sm font-semibold text-zinc-200">
-                              {entry.username.charAt(0).toUpperCase()}
+                            <div
+                              role="cell"
+                              className="px-6 py-5 text-lg font-semibold tabular-nums"
+                            >
+                              <div
+                                className={`flex items-center gap-3 ${getRankColor(entry.rank || 0)}`}
+                              >
+                                {getMedalIcon(entry.rank || 0)}
+                              </div>
                             </div>
-                            <div>
-                              <p className="font-medium text-zinc-100">{entry.username}</p>
-                              {isCurrentUser(entry.user_id) && (
-                                <p className="text-xs text-yellow-400">This is you</p>
+                            <div role="cell" className="px-6 py-5">
+                              <div className="flex items-center gap-3">
+                                <div className="flex h-9 w-9 items-center justify-center rounded-full bg-zinc-700 text-sm font-semibold text-zinc-100 shrink-0">
+                                  {entry.username.charAt(0).toUpperCase()}
+                                </div>
+                                <div className="min-w-0">
+                                  <p className="font-medium text-zinc-100 truncate">
+                                    {entry.username}
+                                  </p>
+                                  {isCurrentUser(entry.user_id) && (
+                                    <p className="text-xs text-yellow-400">This is you</p>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
+                            <div role="cell" className="px-6 py-5 tabular-nums">
+                              <div className="flex items-baseline gap-2">
+                                <span
+                                  className={`text-2xl font-semibold ${getWpmColor(entry.wpm)}`}
+                                >
+                                  {entry.wpm}
+                                </span>
+                                <span className="text-xs uppercase tracking-wider text-zinc-400">
+                                  WPM
+                                </span>
+                              </div>
+                            </div>
+                            <div role="cell" className="px-6 py-5 tabular-nums">
+                              <div className="flex items-baseline gap-2">
+                                <span className="text-lg font-semibold text-zinc-100">
+                                  {entry.accuracy}%
+                                </span>
+                                {entry.accuracy >= 95 && (
+                                  <span className="text-green-400 text-xs font-medium">
+                                    precise
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                            <div role="cell" className="px-6 py-5 text-sm text-zinc-400">
+                              {formatDate(entry.created_at)}
+                              {rowDeltas[entry.id]?.type === 'insert' && (
+                                <span className="ml-2 text-green-400 font-semibold">new</span>
+                              )}
+                              {rowDeltas[entry.id]?.type === 'move' && (
+                                <span className="ml-2 text-yellow-400 font-semibold">moved</span>
                               )}
                             </div>
                           </div>
-                        </div>
-                        <div role="cell" className="px-6 py-5">
-                          <div className="flex items-baseline gap-3">
-                            <span className={`text-3xl font-semibold ${getWpmColor(entry.wpm)}`}>
-                              {entry.wpm}
-                            </span>
-                            <span className="text-xs uppercase tracking-[0.3em] text-zinc-500">
-                              WPM
-                            </span>
-                          </div>
-                        </div>
-                        <div role="cell" className="px-6 py-5">
-                          <div className="flex items-baseline gap-2">
-                            <span className="text-lg font-semibold text-zinc-100">
-                              {entry.accuracy}%
-                            </span>
-                            {entry.accuracy >= 95 && (
-                              <span className="text-green-400 text-sm">precise</span>
-                            )}
-                          </div>
-                        </div>
-                        <div role="cell" className="px-6 py-5 text-sm text-zinc-500">
-                          {formatDate(entry.created_at)}
-                          {rowDeltas[entry.id]?.type === 'insert' && (
-                            <span className="ml-2 text-emerald-400 font-semibold">new</span>
-                          )}
-                          {rowDeltas[entry.id]?.type === 'move' && (
-                            <span className="ml-2 text-sky-400 font-semibold">moved</span>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })}
+                        );
+                      })}
+                    </div>
+                  </div>
                 </div>
               </div>
 
-              <div className="flex items-center justify-between gap-4 border-t border-zinc-700/60 bg-zinc-900/40 px-6 py-4 text-xs uppercase tracking-[0.3em] text-zinc-500">
+              <div className="flex items-center justify-between gap-4 border-t border-zinc-700/60 bg-zinc-900/40 px-6 py-4 text-xs text-zinc-400 tabular-nums">
                 <span>
                   Loaded {leaderboard.length} of {totalCount}
                 </span>
                 {leaderboard.length < totalCount ? (
                   <button
+                    type="button"
                     onClick={() => void loadMore()}
                     disabled={loadingMore}
-                    className="rounded-2xl border border-zinc-700/60 px-4 py-2 text-xs font-semibold normal-case tracking-normal text-zinc-300 transition-smooth hover:border-zinc-600 hover:text-zinc-100 disabled:cursor-not-allowed disabled:opacity-60"
+                    className="rounded-lg border border-zinc-700 px-4 py-2 text-xs font-semibold text-zinc-200 transition-colors duration-150 hover:border-zinc-500 hover:text-zinc-100 disabled:cursor-not-allowed disabled:opacity-60"
                   >
                     {loadingMore ? 'Loading…' : 'Load more'}
                   </button>
@@ -669,15 +722,14 @@ export default function LeaderboardClient() {
           )}
         </div>
 
-        {/* Call to Action */}
-        <div className="pt-4 text-center animate-fadeIn animation-delay-400">
+        <div className="pt-2 text-center">
           <AppLink
-            href="/?mode=singleplayer"
+            href="/"
             loadingMessage="Loading typing test…"
-            className="inline-flex items-center gap-2 rounded-2xl bg-yellow-500/90 px-6 py-3 text-sm font-semibold text-zinc-900 transition-smooth hover:bg-yellow-400 hover:scale-105"
+            className="inline-flex items-center gap-2 rounded-lg bg-yellow-500 px-5 py-2.5 text-sm font-semibold text-zinc-950 transition-colors duration-150 hover:bg-yellow-400 wr-accent-bg"
           >
             Join the leaderboard
-            <ArrowRight className="w-4 h-4" />
+            <ArrowRight className="w-4 h-4" aria-hidden="true" />
           </AppLink>
         </div>
       </main>
