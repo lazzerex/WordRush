@@ -610,6 +610,17 @@ BEGIN
       FOR EACH ROW
       EXECUTE FUNCTION public.touch_multiplayer_match_players();
   END IF;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_trigger
+    WHERE tgname = 'on_auth_user_created'
+      AND tgrelid = 'auth.users'::regclass
+  ) THEN
+    CREATE TRIGGER on_auth_user_created
+      AFTER INSERT ON auth.users
+      FOR EACH ROW
+      EXECUTE FUNCTION public.handle_new_user();
+  END IF;
 END $$;
 
 ALTER TABLE public.admin_logs ENABLE ROW LEVEL SECURITY;
@@ -622,3 +633,286 @@ ALTER TABLE public.themes ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.typing_results ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.user_settings ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.user_themes ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.word_pool ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS "Admins can view all admin logs" ON public.admin_logs;
+CREATE POLICY "Admins can view all admin logs"
+  ON public.admin_logs
+  FOR SELECT
+  USING (
+    EXISTS (
+      SELECT 1 FROM public.profiles
+      WHERE profiles.id = auth.uid()
+        AND profiles.is_admin = true
+    )
+  );
+
+DROP POLICY IF EXISTS "System can insert admin logs" ON public.admin_logs;
+CREATE POLICY "System can insert admin logs"
+  ON public.admin_logs
+  FOR INSERT
+  WITH CHECK (true);
+
+DROP POLICY IF EXISTS "Anyone can read chat messages" ON public.chat_messages;
+CREATE POLICY "Anyone can read chat messages"
+  ON public.chat_messages
+  FOR SELECT
+  USING (true);
+
+DROP POLICY IF EXISTS "Authenticated users can insert messages" ON public.chat_messages;
+CREATE POLICY "Authenticated users can insert messages"
+  ON public.chat_messages
+  FOR INSERT
+  WITH CHECK (
+    auth.uid() = user_id
+    AND is_guest = false
+    AND guest_id IS NULL
+  );
+
+DROP POLICY IF EXISTS "Guests can insert messages" ON public.chat_messages;
+CREATE POLICY "Guests can insert messages"
+  ON public.chat_messages
+  FOR INSERT
+  WITH CHECK (
+    auth.uid() IS NULL
+    AND is_guest = true
+    AND user_id IS NULL
+    AND guest_id IS NOT NULL
+  );
+
+DROP POLICY IF EXISTS "Users can delete own messages" ON public.chat_messages;
+CREATE POLICY "Users can delete own messages"
+  ON public.chat_messages
+  FOR DELETE
+  USING (auth.uid() = user_id);
+
+DROP POLICY IF EXISTS "Service role can delete any message" ON public.chat_messages;
+CREATE POLICY "Service role can delete any message"
+  ON public.chat_messages
+  FOR DELETE
+  USING ((auth.jwt() ->> 'role'::text) = 'service_role'::text);
+
+DROP POLICY IF EXISTS "Players can insert match rows" ON public.multiplayer_match_players;
+CREATE POLICY "Players can insert match rows"
+  ON public.multiplayer_match_players
+  FOR INSERT
+  WITH CHECK (auth.uid() = user_id);
+
+DROP POLICY IF EXISTS "Players can update their progress" ON public.multiplayer_match_players;
+CREATE POLICY "Players can update their progress"
+  ON public.multiplayer_match_players
+  FOR UPDATE
+  USING (auth.uid() = user_id);
+
+DROP POLICY IF EXISTS "Players can view match roster" ON public.multiplayer_match_players;
+CREATE POLICY "Players can view match roster"
+  ON public.multiplayer_match_players
+  FOR SELECT
+  USING (
+    match_id IN (
+      SELECT m.match_id
+      FROM public.multiplayer_match_players m
+      WHERE m.user_id = auth.uid()
+    )
+  );
+
+DROP POLICY IF EXISTS "Players can view own matches" ON public.multiplayer_matches;
+CREATE POLICY "Players can view own matches"
+  ON public.multiplayer_matches
+  FOR SELECT
+  USING (
+    EXISTS (
+      SELECT 1
+      FROM public.multiplayer_match_players m
+      WHERE m.match_id = multiplayer_matches.id
+        AND m.user_id = auth.uid()
+    )
+  );
+
+DROP POLICY IF EXISTS "Players can update own matches" ON public.multiplayer_matches;
+CREATE POLICY "Players can update own matches"
+  ON public.multiplayer_matches
+  FOR UPDATE
+  TO authenticated
+  USING (
+    EXISTS (
+      SELECT 1
+      FROM public.multiplayer_match_players m
+      WHERE m.match_id = multiplayer_matches.id
+        AND m.user_id = auth.uid()
+    )
+  );
+
+DROP POLICY IF EXISTS "Service role can manage all queue entries" ON public.multiplayer_queue;
+CREATE POLICY "Service role can manage all queue entries"
+  ON public.multiplayer_queue
+  FOR ALL
+  TO service_role
+  USING (true)
+  WITH CHECK (true);
+
+DROP POLICY IF EXISTS "Users can view all queue entries" ON public.multiplayer_queue;
+CREATE POLICY "Users can view all queue entries"
+  ON public.multiplayer_queue
+  FOR SELECT
+  TO authenticated
+  USING (true);
+
+DROP POLICY IF EXISTS "Users can insert their own queue entry" ON public.multiplayer_queue;
+CREATE POLICY "Users can insert their own queue entry"
+  ON public.multiplayer_queue
+  FOR INSERT
+  TO authenticated
+  WITH CHECK (auth.uid() = user_id);
+
+DROP POLICY IF EXISTS "Users can update their own queue entry" ON public.multiplayer_queue;
+CREATE POLICY "Users can update their own queue entry"
+  ON public.multiplayer_queue
+  FOR UPDATE
+  TO authenticated
+  USING (auth.uid() = user_id)
+  WITH CHECK (auth.uid() = user_id);
+
+DROP POLICY IF EXISTS "Users can delete their own queue entry" ON public.multiplayer_queue;
+CREATE POLICY "Users can delete their own queue entry"
+  ON public.multiplayer_queue
+  FOR DELETE
+  TO authenticated
+  USING (auth.uid() = user_id);
+
+DROP POLICY IF EXISTS "Public profiles are viewable by everyone" ON public.profiles;
+CREATE POLICY "Public profiles are viewable by everyone"
+  ON public.profiles
+  FOR SELECT
+  TO anon, authenticated
+  USING (true);
+
+DROP POLICY IF EXISTS "Service role updates profiles" ON public.profiles;
+CREATE POLICY "Service role updates profiles"
+  ON public.profiles
+  FOR UPDATE
+  TO service_role
+  USING (true)
+  WITH CHECK (true);
+
+DROP POLICY IF EXISTS "Users can insert their own profile" ON public.profiles;
+CREATE POLICY "Users can insert their own profile"
+  ON public.profiles
+  FOR INSERT
+  TO authenticated
+  WITH CHECK (auth.uid() = id);
+
+DROP POLICY IF EXISTS "Users can update their own profile" ON public.profiles;
+CREATE POLICY "Users can update their own profile"
+  ON public.profiles
+  FOR UPDATE
+  TO authenticated
+  USING (auth.uid() = id)
+  WITH CHECK (auth.uid() = id);
+
+DROP POLICY IF EXISTS "Anyone can view themes" ON public.themes;
+CREATE POLICY "Anyone can view themes"
+  ON public.themes
+  FOR SELECT
+  USING (true);
+
+DROP POLICY IF EXISTS "Public can view all typing results" ON public.typing_results;
+CREATE POLICY "Public can view all typing results"
+  ON public.typing_results
+  FOR SELECT
+  TO anon, authenticated
+  USING (true);
+
+DROP POLICY IF EXISTS "Results are immutable" ON public.typing_results;
+CREATE POLICY "Results are immutable"
+  ON public.typing_results
+  FOR UPDATE
+  USING (false);
+
+DROP POLICY IF EXISTS "Service role inserts typing results" ON public.typing_results;
+CREATE POLICY "Service role inserts typing results"
+  ON public.typing_results
+  FOR INSERT
+  TO service_role
+  WITH CHECK (true);
+
+DROP POLICY IF EXISTS "Users can insert own results" ON public.typing_results;
+CREATE POLICY "Users can insert own results"
+  ON public.typing_results
+  FOR INSERT
+  WITH CHECK (auth.uid() = user_id);
+
+DROP POLICY IF EXISTS "Users can delete own results" ON public.typing_results;
+CREATE POLICY "Users can delete own results"
+  ON public.typing_results
+  FOR DELETE
+  USING (auth.uid() = user_id);
+
+DROP POLICY IF EXISTS "Users can view their own settings" ON public.user_settings;
+CREATE POLICY "Users can view their own settings"
+  ON public.user_settings
+  FOR SELECT
+  USING (auth.uid() = user_id);
+
+DROP POLICY IF EXISTS "Users can insert their own settings" ON public.user_settings;
+CREATE POLICY "Users can insert their own settings"
+  ON public.user_settings
+  FOR INSERT
+  WITH CHECK (auth.uid() = user_id);
+
+DROP POLICY IF EXISTS "Users can update their own settings" ON public.user_settings;
+CREATE POLICY "Users can update their own settings"
+  ON public.user_settings
+  FOR UPDATE
+  USING (auth.uid() = user_id);
+
+DROP POLICY IF EXISTS "Users can view their own themes" ON public.user_themes;
+CREATE POLICY "Users can view their own themes"
+  ON public.user_themes
+  FOR SELECT
+  USING (auth.uid() = user_id);
+
+DROP POLICY IF EXISTS "Users can insert their own themes" ON public.user_themes;
+CREATE POLICY "Users can insert their own themes"
+  ON public.user_themes
+  FOR INSERT
+  WITH CHECK (auth.uid() = user_id);
+
+DROP POLICY IF EXISTS "Users can delete their own themes" ON public.user_themes;
+CREATE POLICY "Users can delete their own themes"
+  ON public.user_themes
+  FOR DELETE
+  USING (auth.uid() = user_id);
+
+DROP POLICY IF EXISTS "Anyone can view word pool" ON public.word_pool;
+CREATE POLICY "Anyone can view word pool"
+  ON public.word_pool
+  FOR SELECT
+  TO anon, authenticated
+  USING (true);
+
+DO $$
+DECLARE
+  v_table text;
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_publication WHERE pubname = 'supabase_realtime') THEN
+    FOREACH v_table IN ARRAY ARRAY[
+      'chat_messages',
+      'typing_results',
+      'profiles',
+      'multiplayer_matches',
+      'multiplayer_match_players'
+    ]
+    LOOP
+      IF NOT EXISTS (
+        SELECT 1
+        FROM pg_publication_tables
+        WHERE pubname = 'supabase_realtime'
+          AND schemaname = 'public'
+          AND tablename = v_table
+      ) THEN
+        EXECUTE format('ALTER PUBLICATION supabase_realtime ADD TABLE public.%I', v_table);
+      END IF;
+    END LOOP;
+  END IF;
+END $$;
