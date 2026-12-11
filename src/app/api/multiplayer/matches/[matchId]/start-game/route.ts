@@ -1,5 +1,11 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
+import {
+  checkRateLimit,
+  createRateLimitResponse,
+  generalLimiter,
+  getRateLimitIdentifier,
+} from '@/lib/ratelimit';
 import { logger } from '@/lib/logger';
 
 interface StartGameParams {
@@ -39,7 +45,7 @@ interface StartGameParams {
  *       500:
  *         description: Internal server error
  */
-export async function POST(_request: Request, { params }: { params: Promise<StartGameParams> }) {
+export async function POST(request: Request, { params }: { params: Promise<StartGameParams> }) {
   const supabase = await createClient();
   const {
     data: { user },
@@ -47,6 +53,15 @@ export async function POST(_request: Request, { params }: { params: Promise<Star
 
   if (!user) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
+
+  const rateLimitResult = await checkRateLimit(
+    generalLimiter,
+    getRateLimitIdentifier(request, user.id),
+    60
+  );
+  if (!rateLimitResult.success) {
+    return createRateLimitResponse(rateLimitResult);
   }
 
   const { matchId } = await params;

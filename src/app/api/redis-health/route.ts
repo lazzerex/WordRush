@@ -1,6 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { redis, isRedisConfigured } from '@/lib/redis';
 import { requireAdmin } from '@/lib/admin';
+import {
+  adminLimiter,
+  checkRateLimit,
+  createRateLimitResponse,
+  getRateLimitIdentifier,
+} from '@/lib/ratelimit';
 import { logger } from '@/lib/logger';
 
 /**
@@ -35,8 +41,9 @@ import { logger } from '@/lib/logger';
  *         description: Redis is not configured (missing env vars)
  */
 export async function GET(request: NextRequest) {
+  let admin: { userId: string; email: string };
   try {
-    await requireAdmin();
+    admin = await requireAdmin();
   } catch (error: any) {
     const message = error?.message || 'Unauthorized';
     const status = message.includes('Forbidden') ? 403 : 401;
@@ -47,6 +54,15 @@ export async function GET(request: NextRequest) {
       },
       { status }
     );
+  }
+
+  const rateLimitResult = await checkRateLimit(
+    adminLimiter,
+    getRateLimitIdentifier(request, admin.userId),
+    30
+  );
+  if (!rateLimitResult.success) {
+    return createRateLimitResponse(rateLimitResult);
   }
 
   try {

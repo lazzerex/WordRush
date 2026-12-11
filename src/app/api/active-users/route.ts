@@ -1,7 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getActiveUsersCount, markUserActive } from '@/lib/session';
+import { getActiveUsersCount, markGuestActiveForIp, markUserActive } from '@/lib/session';
 import { createClient } from '@/lib/supabase/server';
-import { checkRateLimit, generalLimiter, getRateLimitIdentifier } from '@/lib/ratelimit';
+import {
+  checkRateLimit,
+  createRateLimitResponse,
+  generalLimiter,
+  getRateLimitIdentifier,
+} from '@/lib/ratelimit';
+import { isValidUuid } from '@/lib/chat';
 import { logger } from '@/lib/logger';
 
 /**
@@ -28,8 +34,17 @@ import { logger } from '@/lib/logger';
  *       500:
  *         description: Internal server error
  */
-export async function GET() {
+export async function GET(request: NextRequest) {
   try {
+    const rateLimitResult = await checkRateLimit(
+      generalLimiter,
+      getRateLimitIdentifier(request),
+      60
+    );
+    if (!rateLimitResult.success) {
+      return createRateLimitResponse(rateLimitResult);
+    }
+
     const count = await getActiveUsersCount();
 
     return NextResponse.json({
@@ -86,32 +101,36 @@ export async function POST(request: NextRequest) {
       data: { user },
     } = await supabase.auth.getUser();
 
-    let identity: string;
-
     if (user) {
-      identity = user.id;
+      const rateLimitResult = await checkRateLimit(
+        generalLimiter,
+        getRateLimitIdentifier(request, user.id),
+        60
+      );
+      if (!rateLimitResult.success) {
+        return createRateLimitResponse(rateLimitResult);
+      }
+
+      await markUserActive(user.id);
     } else {
-      // Guests also count toward "players online" - same guest identity
-      // pattern used by chat (sessionStorage UUID from getOrCreateGuestId()).
       const body = await request.json().catch(() => ({}));
       const guestId = body?.guestId;
 
-      if (!guestId || typeof guestId !== 'string' || guestId.length > 100) {
-        return NextResponse.json({ error: 'Guest ID required' }, { status: 400 });
+      if (!isValidUuid(guestId)) {
+        return NextResponse.json({ error: 'Valid guest ID required' }, { status: 400 });
       }
 
-      // Rate-limit guest pings by IP - authenticated calls are already
-      // implicitly bounded by real accounts, guests aren't.
       const identifier = getRateLimitIdentifier(request);
       const rateLimitResult = await checkRateLimit(generalLimiter, identifier, 60);
       if (!rateLimitResult.success) {
-        return NextResponse.json({ error: 'Too many requests' }, { status: 429 });
+        return createRateLimitResponse(rateLimitResult);
       }
 
-      identity = `guest:${guestId}`;
+      const tracked = await markGuestActiveForIp(identifier, guestId);
+      if (!tracked) {
+        return NextResponse.json({ error: 'Too many active guest sessions' }, { status: 429 });
+      }
     }
-
-    await markUserActive(identity);
 
     return NextResponse.json({
       success: true,
