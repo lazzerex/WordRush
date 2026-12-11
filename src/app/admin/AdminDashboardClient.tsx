@@ -1,8 +1,10 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import Navigation from '@/components/Navigation';
+import Modal from '@/components/ui/Modal';
+import { createSynchronousActionLock } from '@/lib/actionLock';
 import {
   Users,
   FileText,
@@ -12,9 +14,8 @@ import {
   Clock,
   Search,
   Trash2,
-  Edit,
-  CheckCircle,
   XCircle,
+  X,
 } from 'lucide-react';
 
 interface AdminStats {
@@ -82,6 +83,15 @@ export default function AdminDashboard() {
   const [currentPage, setCurrentPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [error, setError] = useState<string | null>(null);
+  const [tabError, setTabError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [confirmAction, setConfirmAction] = useState<
+    | { kind: 'delete-user'; id: string; label: string }
+    | { kind: 'delete-result'; id: string; label: string }
+    | null
+  >(null);
+  const [mutating, setMutating] = useState(false);
+  const actionLockRef = useRef(createSynchronousActionLock());
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -127,104 +137,141 @@ export default function AdminDashboard() {
 
   const loadUsers = async () => {
     try {
+      setTabError(null);
       const response = await fetch(
         `/api/admin/users?page=${currentPage}&pageSize=20&search=${encodeURIComponent(debouncedSearchQuery)}`
       );
       const data = await response.json();
-      if (data.success) {
+      if (response.ok && data.success) {
         setUsers(data.data.users);
         setTotalPages(data.data.totalPages);
+      } else {
+        setTabError(
+          typeof data?.error === 'string'
+            ? data.error
+            : data?.error?.message || 'Failed to load users.'
+        );
       }
     } catch (err) {
       console.error('Error loading users:', err);
+      setTabError('Failed to load users. Please try again.');
     }
   };
 
   const loadResults = async () => {
     try {
+      setTabError(null);
       const response = await fetch(`/api/admin/results?page=${currentPage}&pageSize=50`);
       const data = await response.json();
-      if (data.success) {
+      if (response.ok && data.success) {
         setResults(data.data.results);
         setTotalPages(data.data.totalPages);
+      } else {
+        setTabError(
+          typeof data?.error === 'string'
+            ? data.error
+            : data?.error?.message || 'Failed to load results.'
+        );
       }
     } catch (err) {
       console.error('Error loading results:', err);
+      setTabError('Failed to load results. Please try again.');
     }
   };
 
   const loadLogs = async () => {
     try {
+      setTabError(null);
       const response = await fetch(`/api/admin/logs?page=${currentPage}&pageSize=50`);
       const data = await response.json();
-      if (data.success) {
+      if (response.ok && data.success) {
         setLogs(data.data.logs);
         setTotalPages(data.data.totalPages);
+      } else {
+        setTabError(
+          typeof data?.error === 'string'
+            ? data.error
+            : data?.error?.message || 'Failed to load audit logs.'
+        );
       }
     } catch (err) {
       console.error('Error loading logs:', err);
+      setTabError('Failed to load audit logs. Please try again.');
     }
   };
 
-  const deleteUser = async (userId: string) => {
-    if (!confirm('Are you sure you want to delete this user? This action cannot be undone.')) {
-      return;
-    }
-
-    try {
-      const response = await fetch(`/api/admin/users?userId=${userId}`, {
-        method: 'DELETE',
-      });
-      const data = await response.json();
-      if (data.success) {
-        loadUsers();
-      } else {
-        alert(data.error || 'Failed to delete user');
+  const executeConfirmedDelete = async () => {
+    if (!confirmAction) return;
+    await actionLockRef.current.run(async () => {
+      setMutating(true);
+      setActionError(null);
+      try {
+        if (confirmAction.kind === 'delete-user') {
+          const response = await fetch(`/api/admin/users?userId=${confirmAction.id}`, {
+            method: 'DELETE',
+          });
+          const data = await response.json();
+          if (response.ok && data.success) {
+            await loadUsers();
+          } else {
+            setActionError(
+              typeof data?.error === 'string'
+                ? data.error
+                : data?.error?.message || 'Failed to delete user'
+            );
+          }
+        } else {
+          const response = await fetch(`/api/admin/results?resultId=${confirmAction.id}`, {
+            method: 'DELETE',
+          });
+          const data = await response.json();
+          if (response.ok && data.success) {
+            await loadResults();
+          } else {
+            setActionError(
+              typeof data?.error === 'string'
+                ? data.error
+                : data?.error?.message || 'Failed to delete result'
+            );
+          }
+        }
+      } catch {
+        setActionError(
+          confirmAction.kind === 'delete-user' ? 'Failed to delete user' : 'Failed to delete result'
+        );
+      } finally {
+        setMutating(false);
+        setConfirmAction(null);
       }
-    } catch (err) {
-      alert('Failed to delete user');
-    }
-  };
-
-  const deleteResult = async (resultId: string) => {
-    if (!confirm('Are you sure you want to delete this result?')) {
-      return;
-    }
-
-    try {
-      const response = await fetch(`/api/admin/results?resultId=${resultId}`, {
-        method: 'DELETE',
-      });
-      const data = await response.json();
-      if (data.success) {
-        loadResults();
-      } else {
-        alert(data.error || 'Failed to delete result');
-      }
-    } catch (err) {
-      alert('Failed to delete result');
-    }
+    });
   };
 
   const toggleAdminRole = async (userId: string, currentIsAdmin: boolean) => {
-    try {
-      const response = await fetch('/api/admin/users', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          userId,
-          updates: { is_admin: !currentIsAdmin },
-        }),
-      });
-      const data = await response.json();
-      if (data.success) {
-        loadUsers();
-      } else {
-        alert(data.error || 'Failed to update user');
+    await actionLockRef.current.run(async () => {
+      setActionError(null);
+      try {
+        const response = await fetch('/api/admin/users', {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            userId,
+            updates: { is_admin: !currentIsAdmin },
+          }),
+        });
+        const data = await response.json();
+        if (response.ok && data.success) {
+          await loadUsers();
+        } else {
+          setActionError(
+            typeof data?.error === 'string'
+              ? data.error
+              : data?.error?.message || 'Failed to update user'
+          );
+        }
+      } catch {
+        setActionError('Failed to update user');
       }
-    } catch (err) {
-      alert('Failed to update user');
-    }
+    });
   };
 
   if (loading) {
@@ -243,42 +290,47 @@ export default function AdminDashboard() {
 
   if (error) {
     return (
-      <div className="min-h-screen bg-zinc-900 text-zinc-100">
+      <div className="min-h-screen bg-zinc-900 text-zinc-100 wr-bg-primary wr-text-primary">
         <Navigation />
-        <div className="flex items-center justify-center h-screen">
-          <div className="text-center">
-            <XCircle className="w-16 h-16 text-red-500 mx-auto mb-4" />
-            <p className="text-xl text-red-400">{error}</p>
+        <main className="flex items-center justify-center min-h-screen px-4">
+          <div className="text-center max-w-md rounded-xl border border-zinc-700/70 bg-zinc-800/60 p-8 wr-surface">
+            <XCircle className="w-12 h-12 text-red-400 mx-auto mb-4" aria-hidden="true" />
+            <p role="alert" className="text-lg font-medium text-red-300">
+              {error}
+            </p>
             <button
+              type="button"
               onClick={() => router.push('/')}
-              className="mt-4 px-6 py-2 bg-zinc-800 hover:bg-zinc-700 rounded-lg transition"
+              className="mt-5 px-5 py-2 bg-zinc-800 border border-zinc-700 hover:bg-zinc-700 rounded-lg text-sm font-medium transition-colors duration-150"
             >
               Go Home
             </button>
           </div>
-        </div>
+        </main>
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen bg-zinc-900 text-zinc-100">
+    <div className="min-h-screen bg-zinc-900 text-zinc-100 wr-bg-primary wr-text-primary">
       <Navigation />
 
       <main className="max-w-7xl mx-auto px-4 pt-24 pb-12">
-        {/* Header */}
         <div className="mb-8">
-          <div className="flex items-center gap-3 mb-2">
-            <Shield className="w-8 h-8 text-yellow-400" />
-            <h1 className="text-3xl font-bold text-zinc-50">Admin Dashboard</h1>
+          <div className="flex items-center gap-3 mb-1.5">
+            <Shield className="w-7 h-7 text-yellow-400" aria-hidden="true" />
+            <h1 className="text-2xl sm:text-3xl font-bold text-zinc-100">Admin Dashboard</h1>
           </div>
-          <p className="text-zinc-400">
+          <p className="text-sm text-zinc-400">
             Manage users, monitor activity, and view system statistics
           </p>
         </div>
 
-        {/* Tabs */}
-        <div className="flex gap-2 mb-8 border-b border-zinc-700/50">
+        <div
+          role="tablist"
+          aria-label="Admin sections"
+          className="flex gap-1 mb-6 border-b border-zinc-700/60 overflow-x-auto no-scrollbar"
+        >
           {[
             { id: 'overview' as Tab, label: 'Overview', icon: TrendingUp },
             { id: 'users' as Tab, label: 'Users', icon: Users },
@@ -287,87 +339,115 @@ export default function AdminDashboard() {
           ].map((tab) => (
             <button
               key={tab.id}
+              type="button"
+              role="tab"
+              aria-selected={activeTab === tab.id}
               onClick={() => {
                 setActiveTab(tab.id);
                 setCurrentPage(1);
+                setTabError(null);
               }}
-              className={`flex items-center gap-2 px-4 py-3 font-medium transition border-b-2 ${
+              className={`flex items-center gap-2 px-4 py-3 text-sm font-medium whitespace-nowrap shrink-0 transition-colors duration-150 border-b-2 ${
                 activeTab === tab.id
                   ? 'border-yellow-500 text-yellow-400'
-                  : 'border-transparent text-zinc-400 hover:text-zinc-200'
+                  : 'border-transparent text-zinc-400 hover:text-zinc-100'
               }`}
             >
-              <tab.icon className="w-4 h-4" />
+              <tab.icon className="w-4 h-4" aria-hidden="true" />
               {tab.label}
             </button>
           ))}
         </div>
 
-        {/* Overview Tab */}
+        {actionError && (
+          <div
+            role="alert"
+            className="mb-6 flex items-center justify-between gap-3 rounded-xl border border-red-500/40 bg-red-500/10 px-4 py-3 text-sm text-red-300"
+          >
+            <span>{actionError}</span>
+            <button
+              type="button"
+              onClick={() => setActionError(null)}
+              aria-label="Dismiss error"
+              className="rounded-lg p-1 text-red-200 hover:bg-red-500/20 transition-colors duration-150"
+            >
+              <X className="w-4 h-4" aria-hidden="true" />
+            </button>
+          </div>
+        )}
+
+        {tabError && activeTab !== 'overview' && (
+          <div
+            role="alert"
+            className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-500/40 bg-red-500/10 px-4 py-3 text-sm text-red-300"
+          >
+            <span>{tabError}</span>
+            <button
+              type="button"
+              onClick={() => {
+                if (activeTab === 'users') void loadUsers();
+                if (activeTab === 'results') void loadResults();
+                if (activeTab === 'logs') void loadLogs();
+              }}
+              className="rounded-lg border border-red-400/40 px-3 py-1 text-xs font-semibold text-red-200 hover:bg-red-500/20 transition-colors duration-150"
+            >
+              Retry
+            </button>
+          </div>
+        )}
+
         {activeTab === 'overview' && stats && (
           <div className="space-y-6">
-            {/* Stats Grid */}
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
               <StatCard
                 title="Total Users"
                 value={stats.totalUsers.toLocaleString()}
                 icon={Users}
-                color="blue"
               />
               <StatCard
                 title="Total Tests"
                 value={stats.totalTests.toLocaleString()}
                 icon={FileText}
-                color="green"
               />
               <StatCard
                 title="Coins Distributed"
                 value={stats.totalCoinsDistributed.toLocaleString()}
                 icon={TrendingUp}
-                color="yellow"
               />
               <StatCard
                 title="Active Today"
                 value={stats.activeUsersToday.toLocaleString()}
                 icon={Activity}
-                color="purple"
               />
               <StatCard
                 title="Tests Today"
                 value={stats.testsToday.toLocaleString()}
                 icon={FileText}
-                color="pink"
               />
-              <StatCard
-                title="Average WPM"
-                value={`${stats.averageWpm} WPM`}
-                icon={TrendingUp}
-                color="cyan"
-              />
+              <StatCard title="Average WPM" value={`${stats.averageWpm} WPM`} icon={TrendingUp} />
             </div>
 
-            {/* Top Players */}
-            <div className="bg-zinc-800/60 border border-zinc-700/50 rounded-3xl p-6">
-              <h2 className="text-xl font-semibold mb-4">Top Players</h2>
+            <div className="bg-zinc-800/60 border border-zinc-700/60 rounded-xl p-6 wr-surface">
+              <h2 className="text-lg font-semibold text-zinc-100 mb-4">Top Players</h2>
               <div className="overflow-x-auto">
-                <table className="w-full">
+                <table className="w-full text-left">
                   <thead>
-                    <tr className="border-b border-zinc-700">
-                      <th className="text-left py-3 px-4 text-zinc-400 font-medium">Rank</th>
-                      <th className="text-left py-3 px-4 text-zinc-400 font-medium">Username</th>
-                      <th className="text-left py-3 px-4 text-zinc-400 font-medium">Tests</th>
-                      <th className="text-left py-3 px-4 text-zinc-400 font-medium">Best WPM</th>
-                      <th className="text-left py-3 px-4 text-zinc-400 font-medium">Coins</th>
+                    <tr className="border-b border-zinc-700 text-xs uppercase tracking-wider text-zinc-400">
+                      <th className="py-3 px-4 font-medium">Rank</th>
+                      <th className="py-3 px-4 font-medium">Username</th>
+                      <th className="py-3 px-4 font-medium">Tests</th>
+                      <th className="py-3 px-4 font-medium">Best WPM</th>
+                      <th className="py-3 px-4 font-medium">Coins</th>
                     </tr>
                   </thead>
-                  <tbody>
+                  <tbody className="tabular-nums">
                     {stats.topPlayers.map((player, index) => (
-                      <tr key={player.id} className="border-b border-zinc-800 hover:bg-zinc-800/30">
+                      <tr key={player.id} className="border-b border-zinc-800 hover:bg-zinc-800/40">
                         <td className="py-3 px-4 text-yellow-400 font-semibold">#{index + 1}</td>
-                        <td className="py-3 px-4">{player.username}</td>
-                        <td className="py-3 px-4">{player.totalTests}</td>
-                        <td className="py-3 px-4">{player.bestWpm} WPM</td>
-                        <td className="py-3 px-4">{player.coins.toLocaleString()}</td>
+                        <td className="py-3 px-4 font-medium text-zinc-100">{player.username}</td>
+                        <td className="py-3 px-4 text-zinc-300">{player.totalTests}</td>
+                        <td className="py-3 px-4 text-zinc-200">{player.bestWpm} WPM</td>
+                        <td className="py-3 px-4 text-zinc-300">{player.coins.toLocaleString()}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -377,74 +457,91 @@ export default function AdminDashboard() {
           </div>
         )}
 
-        {/* Users Tab */}
         {activeTab === 'users' && (
           <div className="space-y-4">
-            {/* Search */}
             <div className="relative">
-              <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 w-5 h-5 text-zinc-400" />
+              <Search
+                className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-400"
+                aria-hidden="true"
+              />
               <input
                 type="text"
+                aria-label="Search users by username or email"
                 placeholder="Search users by username or email..."
                 value={searchQuery}
                 onChange={(e) => {
                   setSearchQuery(e.target.value);
                   setCurrentPage(1);
                 }}
-                className="w-full pl-10 pr-4 py-3 bg-zinc-800/60 border border-zinc-700/50 rounded-xl text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-yellow-500/50"
+                className="w-full pl-10 pr-4 py-2.5 bg-zinc-800/60 border border-zinc-700 rounded-lg text-sm text-zinc-100 placeholder-zinc-400 focus:border-yellow-500"
               />
             </div>
 
-            {/* Users Table */}
-            <div className="bg-zinc-800/60 border border-zinc-700/50 rounded-3xl overflow-hidden">
+            <div className="bg-zinc-800/60 border border-zinc-700/60 rounded-xl overflow-hidden wr-surface">
               <div className="overflow-x-auto">
-                <table className="w-full">
+                <table className="w-full text-left">
                   <thead>
-                    <tr className="border-b border-zinc-700 bg-zinc-900/40">
-                      <th className="text-left py-3 px-4 text-zinc-400 font-medium">Username</th>
-                      <th className="text-left py-3 px-4 text-zinc-400 font-medium">Email</th>
-                      <th className="text-left py-3 px-4 text-zinc-400 font-medium">Coins</th>
-                      <th className="text-left py-3 px-4 text-zinc-400 font-medium">ELO</th>
-                      <th className="text-left py-3 px-4 text-zinc-400 font-medium">Joined</th>
-                      <th className="text-left py-3 px-4 text-zinc-400 font-medium">Admin</th>
-                      <th className="text-right py-3 px-4 text-zinc-400 font-medium">Actions</th>
+                    <tr className="border-b border-zinc-700 bg-zinc-900/40 text-xs uppercase tracking-wider text-zinc-400">
+                      <th className="py-3 px-4 font-medium">Username</th>
+                      <th className="py-3 px-4 font-medium">Email</th>
+                      <th className="py-3 px-4 font-medium">Coins</th>
+                      <th className="py-3 px-4 font-medium">ELO</th>
+                      <th className="py-3 px-4 font-medium">Joined</th>
+                      <th className="py-3 px-4 font-medium">Admin</th>
+                      <th className="text-right py-3 px-4 font-medium">Actions</th>
                     </tr>
                   </thead>
-                  <tbody>
+                  <tbody className="tabular-nums">
                     {users.map((user) => (
-                      <tr key={user.id} className="border-b border-zinc-800 hover:bg-zinc-800/30">
-                        <td className="py-3 px-4 font-medium">{user.username || 'N/A'}</td>
+                      <tr key={user.id} className="border-b border-zinc-800 hover:bg-zinc-800/40">
+                        <td className="py-3 px-4 font-medium text-zinc-100">
+                          {user.username || 'N/A'}
+                        </td>
                         <td className="py-3 px-4 text-zinc-400 text-sm">{user.email}</td>
-                        <td className="py-3 px-4">{user.coins.toLocaleString()}</td>
-                        <td className="py-3 px-4">{user.elo_rating}</td>
+                        <td className="py-3 px-4 text-zinc-200">{user.coins.toLocaleString()}</td>
+                        <td className="py-3 px-4 text-zinc-200">{user.elo_rating}</td>
                         <td className="py-3 px-4 text-sm text-zinc-400">
                           {new Date(user.created_at).toLocaleDateString()}
                         </td>
                         <td className="py-3 px-4">
                           {user.is_admin ? (
-                            <span className="inline-flex items-center gap-1 px-2 py-1 bg-yellow-500/10 border border-yellow-500/30 rounded text-xs text-yellow-400">
-                              <Shield className="w-3 h-3" />
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-yellow-500/15 border border-yellow-500/30 rounded-full text-xs text-yellow-300 font-medium">
+                              <Shield className="w-3 h-3" aria-hidden="true" />
                               Admin
                             </span>
                           ) : (
-                            <span className="text-zinc-600 text-xs">User</span>
+                            <span className="text-zinc-400 text-xs">User</span>
                           )}
                         </td>
                         <td className="py-3 px-4">
                           <div className="flex items-center justify-end gap-2">
                             <button
+                              type="button"
                               onClick={() => toggleAdminRole(user.id, user.is_admin)}
-                              className="p-2 hover:bg-zinc-700/50 rounded-lg transition"
+                              className="p-2 hover:bg-zinc-700/60 rounded-lg transition-colors duration-150 text-zinc-300 hover:text-zinc-100"
                               title={user.is_admin ? 'Remove admin' : 'Make admin'}
+                              aria-label={
+                                user.is_admin
+                                  ? `Remove admin from ${user.username || user.email}`
+                                  : `Make ${user.username || user.email} admin`
+                              }
                             >
-                              <Shield className="w-4 h-4" />
+                              <Shield className="w-4 h-4" aria-hidden="true" />
                             </button>
                             <button
-                              onClick={() => deleteUser(user.id)}
-                              className="p-2 hover:bg-red-500/10 text-red-400 rounded-lg transition"
+                              type="button"
+                              onClick={() =>
+                                setConfirmAction({
+                                  kind: 'delete-user',
+                                  id: user.id,
+                                  label: user.username || user.email,
+                                })
+                              }
+                              className="p-2 hover:bg-red-500/15 text-red-400 rounded-lg transition-colors duration-150"
                               title="Delete user"
+                              aria-label={`Delete user ${user.username || user.email}`}
                             >
-                              <Trash2 className="w-4 h-4" />
+                              <Trash2 className="w-4 h-4" aria-hidden="true" />
                             </button>
                           </div>
                         </td>
@@ -462,44 +559,55 @@ export default function AdminDashboard() {
           </div>
         )}
 
-        {/* Results Tab */}
         {activeTab === 'results' && (
-          <div className="bg-zinc-800/60 border border-zinc-700/50 rounded-3xl overflow-hidden">
+          <div className="bg-zinc-800/60 border border-zinc-700/60 rounded-xl overflow-hidden wr-surface">
             <div className="overflow-x-auto">
-              <table className="w-full">
+              <table className="w-full text-left">
                 <thead>
-                  <tr className="border-b border-zinc-700 bg-zinc-900/40">
-                    <th className="text-left py-3 px-4 text-zinc-400 font-medium">User</th>
-                    <th className="text-left py-3 px-4 text-zinc-400 font-medium">WPM</th>
-                    <th className="text-left py-3 px-4 text-zinc-400 font-medium">Accuracy</th>
-                    <th className="text-left py-3 px-4 text-zinc-400 font-medium">Duration</th>
-                    <th className="text-left py-3 px-4 text-zinc-400 font-medium">Date</th>
-                    <th className="text-right py-3 px-4 text-zinc-400 font-medium">Actions</th>
+                  <tr className="border-b border-zinc-700 bg-zinc-900/40 text-xs uppercase tracking-wider text-zinc-400">
+                    <th className="py-3 px-4 font-medium">User</th>
+                    <th className="py-3 px-4 font-medium">WPM</th>
+                    <th className="py-3 px-4 font-medium">Accuracy</th>
+                    <th className="py-3 px-4 font-medium">Duration</th>
+                    <th className="py-3 px-4 font-medium">Date</th>
+                    <th className="text-right py-3 px-4 font-medium">Actions</th>
                   </tr>
                 </thead>
-                <tbody>
+                <tbody className="tabular-nums">
                   {results.map((result) => (
-                    <tr key={result.id} className="border-b border-zinc-800 hover:bg-zinc-800/30">
+                    <tr key={result.id} className="border-b border-zinc-800 hover:bg-zinc-800/40">
                       <td className="py-3 px-4">
                         <div>
-                          <div className="font-medium">{result.profiles.username}</div>
-                          <div className="text-xs text-zinc-500">{result.profiles.email}</div>
+                          <div className="font-medium text-zinc-100">
+                            {result.profiles?.username || 'Unknown'}
+                          </div>
+                          <div className="text-xs text-zinc-400">
+                            {result.profiles?.email || ''}
+                          </div>
                         </div>
                       </td>
                       <td className="py-3 px-4 font-semibold text-yellow-400">{result.wpm}</td>
-                      <td className="py-3 px-4">{result.accuracy}%</td>
-                      <td className="py-3 px-4">{result.duration}s</td>
+                      <td className="py-3 px-4 text-zinc-200">{result.accuracy}%</td>
+                      <td className="py-3 px-4 text-zinc-300">{result.duration}s</td>
                       <td className="py-3 px-4 text-sm text-zinc-400">
                         {new Date(result.created_at).toLocaleString()}
                       </td>
                       <td className="py-3 px-4">
                         <div className="flex justify-end">
                           <button
-                            onClick={() => deleteResult(result.id)}
-                            className="p-2 hover:bg-red-500/10 text-red-400 rounded-lg transition"
+                            type="button"
+                            onClick={() =>
+                              setConfirmAction({
+                                kind: 'delete-result',
+                                id: result.id,
+                                label: `${result.wpm} WPM by ${result.profiles?.username || 'user'}`,
+                              })
+                            }
+                            className="p-2 hover:bg-red-500/15 text-red-400 rounded-lg transition-colors duration-150"
                             title="Delete result"
+                            aria-label={`Delete result ${result.id}`}
                           >
-                            <Trash2 className="w-4 h-4" />
+                            <Trash2 className="w-4 h-4" aria-hidden="true" />
                           </button>
                         </div>
                       </td>
@@ -516,37 +624,38 @@ export default function AdminDashboard() {
           </div>
         )}
 
-        {/* Logs Tab */}
         {activeTab === 'logs' && (
-          <div className="bg-zinc-800/60 border border-zinc-700/50 rounded-3xl overflow-hidden">
+          <div className="bg-zinc-800/60 border border-zinc-700/60 rounded-xl overflow-hidden wr-surface">
             <div className="overflow-x-auto">
-              <table className="w-full">
+              <table className="w-full text-left">
                 <thead>
-                  <tr className="border-b border-zinc-700 bg-zinc-900/40">
-                    <th className="text-left py-3 px-4 text-zinc-400 font-medium">Admin</th>
-                    <th className="text-left py-3 px-4 text-zinc-400 font-medium">Action</th>
-                    <th className="text-left py-3 px-4 text-zinc-400 font-medium">Target</th>
-                    <th className="text-left py-3 px-4 text-zinc-400 font-medium">Date</th>
+                  <tr className="border-b border-zinc-700 bg-zinc-900/40 text-xs uppercase tracking-wider text-zinc-400">
+                    <th className="py-3 px-4 font-medium">Admin</th>
+                    <th className="py-3 px-4 font-medium">Action</th>
+                    <th className="py-3 px-4 font-medium">Target</th>
+                    <th className="py-3 px-4 font-medium">Date</th>
                   </tr>
                 </thead>
                 <tbody>
                   {logs.map((log) => (
-                    <tr key={log.id} className="border-b border-zinc-800 hover:bg-zinc-800/30">
+                    <tr key={log.id} className="border-b border-zinc-800 hover:bg-zinc-800/40">
                       <td className="py-3 px-4">
                         <div>
-                          <div className="font-medium">{log.profiles?.username || 'Unknown'}</div>
-                          <div className="text-xs text-zinc-500">{log.profiles?.email || ''}</div>
+                          <div className="font-medium text-zinc-100">
+                            {log.profiles?.username || 'Unknown'}
+                          </div>
+                          <div className="text-xs text-zinc-400">{log.profiles?.email || ''}</div>
                         </div>
                       </td>
                       <td className="py-3 px-4">
-                        <span className="px-2 py-1 bg-zinc-700/50 rounded text-sm">
+                        <span className="px-2.5 py-0.5 bg-zinc-700/60 rounded-lg text-xs font-medium text-zinc-200">
                           {log.action}
                         </span>
                       </td>
                       <td className="py-3 px-4 text-sm text-zinc-400">
                         {log.target_type ? `${log.target_type}` : 'N/A'}
                       </td>
-                      <td className="py-3 px-4 text-sm text-zinc-400">
+                      <td className="py-3 px-4 text-sm text-zinc-400 tabular-nums">
                         {new Date(log.created_at).toLocaleString()}
                       </td>
                     </tr>
@@ -562,40 +671,79 @@ export default function AdminDashboard() {
           </div>
         )}
       </main>
+
+      <Modal
+        open={Boolean(confirmAction)}
+        onClose={() => {
+          if (!mutating) {
+            setConfirmAction(null);
+          }
+        }}
+        title={confirmAction?.kind === 'delete-user' ? 'Delete user' : 'Delete result'}
+        description={
+          confirmAction?.kind === 'delete-user'
+            ? `Permanently delete ${confirmAction.label}? This action cannot be undone.`
+            : `Delete result (${confirmAction?.label ?? ''})? This action cannot be undone.`
+        }
+        dismissible={!mutating}
+      >
+        <div className="flex items-center justify-end gap-3">
+          <button
+            type="button"
+            onClick={() => setConfirmAction(null)}
+            disabled={mutating}
+            className="px-4 py-2 rounded-lg bg-zinc-800 border border-zinc-700 text-zinc-200 text-sm font-medium hover:bg-zinc-700 transition-colors duration-150 disabled:opacity-50"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            onClick={() => void executeConfirmedDelete()}
+            disabled={mutating}
+            className="px-4 py-2 rounded-lg bg-red-600 text-white text-sm font-semibold hover:bg-red-500 transition-colors duration-150 disabled:opacity-50"
+          >
+            {mutating ? 'Deleting…' : 'Delete'}
+          </button>
+        </div>
+      </Modal>
     </div>
   );
 }
 
-function StatCard({ title, value, icon: Icon, color }: any) {
-  const colors: any = {
-    blue: 'border-blue-500/30 bg-blue-500/10 text-blue-400',
-    green: 'border-green-500/30 bg-green-500/10 text-green-400',
-    yellow: 'border-yellow-500/30 bg-yellow-500/10 text-yellow-400',
-    purple: 'border-purple-500/30 bg-purple-500/10 text-purple-400',
-    pink: 'border-pink-500/30 bg-pink-500/10 text-pink-400',
-    cyan: 'border-cyan-500/30 bg-cyan-500/10 text-cyan-400',
-  };
+interface StatCardProps {
+  title: string;
+  value: string;
+  icon: React.ComponentType<{ className?: string; 'aria-hidden'?: boolean }>;
+}
 
+function StatCard({ title, value, icon: Icon }: StatCardProps) {
   return (
-    <div className="bg-zinc-800/60 border border-zinc-700/50 rounded-3xl p-6">
+    <div className="bg-zinc-800/60 border border-zinc-700/60 rounded-xl p-5 wr-surface">
       <div className="flex items-center justify-between mb-3">
-        <p className="text-sm text-zinc-400 uppercase tracking-wider">{title}</p>
-        <div className={`p-2 rounded-xl border ${colors[color]}`}>
-          <Icon className="w-5 h-5" />
+        <p className="text-xs font-medium text-zinc-400 uppercase tracking-wider">{title}</p>
+        <div className="p-2 rounded-lg border border-zinc-700/60 bg-zinc-900/60 text-yellow-400">
+          <Icon className="w-4 h-4" aria-hidden={true} />
         </div>
       </div>
-      <p className="text-3xl font-bold text-zinc-50">{value}</p>
+      <p className="text-2xl sm:text-3xl font-bold text-zinc-100 tabular-nums">{value}</p>
     </div>
   );
 }
 
-function Pagination({ currentPage, totalPages, onPageChange }: any) {
+interface PaginationProps {
+  currentPage: number;
+  totalPages: number;
+  onPageChange: (page: number) => void;
+}
+
+function Pagination({ currentPage, totalPages, onPageChange }: PaginationProps) {
   return (
-    <div className="flex items-center justify-between px-6 py-4 border-t border-zinc-700/50">
+    <div className="flex items-center justify-between px-5 py-4 border-t border-zinc-700/60 tabular-nums">
       <button
+        type="button"
         onClick={() => onPageChange(currentPage - 1)}
         disabled={currentPage === 1}
-        className="px-4 py-2 bg-zinc-700/50 hover:bg-zinc-700 disabled:opacity-50 disabled:cursor-not-allowed rounded-lg transition"
+        className="px-4 py-2 bg-zinc-800 border border-zinc-700 hover:bg-zinc-700 disabled:opacity-50 disabled:cursor-not-allowed rounded-lg text-sm font-medium text-zinc-200 transition-colors duration-150"
       >
         Previous
       </button>
@@ -603,9 +751,10 @@ function Pagination({ currentPage, totalPages, onPageChange }: any) {
         Page {currentPage} of {totalPages}
       </span>
       <button
+        type="button"
         onClick={() => onPageChange(currentPage + 1)}
         disabled={currentPage >= totalPages || totalPages <= 1}
-        className="px-4 py-2 bg-zinc-700/50 hover:bg-zinc-700 disabled:opacity-50 disabled:cursor-not-allowed rounded-lg transition"
+        className="px-4 py-2 bg-zinc-800 border border-zinc-700 hover:bg-zinc-700 disabled:opacity-50 disabled:cursor-not-allowed rounded-lg text-sm font-medium text-zinc-200 transition-colors duration-150"
       >
         Next
       </button>

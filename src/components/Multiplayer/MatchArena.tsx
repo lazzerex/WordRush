@@ -4,15 +4,17 @@ import { Trophy, TrendingDown, Handshake } from 'lucide-react';
 import type { MultiplayerMatch, MultiplayerMatchPlayer } from '@/types/database';
 import type { QueuePhase } from '@/hooks/useMultiplayerMatch';
 import { calculateStats } from '@/components/TypingTest/helpers';
+import { createSynchronousActionLock } from '@/lib/actionLock';
+import Modal from '@/components/ui/Modal';
 import type { PlayerUpdatePayload } from '@/services/multiplayerService';
 
 const UPDATE_THROTTLE_MS = 400;
-const BADGE_BASE = 'px-3 py-1 rounded-full text-xs font-semibold';
+const BADGE_BASE = 'px-3 py-1 rounded-full text-xs font-semibold border';
 const BADGE_STYLES = {
-  positive: `${BADGE_BASE} bg-green-500/20 text-green-400`,
-  warning: `${BADGE_BASE} bg-yellow-500/20 text-yellow-400`,
-  info: `${BADGE_BASE} bg-blue-500/20 text-blue-400`,
-  idle: `${BADGE_BASE} bg-zinc-700/50 text-zinc-400`,
+  positive: `${BADGE_BASE} bg-green-500/15 border-green-500/30 text-green-300`,
+  warning: `${BADGE_BASE} bg-yellow-500/15 border-yellow-500/30 text-yellow-300`,
+  info: `${BADGE_BASE} bg-zinc-700/60 border-zinc-600 text-zinc-200`,
+  idle: `${BADGE_BASE} bg-zinc-800 border-zinc-700 text-zinc-400`,
 } as const;
 interface MatchArenaProps {
   match: MultiplayerMatch;
@@ -52,6 +54,7 @@ export function MatchArena({
   const countdownTimerRef = useRef<NodeJS.Timeout | null>(null);
   const latestStatsRef = useRef({ wpm: 0, accuracy: 100, progress: 0 });
   const inputRef = useRef<HTMLInputElement>(null);
+  const readyLockRef = useRef(createSynchronousActionLock());
 
   const opponentReady = opponent?.is_ready ?? false;
   const bothReady = isReady && opponentReady;
@@ -204,12 +207,14 @@ export function MatchArena({
     if (isReady || hasFinished) {
       return;
     }
-    setIsReady(true);
-    try {
-      await onUpdate({ is_ready: true });
-    } catch (err) {
-      console.error('Failed to mark ready', err);
-    }
+    await readyLockRef.current.run(async () => {
+      setIsReady(true);
+      try {
+        await onUpdate({ is_ready: true });
+      } catch (err) {
+        console.error('Failed to mark ready', err);
+      }
+    });
   };
 
   const handleInputChange = (value: string) => {
@@ -406,52 +411,62 @@ export function MatchArena({
           ? 'Both players ready. Countdown starting...'
           : 'Waiting for both players to click ready.';
 
+  const showResultModal = phase === 'completed' && Boolean(me.result || opponent?.result);
+
   return (
-    <div className="pt-24 pb-12 px-4">
+    <main className="pt-24 pb-12 px-4">
       <div className="max-w-7xl mx-auto space-y-6">
-        {/* Header */}
-        <div className="flex justify-between items-center">
+        <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-4">
           <div>
-            <h1 className="text-2xl font-bold text-white">Ranked Match</h1>
-            <p className="text-sm text-zinc-400">
+            <h1 className="text-2xl font-bold text-zinc-100">Ranked Match</h1>
+            <p className="text-sm text-zinc-400 tabular-nums">
               Duration: {duration}s • Match ID: {match.id.slice(0, 8)}
             </p>
             <p className="text-sm text-zinc-300 mt-1">You vs. {opponentDisplayName}</p>
-            <p className="text-xs text-zinc-500 mt-1">{headerHint}</p>
+            <p className="text-xs text-zinc-400 mt-1">{headerHint}</p>
           </div>
           <button
+            type="button"
             onClick={onBackToLobby}
-            className="px-4 py-2 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-sm text-white"
+            className="self-start sm:self-auto px-4 py-2 rounded-lg bg-zinc-800 border border-zinc-700 hover:bg-zinc-700 text-sm font-medium text-zinc-100 transition-colors duration-150"
           >
             Leave Match
           </button>
         </div>
 
         {error && (
-          <div className="p-3 bg-red-500/10 border border-red-500/40 rounded-lg text-sm text-red-300">
+          <div
+            role="alert"
+            className="p-3 bg-red-500/10 border border-red-500/40 rounded-xl text-sm text-red-300"
+          >
             {error}
           </div>
         )}
 
-        {/* Countdown Overlay */}
         {showCountdown && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-900/80 backdrop-blur-sm">
+          <div
+            role="status"
+            aria-live="assertive"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-900/85"
+          >
             <div className="text-center">
-              <div className="text-9xl font-bold text-yellow-500 animate-pulse">{countdown}</div>
-              <p className="text-xl text-zinc-300 mt-4">Get ready to type!</p>
+              <div className="text-8xl sm:text-9xl font-bold text-yellow-500 tabular-nums">
+                {countdown}
+              </div>
+              <p className="text-lg text-zinc-300 mt-4">Get ready to type</p>
             </div>
           </div>
         )}
 
-        {/* Main Split View */}
-        <div className="grid grid-cols-2 gap-6">
-          {/* Opponent Side */}
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           <div className="space-y-4">
-            <div className="bg-zinc-800/50 border border-zinc-700/50 rounded-xl p-6">
-              <div className="flex items-center justify-between mb-4">
-                <div>
-                  <h2 className="text-lg font-bold text-white">{opponentDisplayName}</h2>
-                  {opponent && <p className="text-xs text-zinc-500">Opponent</p>}
+            <div className="bg-zinc-800/60 border border-zinc-700/60 rounded-xl p-5 sm:p-6">
+              <div className="flex items-center justify-between gap-2 mb-4">
+                <div className="min-w-0">
+                  <h2 className="text-lg font-bold text-zinc-100 truncate">
+                    {opponentDisplayName}
+                  </h2>
+                  {opponent && <p className="text-xs text-zinc-400">Opponent</p>}
                 </div>
                 <span className={BADGE_STYLES[opponentStatus.variant]}>{opponentStatus.label}</span>
               </div>
@@ -463,8 +478,8 @@ export function MatchArena({
               />
             </div>
 
-            <div className="bg-zinc-800/30 border border-zinc-700/40 rounded-xl p-4 h-64 overflow-auto">
-              <h3 className="text-xs uppercase tracking-wide text-zinc-500 mb-3">
+            <div className="bg-zinc-800/40 border border-zinc-700/50 rounded-xl p-4 h-56 sm:h-64 overflow-auto scrollbar-thin">
+              <h3 className="text-xs font-medium uppercase tracking-wider text-zinc-400 mb-3">
                 Opponent Progress
               </h3>
               <WordPreview
@@ -475,21 +490,21 @@ export function MatchArena({
             </div>
           </div>
 
-          {/* Your Side */}
           <div className="space-y-4">
-            <div className="bg-zinc-800/50 border border-zinc-700/50 rounded-xl p-6">
-              <div className="flex items-center justify-between mb-4">
-                <div>
-                  <h2 className="text-lg font-bold text-white">You</h2>
-                  <p className="text-xs text-zinc-500">{myDisplayName}</p>
+            <div className="bg-zinc-800/60 border border-zinc-700/60 rounded-xl p-5 sm:p-6">
+              <div className="flex items-center justify-between gap-2 mb-4">
+                <div className="min-w-0">
+                  <h2 className="text-lg font-bold text-zinc-100">You</h2>
+                  <p className="text-xs text-zinc-400 truncate">{myDisplayName}</p>
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-2 shrink-0">
                   <span className={BADGE_STYLES[myStatus.variant]}>{myStatus.label}</span>
                   {!hasFinished && !isReady && (
                     <button
+                      type="button"
                       onClick={handleReady}
                       disabled={countdown !== null || isActive}
-                      className="px-4 py-2 bg-yellow-500 text-zinc-900 rounded-lg font-semibold text-sm hover:bg-yellow-400 disabled:opacity-60 disabled:cursor-not-allowed"
+                      className="px-4 py-2 bg-yellow-500 text-zinc-950 rounded-lg font-semibold text-sm hover:bg-yellow-400 transition-colors duration-150 disabled:opacity-60 disabled:cursor-not-allowed wr-accent-bg"
                     >
                       Ready
                     </button>
@@ -504,10 +519,14 @@ export function MatchArena({
               />
             </div>
 
-            <div className="bg-zinc-800/30 border border-zinc-700/40 rounded-xl p-4">
+            <div className="bg-zinc-800/40 border border-zinc-700/50 rounded-xl p-4">
               <div className="mb-3 flex items-center justify-between">
-                <h3 className="text-xs uppercase tracking-wide text-zinc-500">Your Test</h3>
-                <span className="text-sm font-semibold text-white">{timeLeft}s</span>
+                <h3 className="text-xs font-medium uppercase tracking-wider text-zinc-400">
+                  Your Test
+                </h3>
+                <span className="text-sm font-semibold text-zinc-100 tabular-nums">
+                  {timeLeft}s
+                </span>
               </div>
               <div
                 className="mb-3 h-2 bg-zinc-700 rounded-full overflow-hidden"
@@ -519,12 +538,12 @@ export function MatchArena({
                 />
               </div>
               {turnHint && (
-                <div className="mb-3 px-3 py-2 bg-zinc-800/60 border border-zinc-700/60 rounded-lg text-xs text-zinc-300">
+                <div className="mb-3 px-3 py-2 bg-zinc-800/70 border border-zinc-700/60 rounded-lg text-xs text-zinc-300">
                   {turnHint}
                 </div>
               )}
               <div
-                className="h-40 overflow-y-auto border border-zinc-700/40 rounded-lg p-3 bg-zinc-900 mb-3"
+                className="h-40 overflow-y-auto border border-zinc-700/50 rounded-lg p-3 bg-zinc-900 mb-3 scrollbar-thin"
                 onClick={() => inputRef.current?.focus()}
               >
                 <WordPreview
@@ -538,9 +557,10 @@ export function MatchArena({
               <input
                 ref={inputRef}
                 type="text"
+                aria-label="Multiplayer typing input"
                 value={currentInput}
                 onChange={(event) => handleInputChange(event.target.value)}
-                className="w-full px-4 py-2 rounded-lg bg-zinc-900 border border-zinc-700 focus:outline-none focus:border-yellow-500 text-white disabled:opacity-50 font-mono roboto-mono"
+                className="w-full px-4 py-2.5 rounded-lg bg-zinc-900 border border-zinc-700 focus:border-yellow-500 text-zinc-100 placeholder:text-zinc-400 disabled:opacity-50 font-mono roboto-mono"
                 placeholder={inputPlaceholder}
                 disabled={inputDisabled}
                 autoFocus
@@ -549,136 +569,135 @@ export function MatchArena({
           </div>
         </div>
 
-        {/* Match Result */}
-
-        {phase === 'completed' && (me.result || opponent?.result) && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-900/90 backdrop-blur-md animate-fadeIn">
-            <div className="max-w-4xl w-full mx-4 p-10 bg-zinc-800/60 border border-zinc-700/50 rounded-3xl shadow-[0_20px_60px_-30px_rgba(0,0,0,0.7)] backdrop-blur-md animate-scaleIn">
-              <div className="text-center mb-10">
-                <h3 className="text-4xl font-bold text-zinc-50 mb-6">Match Complete!</h3>
-                {me.result === 'win' && (
-                  <ResultBanner
-                    tone="positive"
-                    title="Victory!"
-                    icon={<Trophy className="w-16 h-16" />}
-                  />
-                )}
-                {me.result === 'loss' && (
-                  <ResultBanner
-                    tone="negative"
-                    title="Better luck next time!"
-                    icon={<TrendingDown className="w-16 h-16" />}
-                  />
-                )}
-                {me.result === 'draw' && (
-                  <ResultBanner
-                    tone="warning"
-                    title="It's a draw!"
-                    icon={<Handshake className="w-16 h-16" />}
-                  />
-                )}
-              </div>
-              {/* Animated ELO Counter */}
-              {/* ELO display removed: MultiplayerMatchPlayer does not have elo_rating */}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-8">
-                {/* You */}
-                <div
-                  className={`p-8 rounded-2xl transition-all backdrop-blur-sm ${
-                    me.result === 'win'
-                      ? 'bg-green-500/10 border-2 border-green-500/40 shadow-[0_15px_40px_-20px_rgba(34,197,94,0.4)]'
-                      : me.result === 'loss'
-                        ? 'bg-red-500/5 border border-red-500/30'
-                        : 'bg-yellow-500/10 border border-yellow-500/30'
-                  }`}
-                >
-                  <p className="text-xs uppercase tracking-[0.3em] text-zinc-500 mb-3">
-                    You ({myDisplayName})
-                  </p>
-                  <p className="text-6xl font-bold text-zinc-50 mb-2">{Math.round(meStats.wpm)}</p>
-                  <p className="text-sm text-zinc-400 mb-6">WPM</p>
-                  <div className="space-y-3 border-t border-zinc-700/50 pt-4">
-                    <div className="flex justify-between text-sm">
-                      <span className="text-zinc-400">Accuracy</span>
-                      <span className="text-zinc-50 font-semibold">
-                        {Math.round(meStats.accuracy)}%
-                      </span>
-                    </div>
-                    <div className="flex justify-between text-sm">
-                      <span className="text-zinc-400">Progress</span>
-                      <span className="text-zinc-50 font-semibold">
-                        {Math.round(meStats.progress * 100)}%
-                      </span>
-                    </div>
-                  </div>
-                  <div
-                    className={`mt-6 px-4 py-2.5 rounded-xl text-center text-xs font-bold uppercase tracking-[0.3em] ${
-                      me.result === 'win'
-                        ? 'bg-green-500/90 text-white'
-                        : me.result === 'loss'
-                          ? 'bg-red-500/90 text-white'
-                          : 'bg-yellow-500/90 text-zinc-900'
-                    }`}
-                  >
-                    {me.result || 'pending'}
-                  </div>
-                </div>
-
-                {/* Opponent */}
-                <div
-                  className={`p-8 rounded-2xl transition-all backdrop-blur-sm ${
-                    opponent?.result === 'win'
-                      ? 'bg-green-500/10 border-2 border-green-500/40 shadow-[0_15px_40px_-20px_rgba(34,197,94,0.4)]'
-                      : opponent?.result === 'loss'
-                        ? 'bg-red-500/5 border border-red-500/30'
-                        : 'bg-yellow-500/10 border border-yellow-500/30'
-                  }`}
-                >
-                  <p className="text-xs uppercase tracking-[0.3em] text-zinc-500 mb-3">
-                    {opponentDisplayName}
-                  </p>
-                  <p className="text-6xl font-bold text-zinc-50 mb-2">
-                    {Math.round(opponentStats.wpm)}
-                  </p>
-                  <p className="text-sm text-zinc-400 mb-6">WPM</p>
-                  <div className="space-y-3 border-t border-zinc-700/50 pt-4">
-                    <div className="flex justify-between text-sm">
-                      <span className="text-zinc-400">Accuracy</span>
-                      <span className="text-zinc-50 font-semibold">
-                        {Math.round(opponentStats.accuracy)}%
-                      </span>
-                    </div>
-                    <div className="flex justify-between text-sm">
-                      <span className="text-zinc-400">Progress</span>
-                      <span className="text-zinc-50 font-semibold">
-                        {Math.round(opponentStats.progress * 100)}%
-                      </span>
-                    </div>
-                  </div>
-                  <div
-                    className={`mt-6 px-4 py-2.5 rounded-xl text-center text-xs font-bold uppercase tracking-[0.3em] ${
-                      opponent?.result === 'win'
-                        ? 'bg-green-500/90 text-white'
-                        : opponent?.result === 'loss'
-                          ? 'bg-red-500/90 text-white'
-                          : 'bg-yellow-500/90 text-zinc-900'
-                    }`}
-                  >
-                    {opponent?.result || 'pending'}
-                  </div>
-                </div>
-              </div>
-
-              <button
-                onClick={onBackToLobby}
-                className="w-full px-6 py-3.5 bg-yellow-500/90 hover:bg-yellow-400 text-zinc-900 rounded-2xl font-bold text-base transition-smooth hover:scale-105"
-              >
-                Return to Lobby
-              </button>
+        <Modal
+          open={showResultModal}
+          onClose={onBackToLobby}
+          title="Match Complete"
+          maxWidthClassName="max-w-3xl"
+          closeLabel="Return to lobby"
+        >
+          <div className="space-y-6">
+            <div className="text-center">
+              {me.result === 'win' && (
+                <ResultBanner
+                  tone="positive"
+                  title="Victory!"
+                  icon={<Trophy className="w-12 h-12" aria-hidden="true" />}
+                />
+              )}
+              {me.result === 'loss' && (
+                <ResultBanner
+                  tone="negative"
+                  title="Better luck next time"
+                  icon={<TrendingDown className="w-12 h-12" aria-hidden="true" />}
+                />
+              )}
+              {me.result === 'draw' && (
+                <ResultBanner
+                  tone="warning"
+                  title="It's a draw"
+                  icon={<Handshake className="w-12 h-12" aria-hidden="true" />}
+                />
+              )}
             </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 tabular-nums">
+              <div
+                className={`p-5 sm:p-6 rounded-xl border ${
+                  me.result === 'win'
+                    ? 'bg-green-500/10 border-green-500/40'
+                    : me.result === 'loss'
+                      ? 'bg-red-500/5 border-red-500/30'
+                      : 'bg-yellow-500/10 border-yellow-500/30'
+                }`}
+              >
+                <p className="text-xs font-medium uppercase tracking-wider text-zinc-400 mb-2">
+                  You ({myDisplayName})
+                </p>
+                <p className="text-5xl font-bold text-zinc-100 mb-1">{Math.round(meStats.wpm)}</p>
+                <p className="text-sm text-zinc-400 mb-5">WPM</p>
+                <div className="space-y-2.5 border-t border-zinc-700/50 pt-4">
+                  <div className="flex justify-between text-sm">
+                    <span className="text-zinc-400">Accuracy</span>
+                    <span className="text-zinc-100 font-semibold">
+                      {Math.round(meStats.accuracy)}%
+                    </span>
+                  </div>
+                  <div className="flex justify-between text-sm">
+                    <span className="text-zinc-400">Progress</span>
+                    <span className="text-zinc-100 font-semibold">
+                      {Math.round(meStats.progress * 100)}%
+                    </span>
+                  </div>
+                </div>
+                <div
+                  className={`mt-5 px-4 py-2 rounded-lg border text-center text-xs font-semibold uppercase tracking-wider ${
+                    me.result === 'win'
+                      ? 'bg-green-500/20 border-green-500/40 text-green-300'
+                      : me.result === 'loss'
+                        ? 'bg-red-500/20 border-red-500/40 text-red-300'
+                        : 'bg-yellow-500/20 border-yellow-500/40 text-yellow-300'
+                  }`}
+                >
+                  {me.result || 'pending'}
+                </div>
+              </div>
+
+              <div
+                className={`p-5 sm:p-6 rounded-xl border ${
+                  opponent?.result === 'win'
+                    ? 'bg-green-500/10 border-green-500/40'
+                    : opponent?.result === 'loss'
+                      ? 'bg-red-500/5 border-red-500/30'
+                      : 'bg-yellow-500/10 border-yellow-500/30'
+                }`}
+              >
+                <p className="text-xs font-medium uppercase tracking-wider text-zinc-400 mb-2 truncate">
+                  {opponentDisplayName}
+                </p>
+                <p className="text-5xl font-bold text-zinc-100 mb-1">
+                  {Math.round(opponentStats.wpm)}
+                </p>
+                <p className="text-sm text-zinc-400 mb-5">WPM</p>
+                <div className="space-y-2.5 border-t border-zinc-700/50 pt-4">
+                  <div className="flex justify-between text-sm">
+                    <span className="text-zinc-400">Accuracy</span>
+                    <span className="text-zinc-100 font-semibold">
+                      {Math.round(opponentStats.accuracy)}%
+                    </span>
+                  </div>
+                  <div className="flex justify-between text-sm">
+                    <span className="text-zinc-400">Progress</span>
+                    <span className="text-zinc-100 font-semibold">
+                      {Math.round(opponentStats.progress * 100)}%
+                    </span>
+                  </div>
+                </div>
+                <div
+                  className={`mt-5 px-4 py-2 rounded-lg border text-center text-xs font-semibold uppercase tracking-wider ${
+                    opponent?.result === 'win'
+                      ? 'bg-green-500/20 border-green-500/40 text-green-300'
+                      : opponent?.result === 'loss'
+                        ? 'bg-red-500/20 border-red-500/40 text-red-300'
+                        : 'bg-yellow-500/20 border-yellow-500/40 text-yellow-300'
+                  }`}
+                >
+                  {opponent?.result || 'pending'}
+                </div>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={onBackToLobby}
+              className="w-full px-6 py-3 bg-yellow-500 hover:bg-yellow-400 text-zinc-950 rounded-lg font-semibold text-sm transition-colors duration-150 wr-accent-bg"
+            >
+              Return to Lobby
+            </button>
           </div>
-        )}
+        </Modal>
       </div>
-    </div>
+    </main>
   );
 }
 
@@ -712,18 +731,18 @@ function ResultBanner({ tone, title, icon }: ResultBannerProps) {
 
 function StatGrid({ wpm, accuracy, progress, result }: StatGridProps) {
   return (
-    <div className="space-y-3">
+    <div className="space-y-2.5 tabular-nums">
       <div className="flex justify-between text-sm">
         <span className="text-zinc-400">WPM</span>
-        <span className="text-white font-semibold">{Math.round(wpm || 0)}</span>
+        <span className="text-zinc-100 font-semibold">{Math.round(wpm || 0)}</span>
       </div>
       <div className="flex justify-between text-sm">
         <span className="text-zinc-400">Accuracy</span>
-        <span className="text-white font-semibold">{Math.round(accuracy || 0)}%</span>
+        <span className="text-zinc-100 font-semibold">{Math.round(accuracy || 0)}%</span>
       </div>
       <div className="flex justify-between text-sm">
         <span className="text-zinc-400">Progress</span>
-        <span className="text-white font-semibold">{Math.round(progress * 100)}%</span>
+        <span className="text-zinc-100 font-semibold">{Math.round(progress * 100)}%</span>
       </div>
       {result && <div className="text-xs uppercase tracking-wide text-yellow-400">{result}</div>}
     </div>

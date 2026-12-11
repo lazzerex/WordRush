@@ -8,7 +8,7 @@ export interface ModalProps {
   onClose: () => void;
   title: string;
   description?: string;
-  children: React.ReactNode;
+  children?: React.ReactNode;
   maxWidthClassName?: string;
   closeLabel?: string;
   dismissible?: boolean;
