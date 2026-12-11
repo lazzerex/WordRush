@@ -6,11 +6,12 @@ const DEFAULT_THEME_VARIABLES: Record<string, string> = {
   '--color-bg-primary': '#1a1a1d',
   '--color-bg-secondary': '#232327',
   '--color-bg-tertiary': '#2d2d31',
-  '--color-text-primary': '#d5d5d8',
+  '--color-text-primary': '#e4e4e7',
   '--color-text-secondary': '#a1a1aa',
-  '--color-text-tertiary': '#717179',
+  '--color-text-tertiary': '#8b8b96',
   '--color-accent-primary': '#e5a345',
   '--color-accent-secondary': '#cb913c',
+  '--color-accent-foreground': '#18181b',
 };
 
 export interface StoredThemePreference {
