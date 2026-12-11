@@ -133,6 +133,31 @@ export function filterProfanity(message: string): string {
 // Message Validation
 // =====================================================
 
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const GUEST_USERNAME_REGEX = /^guest_[a-zA-Z0-9_-]{4,24}$/;
+
+export function isValidUuid(value: unknown): value is string {
+  return typeof value === 'string' && UUID_REGEX.test(value);
+}
+
+export function isValidGuestUsername(value: unknown): value is string {
+  return typeof value === 'string' && GUEST_USERNAME_REGEX.test(value);
+}
+
+export function resolveAuthenticatedChatUsername(
+  profileUsername: unknown,
+  metadataUsername: unknown,
+  userId: string
+): string {
+  if (typeof profileUsername === 'string' && profileUsername.trim().length > 0) {
+    return profileUsername.trim();
+  }
+  if (typeof metadataUsername === 'string' && metadataUsername.trim().length > 0) {
+    return metadataUsername.trim();
+  }
+  return `User ${userId.slice(0, 8)}`;
+}
+
 export const MESSAGE_CONSTRAINTS = {
   MIN_LENGTH: 1,
   MAX_LENGTH: 500,
@@ -147,8 +172,7 @@ export function validateMessage(message: string): {
   valid: boolean;
   error?: string;
 } {
-  // Check if message is empty
-  if (!message || message.trim().length === 0) {
+  if (typeof message !== 'string' || message.trim().length === 0) {
     return { valid: false, error: 'Message cannot be empty' };
   }
 
