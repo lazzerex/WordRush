@@ -19,21 +19,21 @@ export default function GlobalError({
   return (
     <html lang="en">
       <body className="bg-zinc-950 text-zinc-100">
-        <div className="min-h-screen flex items-center justify-center px-4">
-          <div className="w-full max-w-md text-center space-y-6">
-            <h1 className="text-2xl font-bold">Something went wrong</h1>
+        <main className="min-h-screen flex items-center justify-center px-4">
+          <div className="w-full max-w-md rounded-xl border border-zinc-800 bg-zinc-900 p-8 text-center space-y-5">
+            <h1 className="text-2xl font-bold text-zinc-100">Something went wrong</h1>
             <p className="text-sm text-zinc-400">
               The app hit an unexpected error. Reloading usually fixes it.
             </p>
             <button
               type="button"
               onClick={reset}
-              className="rounded-2xl bg-yellow-500 px-4 py-2 text-sm font-semibold text-zinc-900 hover:bg-yellow-400"
+              className="rounded-lg bg-yellow-500 px-4 py-2 text-sm font-semibold text-zinc-950 hover:bg-yellow-400 transition-colors duration-150"
             >
               Reload
             </button>
           </div>
-        </div>
+        </main>
       </body>
     </html>
   );
