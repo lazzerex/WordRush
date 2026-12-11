@@ -2,17 +2,44 @@ type LogLevel = 'debug' | 'info' | 'warn' | 'error';
 
 const LEVEL_WEIGHT: Record<LogLevel, number> = { debug: 0, info: 1, warn: 2, error: 3 };
 
+const SENSITIVE_KEY_PATTERN =
+  /(authorization|cookie|token|secret|password|passwd|api[_-]?key|email|service[_-]?role|credential|private[_-]?key|jwt|bearer)/i;
+
 function activeLevel(): LogLevel {
   const configured = process.env.LOG_LEVEL as LogLevel | undefined;
   if (configured && configured in LEVEL_WEIGHT) return configured;
   return process.env.NODE_ENV === 'production' ? 'info' : 'debug';
 }
 
-function serialize(value: unknown) {
+export function redactSensitiveData(value: unknown, seen = new WeakSet<object>()): unknown {
+  if (value === null || value === undefined || typeof value !== 'object') {
+    return value;
+  }
+
   if (value instanceof Error) {
     return { name: value.name, message: value.message, stack: value.stack };
   }
-  return value;
+
+  if (seen.has(value)) {
+    return '[Circular]';
+  }
+  seen.add(value);
+
+  if (Array.isArray(value)) {
+    return value.map((item) => redactSensitiveData(item, seen));
+  }
+
+  const redacted: Record<string, unknown> = {};
+  for (const [key, entryValue] of Object.entries(value as Record<string, unknown>)) {
+    redacted[key] = SENSITIVE_KEY_PATTERN.test(key)
+      ? '[REDACTED]'
+      : redactSensitiveData(entryValue, seen);
+  }
+  return redacted;
+}
+
+function serialize(value: unknown) {
+  return redactSensitiveData(value);
 }
 
 function write(level: LogLevel, message: string, data: unknown[]) {
@@ -21,7 +48,6 @@ function write(level: LogLevel, message: string, data: unknown[]) {
   const method = console[level];
 
   if (typeof window === 'undefined') {
-    // Server/edge: one structured JSON line per entry for log aggregators.
     method(
       JSON.stringify({
         level,
@@ -35,8 +61,7 @@ function write(level: LogLevel, message: string, data: unknown[]) {
     return;
   }
 
-  // Browser: keep it human-readable.
-  method(`[${level}] ${message}`, ...data);
+  method(`[${level}] ${message}`, ...data.map(serialize));
 }
 
 export const logger = {

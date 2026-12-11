@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { logger } from './logger';
+import { logger, redactSensitiveData } from './logger';
 
 describe('logger', () => {
   beforeEach(() => {
@@ -60,5 +60,41 @@ describe('logger', () => {
     logger.debug('kept');
 
     expect(console.debug).toHaveBeenCalledTimes(1);
+  });
+
+  it('redacts sensitive keys recursively in structured log output', () => {
+    vi.stubEnv('LOG_LEVEL', 'debug');
+    logger.info('request', {
+      authorization: 'Bearer abc',
+      cookie: 'sb-access-token=xyz',
+      user: {
+        email: 'alice@example.com',
+        password: 'secret-password',
+        username: 'alice',
+      },
+      nested: [{ accessToken: 'tok_123', cronSecret: 's3cr3t', ok: true }],
+    });
+
+    const line = JSON.parse((console.info as ReturnType<typeof vi.fn>).mock.calls[0][0]);
+    expect(line.data).toEqual({
+      authorization: '[REDACTED]',
+      cookie: '[REDACTED]',
+      user: {
+        email: '[REDACTED]',
+        password: '[REDACTED]',
+        username: 'alice',
+      },
+      nested: [{ accessToken: '[REDACTED]', cronSecret: '[REDACTED]', ok: true }],
+    });
+  });
+
+  it('handles circular references safely during redaction', () => {
+    const obj: Record<string, unknown> = { ok: 1, token: 'secret' };
+    obj.self = obj;
+
+    const redacted = redactSensitiveData(obj) as Record<string, unknown>;
+    expect(redacted.ok).toBe(1);
+    expect(redacted.token).toBe('[REDACTED]');
+    expect(redacted.self).toBe('[Circular]');
   });
 });

@@ -97,24 +97,27 @@ export async function GET(request: NextRequest) {
     // Get some Redis info
     const timestamp = Date.now();
 
-    return NextResponse.json({
-      success: true,
-      message: 'Redis is connected and working!',
-      details: {
-        ping: pingResult,
-        latency: `${pingLatency}ms`,
-        operations: {
-          set: '✅',
-          get: getValue === 'test-value' ? '✅' : '❌',
-          delete: '✅',
-        },
-        timestamp: new Date(timestamp).toISOString(),
-        environment: {
-          urlConfigured: !!process.env.UPSTASH_REDIS_REST_URL,
-          tokenConfigured: !!process.env.UPSTASH_REDIS_REST_TOKEN,
+    return NextResponse.json(
+      {
+        success: true,
+        message: 'Redis is connected and working!',
+        details: {
+          ping: pingResult,
+          latency: `${pingLatency}ms`,
+          operations: {
+            set: '✅',
+            get: getValue === 'test-value' ? '✅' : '❌',
+            delete: '✅',
+          },
+          timestamp: new Date(timestamp).toISOString(),
+          environment: {
+            urlConfigured: !!process.env.UPSTASH_REDIS_REST_URL,
+            tokenConfigured: !!process.env.UPSTASH_REDIS_REST_TOKEN,
+          },
         },
       },
-    });
+      { headers: { 'Cache-Control': 'no-store' } }
+    );
   } catch (error) {
     logger.error('Redis health check error:', error);
     return NextResponse.json(

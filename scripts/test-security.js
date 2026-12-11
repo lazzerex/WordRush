@@ -7,6 +7,20 @@
 
 const API_URL = process.env.NEXT_PUBLIC_SITE_URL || 'http://localhost:3000';
 
+const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
+if (process.env.ALLOW_PRODUCTION_TARGET !== 'true') {
+  let host = '';
+  try {
+    host = new URL(API_URL).hostname.toLowerCase();
+  } catch {
+    host = '';
+  }
+  if (!LOCAL_HOSTS.has(host)) {
+    console.error(`Refusing to run security test script against remote host: ${API_URL}`);
+    process.exit(1);
+  }
+}
+
 console.log('🔒 WordRush Security Test Suite\n');
 console.log(`Testing against: ${API_URL}\n`);
 

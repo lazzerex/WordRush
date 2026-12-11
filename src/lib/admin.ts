@@ -1,6 +1,6 @@
 import { createClient } from './supabase/server';
 import { createAdminClient } from './supabase/admin';
-import { logger } from '@/lib/logger';
+import { logger, redactSensitiveData } from '@/lib/logger';
 
 export interface AdminStats {
   totalUsers: number;
@@ -78,15 +78,21 @@ export async function requireAdmin(): Promise<{ userId: string; email: string }>
   return { userId: user.id, email: profile.email || user.email || '' };
 }
 
-/**
- * Log admin action for audit trail
- */
+export function sanitizeAuditDetails(
+  details: Record<string, unknown> | null | undefined
+): Record<string, unknown> | null {
+  if (!details || typeof details !== 'object' || Array.isArray(details)) {
+    return null;
+  }
+  return redactSensitiveData(details) as Record<string, unknown>;
+}
+
 export async function logAdminAction(
   adminId: string,
   action: string,
   targetType?: string,
   targetId?: string,
-  details?: Record<string, any>
+  details?: Record<string, unknown>
 ): Promise<void> {
   try {
     const adminClient = createAdminClient();
@@ -95,7 +101,7 @@ export async function logAdminAction(
       p_action: action,
       p_target_type: targetType || null,
       p_target_id: targetId || null,
-      p_details: details || null,
+      p_details: sanitizeAuditDetails(details),
     });
   } catch (error) {
     logger.error('[AUDIT_LOG_FAILURE] Admin action was not recorded:', {

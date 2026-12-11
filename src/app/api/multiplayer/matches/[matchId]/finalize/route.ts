@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
+import { verifyOrigin } from '@/lib/apiHandler';
 import {
   checkRateLimit,
   createRateLimitResponse,
@@ -42,6 +43,10 @@ interface FinalizeParams {
  *         description: RPC call failed
  */
 export async function POST(request: Request, { params }: { params: Promise<FinalizeParams> }) {
+  if (!verifyOrigin(request)) {
+    return NextResponse.json({ error: 'Origin check failed' }, { status: 403 });
+  }
+
   const supabase = await createClient();
   const {
     data: { user },

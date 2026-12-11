@@ -15,6 +15,7 @@ import {
   validateMessage,
 } from '@/lib/chat';
 import { parsePositiveInt } from '@/lib/queryParams';
+import { verifyOrigin } from '@/lib/apiHandler';
 import { logger } from '@/lib/logger';
 
 function createAnonClient() {
@@ -340,6 +341,10 @@ export async function GET(request: NextRequest) {
  */
 export async function DELETE(request: NextRequest) {
   try {
+    if (!verifyOrigin(request)) {
+      return NextResponse.json({ error: 'Origin check failed' }, { status: 403 });
+    }
+
     const searchParams = request.nextUrl.searchParams;
     const messageId = searchParams.get('messageId');
 

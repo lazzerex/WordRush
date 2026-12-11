@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
+import { verifyOrigin } from '@/lib/apiHandler';
 import {
   checkRateLimit,
   createRateLimitResponse,
@@ -46,6 +47,10 @@ interface StartGameParams {
  *         description: Internal server error
  */
 export async function POST(request: Request, { params }: { params: Promise<StartGameParams> }) {
+  if (!verifyOrigin(request)) {
+    return NextResponse.json({ error: 'Origin check failed' }, { status: 403 });
+  }
+
   const supabase = await createClient();
   const {
     data: { user },
