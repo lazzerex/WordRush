@@ -1,0 +1,151 @@
+import { describe, expect, it } from 'vitest';
+import {
+  canFinalizeMatch,
+  isCountdownElapsed,
+  isValidMatchId,
+  scoreMultiplayerProgress,
+} from './multiplayerValidation';
+
+const VALID_ID = '550e8400-e29b-41d4-a716-446655440000';
+
+describe('isValidMatchId', () => {
+  it('accepts valid UUIDs and rejects malformed ids', () => {
+    expect(isValidMatchId(VALID_ID)).toBe(true);
+    expect(isValidMatchId('not-a-uuid')).toBe(false);
+    expect(isValidMatchId('')).toBe(false);
+    expect(isValidMatchId(undefined)).toBe(false);
+  });
+});
+
+describe('isCountdownElapsed', () => {
+  it('enforces minimum countdown duration', () => {
+    const now = 100_000;
+    expect(isCountdownElapsed(null, now)).toBe(false);
+    expect(isCountdownElapsed('invalid-date', now)).toBe(false);
+    expect(isCountdownElapsed(new Date(now - 1000).toISOString(), now)).toBe(false);
+    expect(isCountdownElapsed(new Date(now - 2499).toISOString(), now)).toBe(false);
+    expect(isCountdownElapsed(new Date(now - 2500).toISOString(), now)).toBe(true);
+    expect(isCountdownElapsed(new Date(now - 4000).toISOString(), now)).toBe(true);
+  });
+});
+
+describe('canFinalizeMatch', () => {
+  const now = 200_000;
+
+  it('requires in-progress state and two players', () => {
+    expect(
+      canFinalizeMatch({
+        state: 'waiting',
+        startedAt: new Date(now - 40_000).toISOString(),
+        duration: 30,
+        players: [{ is_finished: true }, { is_finished: true }],
+        nowMs: now,
+      })
+    ).toMatchObject({ allowed: false, status: 409 });
+
+    expect(
+      canFinalizeMatch({
+        state: 'in-progress',
+        startedAt: new Date(now - 40_000).toISOString(),
+        duration: 30,
+        players: [{ is_finished: true }],
+        nowMs: now,
+      })
+    ).toMatchObject({ allowed: false, status: 400 });
+  });
+
+  it('allows finalize when both players finished or match timed out past grace', () => {
+    expect(
+      canFinalizeMatch({
+        state: 'in-progress',
+        startedAt: new Date(now - 15_000).toISOString(),
+        duration: 30,
+        players: [{ is_finished: true }, { is_finished: false }],
+        nowMs: now,
+      })
+    ).toMatchObject({ allowed: false, status: 409 });
+
+    expect(
+      canFinalizeMatch({
+        state: 'in-progress',
+        startedAt: new Date(now - 31_000).toISOString(),
+        duration: 30,
+        players: [{ is_finished: true }, { is_finished: true }],
+        nowMs: now,
+      })
+    ).toEqual({ allowed: true });
+
+    expect(
+      canFinalizeMatch({
+        state: 'in-progress',
+        startedAt: new Date(now - 41_000).toISOString(),
+        duration: 30,
+        players: [{ is_finished: true }, { is_finished: false }],
+        nowMs: now,
+      })
+    ).toEqual({ allowed: true });
+  });
+});
+
+describe('scoreMultiplayerProgress', () => {
+  const words = ['alpha', 'beta', 'gamma', 'delta', 'epsilon', 'zeta'];
+  const now = 500_000;
+
+  it('rejects premature finish before duration elapses', () => {
+    const res = scoreMultiplayerProgress({
+      wordsTyped: ['alpha', 'beta'],
+      wordSequence: words,
+      duration: 30,
+      startedAt: new Date(now - 10_000).toISOString(),
+      isFinished: true,
+      nowMs: now,
+    });
+    expect(res.valid).toBe(false);
+  });
+
+  it('rejects implausible speeds above 300 WPM', () => {
+    const giantWord = 'abcdefghij';
+    const sequence = Array(200).fill(giantWord);
+    const res = scoreMultiplayerProgress({
+      wordsTyped: Array(150).fill(giantWord),
+      wordSequence: sequence,
+      duration: 30,
+      startedAt: new Date(now - 5_000).toISOString(),
+      isFinished: false,
+      nowMs: now,
+    });
+    expect(res.valid).toBe(false);
+  });
+
+  it('computes server-authoritative wpm, accuracy, and progress', () => {
+    const res = scoreMultiplayerProgress({
+      wordsTyped: ['alpha', 'betx', 'gamma'],
+      wordSequence: words,
+      duration: 30,
+      startedAt: new Date(now - 15_000).toISOString(),
+      isFinished: false,
+      nowMs: now,
+    });
+    expect(res).toEqual({
+      valid: true,
+      wpm: 12,
+      accuracy: 88,
+      progress: 0.5,
+    });
+
+    const finished = scoreMultiplayerProgress({
+      wordsTyped: ['alpha', 'beta', 'gamma'],
+      wordSequence: words,
+      duration: 30,
+      startedAt: new Date(now - 30_000).toISOString(),
+      isFinished: true,
+      nowMs: now,
+    });
+    expect(finished).toEqual({
+      valid: true,
+      wpm: 7,
+      accuracy: 100,
+      progress: 1,
+    });
+  });
+});

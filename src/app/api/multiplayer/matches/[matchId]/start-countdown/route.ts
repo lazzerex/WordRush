@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
+import { createAdminClient } from '@/lib/supabase/admin';
 import { verifyOrigin } from '@/lib/apiHandler';
 import {
   checkRateLimit,
@@ -7,6 +8,7 @@ import {
   generalLimiter,
   getRateLimitIdentifier,
 } from '@/lib/ratelimit';
+import { isValidMatchId } from '@/lib/multiplayerValidation';
 import { logger } from '@/lib/logger';
 
 interface StartCountdownParams {
@@ -74,18 +76,24 @@ export async function POST(
 
   const { matchId } = await params;
 
-  if (!matchId) {
-    return NextResponse.json({ error: 'Missing match id' }, { status: 400 });
+  if (!isValidMatchId(matchId)) {
+    return NextResponse.json({ error: 'Invalid match id' }, { status: 400 });
   }
 
+  const adminClient = createAdminClient();
+
   // Check if both players are ready
-  const { data: players, error: playersError } = await supabase
+  const { data: players, error: playersError } = await adminClient
     .from('multiplayer_match_players')
-    .select('is_ready')
+    .select('user_id, is_ready')
     .eq('match_id', matchId);
 
   if (playersError || !players || players.length !== 2) {
     return NextResponse.json({ error: 'Invalid match state' }, { status: 400 });
+  }
+
+  if (!players.some((p) => p.user_id === user.id)) {
+    return NextResponse.json({ error: 'Not a participant in this match' }, { status: 403 });
   }
 
   const allReady = players.every((p) => p.is_ready);
@@ -95,7 +103,7 @@ export async function POST(
   }
 
   // Update match state to countdown
-  const { error: updateError } = await supabase
+  const { error: updateError } = await adminClient
     .from('multiplayer_matches')
     .update({
       state: 'countdown',

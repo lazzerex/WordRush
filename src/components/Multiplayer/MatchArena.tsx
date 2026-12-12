@@ -53,6 +53,7 @@ export function MatchArena({
   const timerRef = useRef<NodeJS.Timeout | null>(null);
   const countdownTimerRef = useRef<NodeJS.Timeout | null>(null);
   const latestStatsRef = useRef({ wpm: 0, accuracy: 100, progress: 0 });
+  const wordsTypedRef = useRef<string[]>([]);
   const inputRef = useRef<HTMLInputElement>(null);
   const readyLockRef = useRef(createSynchronousActionLock());
 
@@ -73,6 +74,7 @@ export function MatchArena({
     setIsActive(false);
     setHasFinished(me.is_finished);
     setExtendedWords(words);
+    wordsTypedRef.current = [];
     latestStatsRef.current = {
       wpm: me.wpm ?? 0,
       accuracy: me.accuracy ?? 100,
@@ -158,9 +160,8 @@ export function MatchArena({
     if (currentWordIndex + 50 >= extendedWords.length && words.length > 0) {
       setExtendedWords((prev) => {
         const newWords = [...prev];
-        // Add more words by cycling through the original word list
-        for (let i = 0; i < 100; i++) {
-          newWords.push(words[Math.floor(Math.random() * words.length)]);
+        for (let i = 0; i < words.length; i++) {
+          newWords.push(words[(prev.length + i) % words.length]);
         }
         return newWords;
       });
@@ -191,9 +192,7 @@ export function MatchArena({
     const timeout = setTimeout(async () => {
       try {
         await onUpdate({
-          wpm: latestStatsRef.current.wpm,
-          accuracy: latestStatsRef.current.accuracy,
-          progress: latestStatsRef.current.progress,
+          wordsTyped: [...wordsTypedRef.current],
         });
       } catch (err) {
         console.error('Failed to push multiplayer progress', err);
@@ -228,8 +227,9 @@ export function MatchArena({
 
     if (value.endsWith(' ')) {
       const typedWord = value.trim();
-      const expectedWord = words[currentWordIndex] ?? '';
+      const expectedWord = extendedWords[currentWordIndex] ?? '';
       const isCorrect = typedWord === expectedWord;
+      wordsTypedRef.current.push(typedWord);
 
       if (isCorrect) {
         setCorrectChars((prev) => prev + expectedWord.length + 1);
@@ -258,15 +258,10 @@ export function MatchArena({
     setIsReady(false);
     setCurrentInput('');
 
-    const finalStats = calculateStats(correctChars, incorrectChars, duration, 0);
-
     try {
       await onUpdate({
-        wpm: finalStats.wpm,
-        accuracy: finalStats.accuracy,
-        progress: 1,
+        wordsTyped: [...wordsTypedRef.current],
         is_finished: true,
-        is_ready: false,
       });
     } catch (err) {
       console.error('Failed to submit final stats', err);
@@ -275,16 +270,7 @@ export function MatchArena({
     if (!opponent || opponent?.is_finished) {
       await onFinishedLocally();
     }
-  }, [
-    hasFinished,
-    correctChars,
-    incorrectChars,
-    duration,
-    onUpdate,
-    onFinishedLocally,
-    opponent,
-    totalWords,
-  ]);
+  }, [hasFinished, onUpdate, onFinishedLocally, opponent, totalWords]);
 
   // Main game timer
   useEffect(() => {

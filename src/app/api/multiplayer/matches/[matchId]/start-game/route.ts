@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
+import { createAdminClient } from '@/lib/supabase/admin';
 import { verifyOrigin } from '@/lib/apiHandler';
 import {
   checkRateLimit,
@@ -7,6 +8,7 @@ import {
   generalLimiter,
   getRateLimitIdentifier,
 } from '@/lib/ratelimit';
+import { isCountdownElapsed, isValidMatchId } from '@/lib/multiplayerValidation';
 import { logger } from '@/lib/logger';
 
 interface StartGameParams {
@@ -71,12 +73,48 @@ export async function POST(request: Request, { params }: { params: Promise<Start
 
   const { matchId } = await params;
 
-  if (!matchId) {
-    return NextResponse.json({ error: 'Missing match id' }, { status: 400 });
+  if (!isValidMatchId(matchId)) {
+    return NextResponse.json({ error: 'Invalid match id' }, { status: 400 });
+  }
+
+  const adminClient = createAdminClient();
+  const [{ data: match, error: matchError }, { data: participant, error: participantError }] =
+    await Promise.all([
+      adminClient
+        .from('multiplayer_matches')
+        .select('id, state, countdown_started_at')
+        .eq('id', matchId)
+        .maybeSingle(),
+      adminClient
+        .from('multiplayer_match_players')
+        .select('match_id')
+        .eq('match_id', matchId)
+        .eq('user_id', user.id)
+        .maybeSingle(),
+    ]);
+
+  if (matchError || !match) {
+    return NextResponse.json({ error: 'Match not found' }, { status: 404 });
+  }
+
+  if (participantError || !participant) {
+    return NextResponse.json({ error: 'Not a participant in this match' }, { status: 403 });
+  }
+
+  if (match.state === 'in-progress') {
+    return NextResponse.json({ status: 'game_started' });
+  }
+
+  if (match.state !== 'countdown') {
+    return NextResponse.json({ error: 'Match is not in countdown state' }, { status: 409 });
+  }
+
+  if (!isCountdownElapsed(match.countdown_started_at)) {
+    return NextResponse.json({ error: 'Countdown has not finished yet' }, { status: 400 });
   }
 
   // Update match state to in-progress
-  const { error: updateError } = await supabase
+  const { error: updateError } = await adminClient
     .from('multiplayer_matches')
     .update({
       state: 'in-progress',
