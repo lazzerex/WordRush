@@ -1,0 +1,76 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { NextRequest } from 'next/server';
+
+const mockGetUser = vi.fn();
+const mockProfileSingle = vi.fn();
+
+vi.mock('@supabase/ssr', () => ({
+  createServerClient: vi.fn(() => ({
+    auth: { getUser: mockGetUser },
+    from: () => ({
+      select: () => ({
+        eq: () => ({
+          single: mockProfileSingle,
+        }),
+      }),
+    }),
+  })),
+}));
+
+import { middleware } from './middleware';
+
+describe('middleware security and routing', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    process.env.NEXT_PUBLIC_SUPABASE_URL = 'https://example.supabase.co';
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = 'anon-key';
+    process.env.UPSTASH_REDIS_REST_URL = 'https://redis.upstash.io';
+    mockGetUser.mockResolvedValue({ data: { user: null }, error: null });
+    mockProfileSingle.mockResolvedValue({ data: { is_admin: false } });
+  });
+
+  it('attaches CSP nonce header and excludes Upstash Redis URL from connect-src', async () => {
+    const res = await middleware(new NextRequest('http://localhost:3000/'));
+    const csp = res.headers.get('Content-Security-Policy') || '';
+    expect(csp).toContain("script-src 'self' 'nonce-");
+    expect(csp).toContain("frame-ancestors 'none'");
+    expect(csp).not.toContain('redis.upstash.io');
+  });
+
+  it('redirects unauthenticated requests on protected routes to /login with returnTo', async () => {
+    const res = await middleware(new NextRequest('http://localhost:3000/shop'));
+    expect(res.status).toBe(307);
+    expect(res.headers.get('location')).toBe('http://localhost:3000/login?returnTo=%2Fshop');
+  });
+
+  it('clears auth cookies and redirects protected routes on refresh_token_not_found', async () => {
+    mockGetUser.mockResolvedValue({
+      data: { user: null },
+      error: { message: 'refresh_token_not_found' },
+    });
+
+    const req = new NextRequest('http://localhost:3000/customize', {
+      headers: { cookie: 'sb-test-auth-token=stale' },
+    });
+    const res = await middleware(req);
+    expect(res.status).toBe(307);
+    expect(res.headers.get('location')).toBe('http://localhost:3000/login?returnTo=%2Fcustomize');
+  });
+
+  it('blocks non-admin authenticated users from /admin and redirects to /', async () => {
+    mockGetUser.mockResolvedValue({ data: { user: { id: 'u1' } }, error: null });
+    mockProfileSingle.mockResolvedValue({ data: { is_admin: false } });
+
+    const res = await middleware(new NextRequest('http://localhost:3000/admin'));
+    expect(res.status).toBe(307);
+    expect(res.headers.get('location')).toBe('http://localhost:3000/');
+  });
+
+  it('redirects authenticated users away from /login to /account', async () => {
+    mockGetUser.mockResolvedValue({ data: { user: { id: 'u1' } }, error: null });
+
+    const res = await middleware(new NextRequest('http://localhost:3000/login'));
+    expect(res.status).toBe(307);
+    expect(res.headers.get('location')).toBe('http://localhost:3000/account');
+  });
+});

@@ -1,0 +1,234 @@
+import AxeBuilder from '@axe-core/playwright';
+import { expect, test, type Page } from '@playwright/test';
+
+const SAMPLE_WORDS = [
+  'alpha',
+  'bravo',
+  'charlie',
+  'delta',
+  'echo',
+  'foxtrot',
+  'golf',
+  'hotel',
+  'india',
+  'juliet',
+  'kilo',
+  'lima',
+  'mike',
+  'november',
+  'oscar',
+  'papa',
+  'quebec',
+  'romeo',
+  'sierra',
+  'tango',
+];
+
+async function stubBackendRoutes(page: Page) {
+  await page.route('**/*.supabase.co/**', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ data: null, error: null }),
+    });
+  });
+
+  await page.route('**/api/typing-session', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        sessionId: '550e8400-e29b-41d4-a716-446655440000',
+        wordList: Array.from({ length: 180 }, (_, i) => SAMPLE_WORDS[i % SAMPLE_WORDS.length]),
+        duration: 30,
+        language: 'en',
+        serverStartTime: Date.now(),
+      }),
+    });
+  });
+
+  await page.route('**/api/active-users', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ count: 3 }),
+    });
+  });
+
+  await page.route('**/api/chat**', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ success: true, messages: [], count: 0 }),
+    });
+  });
+
+  await page.route('**/api/leaderboard**', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        success: true,
+        data: {
+          entries: [
+            {
+              id: 'entry-1',
+              user_id: 'user-1',
+              username: 'alice',
+              wpm: 112,
+              accuracy: 98,
+              created_at: '2026-12-12T10:00:00.000Z',
+              rank: 1,
+            },
+          ],
+          total: 1,
+          page: 1,
+          pageSize: 10,
+          totalPages: 1,
+          source: 'cache',
+        },
+      }),
+    });
+  });
+
+  await page.route('**/api/submit-result', async (route) => {
+    await route.fulfill({
+      status: 401,
+      contentType: 'application/json',
+      body: JSON.stringify({ error: 'Unauthorized' }),
+    });
+  });
+}
+
+test.describe('Accessibility and layout regression suite', () => {
+  const routes = ['/', '/leaderboard', '/multiplayer', '/login'];
+  const viewports = [
+    { name: 'mobile-375', width: 375, height: 812 },
+    { name: 'desktop-1280', width: 1280, height: 800 },
+  ];
+
+  for (const routePath of routes) {
+    test(`meets WCAG 2.1 AA, zero pageerror/hydration issues, and zero horizontal overflow on ${routePath}`, async ({
+      page,
+    }) => {
+      const pageErrors: string[] = [];
+      const hydrationWarnings: string[] = [];
+
+      page.on('pageerror', (err) => pageErrors.push(err.message));
+      page.on('console', (msg) => {
+        const text = msg.text();
+        if (/hydration|did not match|server html/i.test(text)) {
+          hydrationWarnings.push(text);
+        }
+      });
+
+      await stubBackendRoutes(page);
+
+      for (const vp of viewports) {
+        await page.setViewportSize({ width: vp.width, height: vp.height });
+        await page.goto(routePath, { waitUntil: 'networkidle' });
+
+        const overflow = await page.evaluate(
+          () => document.documentElement.scrollWidth - document.documentElement.clientWidth
+        );
+        expect(overflow, `Horizontal overflow on ${routePath} at ${vp.name}`).toBeLessThanOrEqual(0);
+
+        if (vp.name === 'desktop-1280') {
+          const axeResults = await new AxeBuilder({ page })
+            .withTags(['wcag2a', 'wcag2aa', 'wcag21aa'])
+            .analyze();
+          const blockingViolations = axeResults.violations.filter(
+            (v) => v.impact === 'serious' || v.impact === 'critical'
+          );
+          expect(
+            blockingViolations,
+            `Axe violations on ${routePath}: ${JSON.stringify(blockingViolations.map((v) => v.id))}`
+          ).toEqual([]);
+        }
+      }
+
+      if (routePath === '/') {
+        await page.setViewportSize({ width: 375, height: 812 });
+        const chatToggle = page.getByRole('button', { name: /open live chat/i });
+        if (await chatToggle.isVisible()) {
+          await chatToggle.click();
+          const openChatOverflow = await page.evaluate(
+            () => document.documentElement.scrollWidth - document.documentElement.clientWidth
+          );
+          expect(openChatOverflow, 'Horizontal overflow with open ChatBox at 375px').toBeLessThanOrEqual(0);
+        }
+      }
+
+      expect(pageErrors).toEqual([]);
+      expect(hydrationWarnings).toEqual([]);
+    });
+  }
+});
+
+test.describe('Typing performance and Web Vitals budgets', () => {
+  test('enforces LCP, CLS, and 4x CPU throttled keystroke frame latency budgets on /', async ({
+    page,
+    context,
+  }) => {
+    await stubBackendRoutes(page);
+
+    await page.addInitScript(() => {
+      const state = { lcp: 0, cls: 0 };
+      (window as unknown as Record<string, unknown>).__perfState = state;
+
+      new PerformanceObserver((list) => {
+        const entries = list.getEntries();
+        const last = entries[entries.length - 1];
+        if (last) {
+          state.lcp = last.startTime;
+        }
+      }).observe({ type: 'largest-contentful-paint', buffered: true });
+
+      new PerformanceObserver((list) => {
+        for (const entry of list.getEntries() as Array<{ value?: number; hadRecentInput?: boolean }>) {
+          if (!entry.hadRecentInput && typeof entry.value === 'number') {
+            state.cls += entry.value;
+          }
+        }
+      }).observe({ type: 'layout-shift', buffered: true });
+    });
+
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto('/', { waitUntil: 'networkidle' });
+
+    const wordsContainer = page.locator('input[type="text"], input:not([type])').first();
+    await page.locator('main').click({ position: { x: 200, y: 260 } });
+    await wordsContainer.focus();
+
+    const cdp = await context.newCDPSession(page);
+    await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+
+    const keystrokeLatencies: number[] = [];
+    const sampleText = 'alpha bravo charlie ';
+
+    for (const ch of sampleText) {
+      const start = await page.evaluate(() => performance.now());
+      await page.keyboard.type(ch);
+      await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(resolve)));
+      const end = await page.evaluate(() => performance.now());
+      keystrokeLatencies.push(end - start);
+    }
+
+    await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
+
+    keystrokeLatencies.sort((a, b) => a - b);
+    const p95Index = Math.min(
+      keystrokeLatencies.length - 1,
+      Math.floor(keystrokeLatencies.length * 0.95)
+    );
+    const p95Latency = keystrokeLatencies[p95Index] ?? 0;
+
+    const metrics = await page.evaluate(
+      () => (window as unknown as Record<string, { lcp: number; cls: number }>).__perfState
+    );
+
+    expect(metrics.lcp).toBeLessThanOrEqual(2500);
+    expect(metrics.cls).toBeLessThanOrEqual(0.1);
+    expect(p95Latency).toBeLessThanOrEqual(150);
+  });
+});

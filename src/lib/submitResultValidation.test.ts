@@ -101,6 +101,16 @@ describe('validateSubmitResultPayload', () => {
     expect(validateSubmitResultPayload({ ...basePayload(), startTime: Number.NaN }).valid).toBe(
       false
     );
+    expect(validateSubmitResultPayload({ ...basePayload(), keystrokes: 'bad' }).valid).toBe(false);
+    expect(validateSubmitResultPayload({ ...basePayload(), wordsTyped: 'bad' }).valid).toBe(false);
+    expect(validateSubmitResultPayload({ ...basePayload(), expectedWords: 'bad' }).valid).toBe(
+      false
+    );
+    expect(validateSubmitResultPayload({ ...basePayload(), wordsTyped: [123] }).valid).toBe(false);
+    expect(validateSubmitResultPayload({ ...basePayload(), expectedWords: [123] }).valid).toBe(
+      false
+    );
+    expect(validateSubmitResultPayload({ ...basePayload(), keystrokes: [null] }).valid).toBe(false);
     expect(
       validateSubmitResultPayload({
         ...basePayload(),
@@ -201,6 +211,51 @@ describe('validateServerSessionSubmission', () => {
         language: 'en',
         wordsTyped: ['alpha'],
         now: 70_500,
+      })
+    ).toMatchObject({ valid: false, status: 400 });
+
+    expect(
+      validateServerSessionSubmission({
+        session: baseSession(),
+        userId: 'user-1',
+        duration: 30,
+        language: 'vi',
+        wordsTyped: ['alpha'],
+        now,
+      })
+    ).toMatchObject({ valid: false, status: 400 });
+
+    expect(
+      validateServerSessionSubmission({
+        session: { ...baseSession(), wordList: [], expectedWords: [] },
+        userId: 'user-1',
+        duration: 30,
+        language: 'en',
+        wordsTyped: ['alpha'],
+        now,
+      })
+    ).toMatchObject({ valid: false, status: 400 });
+
+    expect(
+      validateServerSessionSubmission({
+        session: baseSession(),
+        userId: 'user-1',
+        duration: 30,
+        language: 'en',
+        wordsTyped: ['alpha', 'beta', 'gamma', 'extra'],
+        now,
+      })
+    ).toMatchObject({ valid: false, status: 400 });
+
+    expect(
+      validateServerSessionSubmission({
+        session: baseSession(),
+        userId: 'user-1',
+        duration: 30,
+        language: 'en',
+        wordsTyped: ['alpha'],
+        expectedWords: ['alpha', 'beta', 'gamma', 'extra'],
+        now,
       })
     ).toMatchObject({ valid: false, status: 400 });
 

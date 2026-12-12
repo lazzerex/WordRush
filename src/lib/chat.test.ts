@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
+  clearGuestData,
+  filterProfanity,
+  formatRelativeTime,
+  getExpiryWarning,
+  getOrCreateGuestId,
   isValidGuestUsername,
   isValidUuid,
   resolveAuthenticatedChatUsername,
@@ -70,8 +75,30 @@ describe('validateMessage and sanitizeMessage', () => {
     expect(validateMessage(null as unknown as string).valid).toBe(false);
   });
 
-  it('accepts normal messages and collapses repeated whitespace', () => {
+  it('accepts normal messages, blocks spam caps/repeats, and collapses whitespace', () => {
     expect(validateMessage('Hello everyone!').valid).toBe(true);
+    expect(validateMessage('THIS IS ALL CAPS SPAM MESSAGE').valid).toBe(false);
+    expect(validateMessage('aaaaaaaaaaaa').valid).toBe(false);
     expect(sanitizeMessage('  hello   world  ')).toBe('hello world');
+    expect(filterProfanity('that was damn cool')).toBe('that was **** cool');
+  });
+
+  it('formats relative times, expiry warnings, and SSR guest fallback safely', () => {
+    const now = Date.now();
+    expect(formatRelativeTime(new Date(now - 3_000))).toBe('just now');
+    expect(formatRelativeTime(new Date(now - 30_000))).toBe('30s ago');
+    expect(formatRelativeTime(new Date(now - 5 * 60_000))).toBe('5m ago');
+    expect(formatRelativeTime(new Date(now - 3 * 3600_000))).toBe('3h ago');
+    expect(typeof formatRelativeTime(new Date(now - 48 * 3600_000).toISOString())).toBe('string');
+
+    expect(getExpiryWarning(new Date(now - 56.5 * 60_000), true)).toEqual({
+      expiring: true,
+      minutesRemaining: 3,
+    });
+    expect(getExpiryWarning(new Date(now - 10 * 60_000), false)).toBeNull();
+
+    const guest = getOrCreateGuestId();
+    expect(guest.displayName.startsWith('guest_')).toBe(true);
+    expect(() => clearGuestData()).not.toThrow();
   });
 });

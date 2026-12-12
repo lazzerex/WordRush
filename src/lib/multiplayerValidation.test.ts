@@ -91,6 +91,62 @@ describe('scoreMultiplayerProgress', () => {
   const words = ['alpha', 'beta', 'gamma', 'delta', 'epsilon', 'zeta'];
   const now = 500_000;
 
+  it('rejects malformed payloads, oversized word counts, and missing/invalid start times', () => {
+    expect(
+      scoreMultiplayerProgress({
+        wordsTyped: [123 as unknown as string],
+        wordSequence: words,
+        duration: 30,
+        startedAt: new Date(now - 10_000).toISOString(),
+        isFinished: false,
+        nowMs: now,
+      }).valid
+    ).toBe(false);
+
+    expect(
+      scoreMultiplayerProgress({
+        wordsTyped: Array(601).fill('a'),
+        wordSequence: words,
+        duration: 30,
+        startedAt: new Date(now - 10_000).toISOString(),
+        isFinished: false,
+        nowMs: now,
+      }).valid
+    ).toBe(false);
+
+    expect(
+      scoreMultiplayerProgress({
+        wordsTyped: ['alpha'],
+        wordSequence: words,
+        duration: 30,
+        startedAt: null,
+        isFinished: false,
+        nowMs: now,
+      }).valid
+    ).toBe(false);
+
+    expect(
+      scoreMultiplayerProgress({
+        wordsTyped: ['alpha'],
+        wordSequence: words,
+        duration: 30,
+        startedAt: 'bad-date',
+        isFinished: false,
+        nowMs: now,
+      }).valid
+    ).toBe(false);
+
+    const early = scoreMultiplayerProgress({
+      wordsTyped: ['alpha'],
+      wordSequence: [],
+      duration: 30,
+      startedAt: new Date(now - 1_000).toISOString(),
+      isFinished: false,
+      nowMs: now,
+    });
+    expect(early).toEqual({ valid: true, wpm: 0, accuracy: 100, progress: 0 });
+  });
+
   it('rejects premature finish before duration elapses', () => {
     const res = scoreMultiplayerProgress({
       wordsTyped: ['alpha', 'beta'],
