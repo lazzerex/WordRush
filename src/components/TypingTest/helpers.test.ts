@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { calculateStats, generateRandomWords } from './helpers';
+import { buildWpmProgression, calculateStats, generateRandomWords } from './helpers';
 
 describe('calculateStats', () => {
   it('computes wpm and accuracy once minimum elapsed time has passed', () => {
@@ -46,5 +46,36 @@ describe('generateRandomWords', () => {
     for (const w of words) {
       expect(pool).toContain(w);
     }
+  });
+});
+
+describe('buildWpmProgression', () => {
+  it('returns empty array for non-positive duration', () => {
+    expect(buildWpmProgression([], 1000, 0)).toEqual([]);
+  });
+
+  it('computes per-second cumulative wpm, raw wpm, and ignores Backspace', () => {
+    const start = 10_000;
+    const keystrokes = [
+      { timestamp: start + 100, key: 'a', wordIndex: 0, isCorrect: true },
+      { timestamp: start + 200, key: 'b', wordIndex: 0, isCorrect: true },
+      { timestamp: start + 300, key: 'c', wordIndex: 0, isCorrect: true },
+      { timestamp: start + 400, key: 'd', wordIndex: 0, isCorrect: true },
+      { timestamp: start + 500, key: 'e', wordIndex: 0, isCorrect: true },
+      { timestamp: start + 600, key: 'Backspace', wordIndex: 0, isCorrect: true },
+      { timestamp: start + 1100, key: 'x', wordIndex: 1, isCorrect: false },
+      { timestamp: start + 1200, key: 'f', wordIndex: 1, isCorrect: true },
+      { timestamp: start + 1300, key: 'g', wordIndex: 1, isCorrect: true },
+      { timestamp: start + 1400, key: 'h', wordIndex: 1, isCorrect: true },
+      { timestamp: start + 1500, key: 'i', wordIndex: 1, isCorrect: true },
+      { timestamp: start + 1600, key: 'j', wordIndex: 1, isCorrect: true },
+    ];
+
+    const buckets = buildWpmProgression(keystrokes, start, 3);
+    expect(buckets).toEqual([
+      { time: 1, wpm: 60, raw: 60, errors: 0 },
+      { time: 2, wpm: 60, raw: 66, errors: 1 },
+      { time: 3, wpm: 40, raw: 44, errors: 0 },
+    ]);
   });
 });

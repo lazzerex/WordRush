@@ -1,3 +1,5 @@
+import type { KeystrokeData, WpmBucket } from './types';
+
 /**
  * Helper functions for TypingTest component
  */
@@ -48,4 +50,52 @@ export const calculateStats = (
   const calculatedAccuracy = totalChars > 0 ? Math.round((correctChars / totalChars) * 100) : 100;
 
   return { wpm: calculatedWpm, accuracy: calculatedAccuracy };
+};
+
+export const buildWpmProgression = (
+  keystrokes: KeystrokeData[],
+  startTime: number,
+  duration: number
+): WpmBucket[] => {
+  if (!Number.isFinite(duration) || duration <= 0) {
+    return [];
+  }
+
+  const totalSeconds = Math.floor(duration);
+  const correctBySec = new Array<number>(totalSeconds).fill(0);
+  const typedBySec = new Array<number>(totalSeconds).fill(0);
+  const errorsBySec = new Array<number>(totalSeconds).fill(0);
+
+  for (const keystroke of keystrokes) {
+    if (keystroke.key === 'Backspace') {
+      continue;
+    }
+    const offsetMs = keystroke.timestamp - startTime;
+    const secIndex = Math.max(0, Math.min(totalSeconds - 1, Math.floor(offsetMs / 1000)));
+    typedBySec[secIndex] += 1;
+    if (keystroke.isCorrect) {
+      correctBySec[secIndex] += 1;
+    } else {
+      errorsBySec[secIndex] += 1;
+    }
+  }
+
+  const buckets: WpmBucket[] = [];
+  let cumulativeCorrect = 0;
+  let cumulativeTyped = 0;
+
+  for (let i = 0; i < totalSeconds; i++) {
+    cumulativeCorrect += correctBySec[i];
+    cumulativeTyped += typedBySec[i];
+    const second = i + 1;
+    const minutes = second / 60;
+    buckets.push({
+      time: second,
+      wpm: Math.round(cumulativeCorrect / 5 / minutes),
+      raw: Math.round(cumulativeTyped / 5 / minutes),
+      errors: errorsBySec[i],
+    });
+  }
+
+  return buckets;
 };

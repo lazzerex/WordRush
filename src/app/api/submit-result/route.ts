@@ -1,29 +1,104 @@
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { NextRequest, NextResponse } from 'next/server';
+import { LRUCache } from 'lru-cache';
 import { addToLeaderboardCache } from '@/services/leaderboardCacheService';
 import { checkRateLimit, getRateLimitIdentifier, testSubmissionLimiter } from '@/lib/ratelimit';
-import { updateUserStreak } from '@/lib/session';
+import {
+  deleteTypingSession,
+  getTypingSession,
+  parseRedisJson,
+  updateUserStreak,
+} from '@/lib/session';
 import { isRedisConfigured, redis } from '@/lib/redis';
-import { validateSubmitResultPayload } from '@/lib/submitResultValidation';
+import {
+  computeSubmissionFingerprint,
+  evaluateIdempotencyState,
+  scoreTypingSubmission,
+  validateServerSessionSubmission,
+  validateSubmitResultPayload,
+  type IdempotencyRecord,
+  type SubmitResultKeystroke,
+} from '@/lib/submitResultValidation';
 import { verifyOrigin } from '@/lib/apiHandler';
 import { logger } from '@/lib/logger';
 
-interface KeystrokeEvent {
-  timestamp: number;
-  key: string;
-  wordIndex: number;
-  isCorrect: boolean;
-}
-
 interface SubmitResultRequest {
-  keystrokes: KeystrokeEvent[];
+  sessionId?: string;
+  testId?: string;
+  keystrokes: SubmitResultKeystroke[];
   wordsTyped: string[];
-  expectedWords: string[];
+  expectedWords?: string[];
   duration: number;
   startTime: number;
-  theme: string;
+  theme?: string;
   language?: string;
+}
+
+const IDEMPOTENCY_TTL_SECONDS = 86400;
+const memoryIdempotency = new LRUCache<string, IdempotencyRecord>({
+  max: 10000,
+  ttl: IDEMPOTENCY_TTL_SECONDS * 1000,
+});
+
+async function getIdempotencyRecord(key: string): Promise<IdempotencyRecord | null> {
+  if (!isRedisConfigured()) {
+    return memoryIdempotency.get(key) ?? null;
+  }
+
+  try {
+    const raw = await redis.get<IdempotencyRecord | string>(key);
+    if (raw == null) {
+      return null;
+    }
+    if (raw === '1') {
+      return { status: 'completed', fingerprint: '' };
+    }
+    return parseRedisJson<IdempotencyRecord>(raw);
+  } catch (error) {
+    logger.error('[Idempotency] Failed to read record:', error);
+    return null;
+  }
+}
+
+async function claimIdempotencyKey(key: string, fingerprint: string): Promise<boolean> {
+  const pending: IdempotencyRecord = { status: 'pending', fingerprint };
+  if (!isRedisConfigured()) {
+    if (memoryIdempotency.has(key)) {
+      return false;
+    }
+    memoryIdempotency.set(key, pending);
+    return true;
+  }
+
+  try {
+    const wasSet = await redis.set(key, JSON.stringify(pending), {
+      ex: IDEMPOTENCY_TTL_SECONDS,
+      nx: true,
+    });
+    return Boolean(wasSet);
+  } catch (error) {
+    logger.error('[Idempotency] Failed to claim key:', error);
+    return true;
+  }
+}
+
+async function completeIdempotencyKey(
+  key: string,
+  fingerprint: string,
+  response: Record<string, unknown>
+): Promise<void> {
+  const completed: IdempotencyRecord = { status: 'completed', fingerprint, response };
+  if (!isRedisConfigured()) {
+    memoryIdempotency.set(key, completed);
+    return;
+  }
+
+  try {
+    await redis.set(key, JSON.stringify(completed), { ex: IDEMPOTENCY_TTL_SECONDS });
+  } catch (error) {
+    logger.error('[Idempotency] Failed to persist completed record:', error);
+  }
 }
 
 function detectTypingBursts(gaps: number[], threshold: number = 1.5): boolean {
@@ -159,10 +234,14 @@ export async function POST(request: NextRequest) {
   let resultPersisted = false;
 
   const releaseReplayKey = async () => {
-    if (!replayKey || !replayKeyClaimed || resultPersisted || !isRedisConfigured()) {
+    if (!replayKey || !replayKeyClaimed || resultPersisted) {
       return;
     }
     replayKeyClaimed = false;
+    if (!isRedisConfigured()) {
+      memoryIdempotency.delete(replayKey);
+      return;
+    }
     try {
       await redis.del(replayKey);
     } catch (delError) {
@@ -209,14 +288,24 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const body = await request.json();
-    const payloadValidation = validateSubmitResultPayload(body ?? {});
+    let body: Record<string, unknown>;
+    try {
+      const parsed = await request.json();
+      if (!parsed || typeof parsed !== 'object') {
+        return NextResponse.json({ error: 'Invalid request body' }, { status: 400 });
+      }
+      body = parsed as Record<string, unknown>;
+    } catch {
+      return NextResponse.json({ error: 'Invalid request body' }, { status: 400 });
+    }
+
+    const payloadValidation = validateSubmitResultPayload(body);
     if (!payloadValidation.valid) {
       return NextResponse.json({ error: payloadValidation.error }, { status: 400 });
     }
 
+    const sessionId = payloadValidation.sessionId;
     const {
-      testId,
       keystrokes,
       wordsTyped,
       expectedWords,
@@ -224,7 +313,46 @@ export async function POST(request: NextRequest) {
       startTime,
       theme,
       language = 'en',
-    } = body as SubmitResultRequest & { testId: string };
+    } = body as unknown as SubmitResultRequest;
+
+    const fingerprint = computeSubmissionFingerprint(user.id, {
+      sessionId,
+      duration,
+      language,
+      wordsTyped,
+      keystrokes,
+    });
+
+    replayKey = `test:${user.id}:${sessionId}`;
+    const existingRecord = await getIdempotencyRecord(replayKey);
+    const idempotencyDecision = evaluateIdempotencyState(existingRecord, fingerprint);
+    if (idempotencyDecision.action === 'replay') {
+      return NextResponse.json(idempotencyDecision.response, {
+        headers: { 'Cache-Control': 'no-store' },
+      });
+    }
+    if (idempotencyDecision.action === 'conflict') {
+      return NextResponse.json({ error: idempotencyDecision.error }, { status: 409 });
+    }
+
+    const now = Date.now();
+    const session = await getTypingSession(sessionId);
+    const sessionCheck = validateServerSessionSubmission({
+      session,
+      userId: user.id,
+      duration,
+      language,
+      wordsTyped,
+      expectedWords,
+      now,
+    });
+
+    if (!sessionCheck.valid) {
+      return NextResponse.json({ error: sessionCheck.error }, { status: sessionCheck.status });
+    }
+
+    const authoritativeExpectedWords = sessionCheck.expectedWords;
+    const serverStartTime = session!.startTime;
 
     // Verify keystroke timestamps are sequential and within test duration
 
@@ -259,7 +387,10 @@ export async function POST(request: NextRequest) {
     }
 
     // Allow keystrokes to start before recorded start (5s grace period for clock sync issues)
-    if (keystrokes.length > 0 && firstKeystroke < startTime - 5000) {
+    if (
+      keystrokes.length > 0 &&
+      (firstKeystroke < startTime - 5000 || firstKeystroke < serverStartTime - 5000)
+    ) {
       logger.error('[Timing] First keystroke too early:', {
         firstKeystroke: new Date(firstKeystroke).toISOString(),
         startTime: new Date(startTime).toISOString(),
@@ -267,6 +398,13 @@ export async function POST(request: NextRequest) {
       });
       return NextResponse.json(
         { error: 'Invalid keystroke timestamps - test started too early' },
+        { status: 400 }
+      );
+    }
+
+    if (keystrokes.length > 0 && lastKeystroke > now + 5000) {
+      return NextResponse.json(
+        { error: 'Invalid keystroke timestamps - timestamps in the future' },
         { status: 400 }
       );
     }
@@ -367,38 +505,11 @@ export async function POST(request: NextRequest) {
     }
 
     // Server-side recalculation of stats
-    let correctChars = 0;
-    let incorrectChars = 0;
-    let totalWords = 0;
-
-    for (let i = 0; i < Math.min(wordsTyped.length, expectedWords.length); i++) {
-      const typed = wordsTyped[i] || '';
-      const expected = expectedWords[i] || '';
-      totalWords++;
-
-      if (typed === expected) {
-        correctChars += expected.length + 1;
-      } else {
-        const minLength = Math.min(typed.length, expected.length);
-        let matchingChars = 0;
-
-        for (let j = 0; j < minLength; j++) {
-          if (typed[j] === expected[j]) {
-            matchingChars++;
-          }
-        }
-
-        correctChars += matchingChars;
-        incorrectChars +=
-          Math.abs(typed.length - expected.length) + (minLength - matchingChars) + 1;
-      }
-    }
-
-    // Calculate WPM and accuracy
-    const timeInMinutes = duration / 60;
-    const wpm = timeInMinutes > 0 ? Math.round(correctChars / 5 / timeInMinutes) : 0;
-    const totalChars = correctChars + incorrectChars;
-    const accuracy = totalChars > 0 ? Math.round((correctChars / totalChars) * 100) : 100;
+    const { wpm, accuracy, correctChars, incorrectChars } = scoreTypingSubmission(
+      wordsTyped,
+      authoritativeExpectedWords,
+      duration
+    );
 
     //Validate results are humanly possible
     if (wpm > 300) {
@@ -426,19 +537,26 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Suspicious typing pattern' }, { status: 400 });
     }
 
-    replayKey = `test:${user.id}:${testId}`;
-    if (isRedisConfigured()) {
-      try {
-        const wasSet = await redis.set(replayKey, '1', { ex: 86400, nx: true });
-        if (!wasSet) {
-          logger.warn('[ReplayProtection] Duplicate submission detected for test:', testId);
-          return NextResponse.json({ error: 'Test result already submitted' }, { status: 400 });
-        }
-        replayKeyClaimed = true;
-      } catch (redisError) {
-        logger.error('[ReplayProtection] Redis unavailable, skipping replay guard:', redisError);
+    const claimed = await claimIdempotencyKey(replayKey, fingerprint);
+    if (!claimed) {
+      const racedRecord = await getIdempotencyRecord(replayKey);
+      const racedDecision = evaluateIdempotencyState(racedRecord, fingerprint);
+      if (racedDecision.action === 'replay') {
+        return NextResponse.json(racedDecision.response, {
+          headers: { 'Cache-Control': 'no-store' },
+        });
       }
+      return NextResponse.json(
+        {
+          error:
+            racedDecision.action === 'conflict'
+              ? racedDecision.error
+              : 'Test result already submitted',
+        },
+        { status: 409 }
+      );
     }
+    replayKeyClaimed = true;
 
     //Insert validated result into database
     const { data, error } = (await adminClient
@@ -486,7 +604,7 @@ export async function POST(request: NextRequest) {
     resultPersisted = true;
 
     logger.info('[Success] Test result saved:', {
-      testId,
+      testId: sessionId,
       user_id: user.id,
       wpm,
       accuracy,
@@ -591,11 +709,12 @@ export async function POST(request: NextRequest) {
       logger.error('Error updating user streak:', streakError);
     }
 
-    return NextResponse.json({
+    const responsePayload = {
       success: true,
       data: {
         ...data,
-        testId,
+        sessionId,
+        testId: sessionId,
         wpm,
         accuracy,
         coinsEarned,
@@ -607,6 +726,13 @@ export async function POST(request: NextRequest) {
             }
           : undefined,
       },
+    };
+
+    await completeIdempotencyKey(replayKey, fingerprint, responsePayload);
+    await deleteTypingSession(sessionId);
+
+    return NextResponse.json(responsePayload, {
+      headers: { 'Cache-Control': 'no-store' },
     });
   } catch (error) {
     await releaseReplayKey();

@@ -1,4 +1,5 @@
 import { redis, isRedisConfigured } from './redis';
+import { LRUCache } from 'lru-cache';
 import { logger } from '@/lib/logger';
 
 /**
@@ -13,25 +14,31 @@ export interface TypingSession {
   wordList: string[];
   theme: string;
   expectedWords: string[];
+  language?: string;
 }
 
 const SESSION_TTL = 300; // 5 minutes in seconds
 const SESSION_PREFIX = 'session:typing';
+const memoryTypingSessions = new LRUCache<string, TypingSession>({
+  max: 5000,
+  ttl: 1800 * 1000,
+});
 
 /**
  * Create a new typing test session
  */
 export async function createTypingSession(
   sessionId: string,
-  data: TypingSession
+  data: TypingSession,
+  ttlSeconds: number = SESSION_TTL
 ): Promise<boolean> {
   if (!isRedisConfigured()) {
-    logger.info('Redis not configured, skipping session storage');
-    return false;
+    memoryTypingSessions.set(sessionId, data, { ttl: ttlSeconds * 1000 });
+    return true;
   }
 
   try {
-    await redis.setex(`${SESSION_PREFIX}:${sessionId}`, SESSION_TTL, JSON.stringify(data));
+    await redis.setex(`${SESSION_PREFIX}:${sessionId}`, ttlSeconds, JSON.stringify(data));
     logger.info(`✅ Created typing session: ${sessionId}`);
     return true;
   } catch (error) {
@@ -55,7 +62,7 @@ export function parseRedisJson<T>(data: unknown): T | null {
  */
 export async function getTypingSession(sessionId: string): Promise<TypingSession | null> {
   if (!isRedisConfigured()) {
-    return null;
+    return memoryTypingSessions.get(sessionId) ?? null;
   }
 
   try {
@@ -72,7 +79,8 @@ export async function getTypingSession(sessionId: string): Promise<TypingSession
  */
 export async function deleteTypingSession(sessionId: string): Promise<boolean> {
   if (!isRedisConfigured()) {
-    return false;
+    memoryTypingSessions.delete(sessionId);
+    return true;
   }
 
   try {

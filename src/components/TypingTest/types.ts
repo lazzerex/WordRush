@@ -27,3 +27,10 @@ export interface KeystrokeData {
   wordIndex: number;
   isCorrect: boolean;
 }
+
+export interface WpmBucket {
+  time: number;
+  wpm: number;
+  raw: number;
+  errors: number;
+}

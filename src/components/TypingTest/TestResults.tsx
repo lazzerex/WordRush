@@ -10,6 +10,7 @@ import StatsChart from '../StatsChart';
 import AppLink from '../AppLink';
 import { getUserRank } from '@/lib/leaderboard';
 import type { LeaderboardEntry } from '@/types/leaderboard';
+import type { WpmBucket } from './types';
 
 interface TestResultsProps {
   wpm: number;
@@ -17,6 +18,7 @@ interface TestResultsProps {
   correctChars: number;
   incorrectChars: number;
   duration: number;
+  wpmHistory?: WpmBucket[];
   coinsEarned?: number | null;
   isSaving?: boolean;
   saveFailed?: boolean;
@@ -33,6 +35,7 @@ export const TestResults: React.FC<TestResultsProps> = ({
   correctChars,
   incorrectChars,
   duration,
+  wpmHistory,
   coinsEarned,
   isSaving,
   saveFailed,
@@ -472,6 +475,7 @@ export const TestResults: React.FC<TestResultsProps> = ({
                 correctChars={correctChars}
                 incorrectChars={incorrectChars}
                 duration={duration}
+                wpmHistory={wpmHistory}
               />
             </div>
 
