@@ -11,6 +11,7 @@ import {
   type GuestData,
 } from '@/lib/chat';
 import { createClient as createBrowserSupabase } from '@/lib/supabase/client';
+import { logger } from '@/lib/logger';
 import { MessageCircle, Send, Users, Info, X, Clock, Shield, AlertCircle } from 'lucide-react';
 
 const UNREAD_STORAGE_KEY = 'wordrush_chat_last_read';
@@ -71,7 +72,7 @@ export default function ChatBox() {
         setMessages(data.messages);
       }
     } catch (err) {
-      console.error('Error loading messages:', err);
+      logger.error('Error loading messages:', err);
       setError('Failed to load messages');
     } finally {
       setLoading(false);
@@ -381,7 +382,7 @@ export default function ChatBox() {
       // Sync with server to ensure we have authoritative data (helps when realtime lags)
       void loadMessages();
     } catch (err: any) {
-      console.error('Error sending message:', err);
+      logger.error('Error sending message:', err);
       setError(err.message || 'Failed to send message');
       setTimeout(() => setError(null), 3000);
     } finally {

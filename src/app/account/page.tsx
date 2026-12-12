@@ -1,9 +1,39 @@
 import { createClient } from '@/lib/supabase/server';
 import { redirect } from 'next/navigation';
-import AccountClient from './AccountClient';
+import type { TypingResult, UserStats } from '@/types/database';
+import AccountClient, { type AccountProfile } from './AccountClient';
 
-// Force dynamic rendering (uses cookies for auth)
 export const dynamic = 'force-dynamic';
+
+function buildUserStats(results: TypingResult[] | null): UserStats | null {
+  if (!results) {
+    return null;
+  }
+  if (results.length === 0) {
+    return {
+      totalTests: 0,
+      averageWpm: 0,
+      averageAccuracy: 0,
+      highestWpm: 0,
+      recentTests: [],
+      allResults: [],
+    };
+  }
+  const totalTests = results.length;
+  const averageWpm = Math.round(results.reduce((sum, result) => sum + result.wpm, 0) / totalTests);
+  const averageAccuracy = Math.round(
+    results.reduce((sum, result) => sum + result.accuracy, 0) / totalTests
+  );
+  const highestWpm = Math.max(...results.map((result) => result.wpm));
+  return {
+    totalTests,
+    averageWpm,
+    averageAccuracy,
+    highestWpm,
+    recentTests: results.slice(0, 10),
+    allResults: results,
+  };
+}
 
 export default async function AccountPage() {
   const supabase = await createClient();
@@ -11,17 +41,32 @@ export default async function AccountPage() {
     data: { user },
   } = await supabase.auth.getUser();
 
-  // Middleware already redirects unauthenticated requests, but this route's
-  // own getUser() is a second independent call to the Supabase auth server -
-  // a transient hiccup here must not render a blank page (see results/page.tsx
-  // for the same pattern).
   if (!user) {
     redirect('/login');
   }
 
+  const [{ data: profile }, { data: results }] = await Promise.all([
+    supabase
+      .from('profiles')
+      .select('elo_rating, wins, losses, draws, matches_played, last_ranked_at, is_admin')
+      .eq('id', user.id)
+      .maybeSingle(),
+    supabase
+      .from('typing_results')
+      .select('*')
+      .eq('user_id', user.id)
+      .order('created_at', { ascending: false }),
+  ]);
+
+  const initialStats = buildUserStats((results as TypingResult[] | null) ?? null);
+
   return (
     <div className="min-h-screen bg-zinc-900 text-zinc-100 wr-bg-primary wr-text-primary">
-      <AccountClient user={user} />
+      <AccountClient
+        user={user}
+        initialProfile={(profile as AccountProfile | null) ?? null}
+        initialStats={initialStats}
+      />
     </div>
   );
 }

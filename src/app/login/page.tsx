@@ -8,6 +8,7 @@ import { LogIn, ArrowLeft, Eye, EyeOff } from 'lucide-react';
 import { broadcastLoadingEvent } from '@/lib/ui-events';
 import { getSafeRedirectPath } from '@/lib/redirect';
 import { useSupabase } from '@/components/SupabaseProvider';
+import { logger } from '@/lib/logger';
 
 function LoginPageContent() {
   const [email, setEmail] = useState('');
@@ -83,7 +84,7 @@ function LoginPageContent() {
         throw oauthError;
       }
     } catch (error: any) {
-      console.error('Google sign-in failed:', error);
+      logger.error('Google sign-in failed:', error);
       setError(error?.message || 'Unable to continue with Google');
       setOauthLoading(false);
       broadcastLoadingEvent({ active: false });

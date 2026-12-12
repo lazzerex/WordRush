@@ -9,21 +9,30 @@ import { createSynchronousActionLock } from '@/lib/actionLock';
 import { applyThemeVariables, storeThemePreference } from '@/lib/theme';
 import { broadcastThemeEvent } from '@/lib/ui-events';
 import { useSupabase } from '@/components/SupabaseProvider';
+import { logger } from '@/lib/logger';
 
-interface ThemeWithOwnership extends Theme {
+export interface CustomizeThemeWithOwnership extends Theme {
   owned: boolean;
 }
 
-export default function CustomizeClient() {
-  const [themes, setThemes] = useState<ThemeWithOwnership[]>([]);
-  const [activeThemeId, setActiveThemeId] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
+interface CustomizeClientProps {
+  initialThemes?: CustomizeThemeWithOwnership[];
+  initialActiveThemeId?: string | null;
+}
+
+export default function CustomizeClient({
+  initialThemes,
+  initialActiveThemeId,
+}: CustomizeClientProps) {
+  const [themes, setThemes] = useState<CustomizeThemeWithOwnership[]>(initialThemes ?? []);
+  const [activeThemeId, setActiveThemeId] = useState<string | null>(initialActiveThemeId ?? null);
+  const [loading, setLoading] = useState(initialThemes === undefined);
   const [applying, setApplying] = useState<string | null>(null);
   const [message, setMessage] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
   const applyLockRef = useRef(createSynchronousActionLock());
   const { supabase, isInitialized } = useSupabase();
 
-  const applyThemeSelection = useCallback((theme: ThemeWithOwnership) => {
+  const applyThemeSelection = useCallback((theme: CustomizeThemeWithOwnership) => {
     applyThemeVariables(theme.css_variables || null);
     storeThemePreference({
       themeId: theme.id,
@@ -84,7 +93,7 @@ export default function CustomizeClient() {
         }
       }
     } catch (error) {
-      console.error('Error loading customize data:', error);
+      logger.error('Error loading customize data:', error);
       setMessage({ text: 'Failed to load themes', type: 'error' });
     } finally {
       setLoading(false);
@@ -92,11 +101,27 @@ export default function CustomizeClient() {
   }, [supabase, applyThemeSelection]);
 
   useEffect(() => {
+    if (initialThemes !== undefined) {
+      if (initialActiveThemeId) {
+        const activeTheme = initialThemes.find((t) => t.id === initialActiveThemeId);
+        if (activeTheme) {
+          applyThemeSelection(activeTheme);
+        }
+      }
+      return;
+    }
     if (!supabase || !isInitialized) return;
     void loadCustomizeData();
-  }, [supabase, isInitialized, loadCustomizeData]);
+  }, [
+    initialThemes,
+    initialActiveThemeId,
+    supabase,
+    isInitialized,
+    loadCustomizeData,
+    applyThemeSelection,
+  ]);
 
-  const applyTheme = async (theme: ThemeWithOwnership) => {
+  const applyTheme = async (theme: CustomizeThemeWithOwnership) => {
     if (!theme.owned) {
       setMessage({ text: 'You need to buy this theme from the shop first!', type: 'error' });
       return;
@@ -127,7 +152,7 @@ export default function CustomizeClient() {
         setActiveThemeId(theme.id);
         setMessage({ text: `${theme.display_name} theme applied successfully!`, type: 'success' });
       } catch (error) {
-        console.error('Error applying theme:', error);
+        logger.error('Error applying theme:', error);
         setMessage({ text: 'Failed to apply theme. Please try again.', type: 'error' });
       } finally {
         setApplying(null);

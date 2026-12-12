@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react';
 import { Users } from 'lucide-react';
 import { getOrCreateGuestId } from '@/lib/chat';
+import { logger } from '@/lib/logger';
 
 export default function OnlinePlayersCounter() {
   const [onlineCount, setOnlineCount] = useState(0);
@@ -21,7 +22,7 @@ export default function OnlinePlayersCounter() {
           }
         }
       } catch (error) {
-        console.error('Error fetching active users:', error);
+        logger.error('Error fetching active users:', error);
       }
     }
 
@@ -36,7 +37,7 @@ export default function OnlinePlayersCounter() {
           body: JSON.stringify({ guestId }),
         });
       } catch (error) {
-        console.error('Error marking user active:', error);
+        logger.error('Error marking user active:', error);
       }
     }
 

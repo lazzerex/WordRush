@@ -13,6 +13,7 @@ import type { DurationOption, WordStatus, KeystrokeData, WpmBucket } from './Typ
 import { broadcastCoinsEvent } from '@/lib/ui-events';
 import { getStoredThemePreference } from '@/lib/theme';
 import { useSupabase } from '@/components/SupabaseProvider';
+import { logger } from '@/lib/logger';
 
 const SUPPORTED_LANGUAGES = [
   { code: 'en', label: 'English' },
@@ -170,7 +171,7 @@ const TypingTest: React.FC = () => {
         if (requestId !== sessionRequestIdRef.current) {
           return;
         }
-        console.error('Failed to initialize typing session:', error);
+        logger.error('Failed to initialize typing session:', error);
         testIdRef.current = null;
         setWordPoolError('Failed to load word pool. Please try again later.');
       } finally {
@@ -224,7 +225,7 @@ const TypingTest: React.FC = () => {
   const submitResult = async () => {
     const testId = testIdRef.current;
     if (!testId) {
-      console.error('[TestID] No test ID found - cannot submit results');
+      logger.error('[TestID] No test ID found - cannot submit results');
       return;
     }
 
@@ -290,10 +291,10 @@ const TypingTest: React.FC = () => {
         }
 
         if (response.status === 400 && result.error?.includes('already submitted')) {
-          console.warn('[TestID] Duplicate submission detected:', testId);
+          logger.warn('[TestID] Duplicate submission detected:', testId);
         }
 
-        console.warn('Could not save result:', result.error);
+        logger.warn('Could not save result:', result.error);
         setSaveFailed(true);
         applyServerData(result.data);
       } else {
@@ -304,7 +305,7 @@ const TypingTest: React.FC = () => {
       }
     } catch (error) {
       // Network or other errors - log but don't break UX
-      console.warn('Error saving result:', error);
+      logger.warn('Error saving result:', error);
       setSaveFailed(true);
     } finally {
       setIsSavingResult(false);

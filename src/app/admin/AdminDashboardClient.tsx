@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import Navigation from '@/components/Navigation';
 import Modal from '@/components/ui/Modal';
 import { createSynchronousActionLock } from '@/lib/actionLock';
+import { logger } from '@/lib/logger';
 import {
   Users,
   FileText,
@@ -119,7 +120,7 @@ export default function AdminDashboard() {
       }
     } catch (err) {
       setError('Failed to connect to server');
-      console.error('Error loading stats:', err);
+      logger.error('Error loading stats:', err);
     } finally {
       setLoading(false);
     }
@@ -143,7 +144,7 @@ export default function AdminDashboard() {
         );
       }
     } catch (err) {
-      console.error('Error loading users:', err);
+      logger.error('Error loading users:', err);
       setTabError('Failed to load users. Please try again.');
     }
   }, [currentPage, debouncedSearchQuery]);
@@ -164,7 +165,7 @@ export default function AdminDashboard() {
         );
       }
     } catch (err) {
-      console.error('Error loading results:', err);
+      logger.error('Error loading results:', err);
       setTabError('Failed to load results. Please try again.');
     }
   }, [currentPage]);
@@ -185,7 +186,7 @@ export default function AdminDashboard() {
         );
       }
     } catch (err) {
-      console.error('Error loading logs:', err);
+      logger.error('Error loading logs:', err);
       setTabError('Failed to load audit logs. Please try again.');
     }
   }, [currentPage]);

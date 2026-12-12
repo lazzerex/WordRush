@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@supabase/ssr';
 import { getSafeRedirectPath } from '@/lib/redirect';
+import { logger } from '@/lib/logger';
 
 export async function GET(request: NextRequest) {
   const requestUrl = new URL(request.url);
@@ -10,7 +11,7 @@ export async function GET(request: NextRequest) {
   const redirectUrl = new URL(redirectPath, requestUrl.origin);
 
   if (authError) {
-    console.error('OAuth error from provider:', authError);
+    logger.error('OAuth error from provider:', authError);
     redirectUrl.pathname = '/login';
     redirectUrl.searchParams.set('error', 'google_oauth_failed');
     return NextResponse.redirect(redirectUrl);
@@ -42,7 +43,7 @@ export async function GET(request: NextRequest) {
   const { error } = await supabase.auth.exchangeCodeForSession(code);
 
   if (error) {
-    console.error('Failed to exchange OAuth code for session:', error);
+    logger.error('Failed to exchange OAuth code for session:', error);
     const errorUrl = new URL('/login', requestUrl.origin);
     errorUrl.searchParams.set('error', 'google_oauth_failed');
     return NextResponse.redirect(errorUrl);

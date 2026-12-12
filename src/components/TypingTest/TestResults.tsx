@@ -9,6 +9,7 @@ import { RotateCcw, Coins, Eye, Trophy, ChevronRight, Globe } from 'lucide-react
 import StatsChart from '../StatsChart';
 import AppLink from '../AppLink';
 import { getUserRank } from '@/lib/leaderboard';
+import { logger } from '@/lib/logger';
 import type { LeaderboardEntry } from '@/types/leaderboard';
 import type { WpmBucket } from './types';
 
@@ -289,7 +290,7 @@ export const TestResults: React.FC<TestResultsProps> = ({
         setUpdateHint(null);
       }
     } catch (error) {
-      console.error('Failed to load mini leaderboard:', error);
+      logger.error('Failed to load mini leaderboard:', error);
       if (!hasExistingRows) {
         setPreviewEntries([]);
       }

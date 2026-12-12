@@ -7,6 +7,7 @@ import { calculateStats } from '@/components/TypingTest/helpers';
 import { createSynchronousActionLock } from '@/lib/actionLock';
 import Modal from '@/components/ui/Modal';
 import type { PlayerUpdatePayload } from '@/services/multiplayerService';
+import { logger } from '@/lib/logger';
 
 const UPDATE_THROTTLE_MS = 400;
 const BADGE_BASE = 'px-3 py-1 rounded-full text-xs font-semibold border';
@@ -107,10 +108,10 @@ export function MatchArena({
               method: 'POST',
             });
             if (!response.ok) {
-              console.error('Failed to start countdown');
+              logger.error('Failed to start countdown');
             }
           } catch (err) {
-            console.error('Failed to trigger countdown', err);
+            logger.error('Failed to trigger countdown', err);
           }
         })();
       }, 500);
@@ -141,7 +142,7 @@ export function MatchArena({
       if (match.state === 'countdown') {
         fetch(`/api/multiplayer/matches/${match.id}/start-game`, {
           method: 'POST',
-        }).catch((err) => console.error('Failed to start game', err));
+        }).catch((err) => logger.error('Failed to start game', err));
       }
       return;
     }
@@ -202,7 +203,7 @@ export function MatchArena({
             wordsTyped: [...wordsTypedRef.current],
           });
         } catch (err) {
-          console.error('Failed to push multiplayer progress', err);
+          logger.error('Failed to push multiplayer progress', err);
         }
       })();
     }, UPDATE_THROTTLE_MS);
@@ -219,7 +220,7 @@ export function MatchArena({
       try {
         await onUpdate({ is_ready: true });
       } catch (err) {
-        console.error('Failed to mark ready', err);
+        logger.error('Failed to mark ready', err);
       }
     });
   };
@@ -272,7 +273,7 @@ export function MatchArena({
         is_finished: true,
       });
     } catch (err) {
-      console.error('Failed to submit final stats', err);
+      logger.error('Failed to submit final stats', err);
     }
 
     if (!opponent || opponent?.is_finished) {

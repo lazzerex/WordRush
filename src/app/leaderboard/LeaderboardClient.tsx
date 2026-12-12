@@ -9,6 +9,7 @@ import type { User } from '@supabase/supabase-js';
 import Navigation from '@/components/Navigation';
 import { Medal, Award, RefreshCcw, ArrowRight, Crown } from 'lucide-react';
 import AppLink from '@/components/AppLink';
+import { logger } from '@/lib/logger';
 
 type DurationOption = 15 | 30 | 60 | 120;
 type RowDeltaType = 'insert' | 'move' | 'steady';
@@ -34,20 +35,20 @@ async function fetchLeaderboardChunk(
     );
 
     if (!response.ok) {
-      console.error('Leaderboard API error:', response.status, response.statusText);
+      logger.error('Leaderboard API error:', response.status, response.statusText);
       return null;
     }
 
     const result = await response.json();
 
     if (!result.success) {
-      console.error('Leaderboard API returned error:', result.error);
+      logger.error('Leaderboard API returned error:', result.error);
       return null;
     }
 
     return { entries: result.data.entries, total: result.data.total };
   } catch (error) {
-    console.error('Error loading leaderboard:', error);
+    logger.error('Error loading leaderboard:', error);
     return null;
   }
 }

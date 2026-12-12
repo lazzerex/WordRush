@@ -1,4 +1,5 @@
 import type { KeystrokeData, WpmBucket } from './types';
+import { logger } from '@/lib/logger';
 
 /**
  * Helper functions for TypingTest component
@@ -15,7 +16,7 @@ export const generateRandomWords = (
   count = 200
 ): string[] => {
   if (!wordPool || wordPool.length === 0) {
-    console.warn('Word pool is empty. Please ensure the database is seeded.');
+    logger.warn('Word pool is empty. Please ensure the database is seeded.');
     return [];
   }
 

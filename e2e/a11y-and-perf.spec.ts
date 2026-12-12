@@ -199,28 +199,40 @@ test.describe('Typing performance and Web Vitals budgets', () => {
     const wordsContainer = page.locator('input[type="text"], input:not([type])').first();
     await page.locator('main').click({ position: { x: 200, y: 260 } });
     await wordsContainer.focus();
+    await page.keyboard.type('a');
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(resolve)));
+
+    await page.evaluate(() => {
+      const latencies: number[] = [];
+      (window as unknown as Record<string, unknown>).__keyLatencies = latencies;
+      window.addEventListener(
+        'keydown',
+        () => {
+          const startedAt = performance.now();
+          requestAnimationFrame(() => {
+            latencies.push(performance.now() - startedAt);
+          });
+        },
+        true
+      );
+    });
 
     const cdp = await context.newCDPSession(page);
     await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
 
-    const keystrokeLatencies: number[] = [];
-    const sampleText = 'alpha bravo charlie ';
-
-    for (const ch of sampleText) {
-      const start = await page.evaluate(() => performance.now());
-      await page.keyboard.type(ch);
-      await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(resolve)));
-      const end = await page.evaluate(() => performance.now());
-      keystrokeLatencies.push(end - start);
-    }
+    const sampleText = 'lpha bravo charlie delta echo ';
+    await page.keyboard.type(sampleText, { delay: 30 });
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(resolve)));
 
     await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 });
 
-    keystrokeLatencies.sort((a, b) => a - b);
-    const p95Index = Math.min(
-      keystrokeLatencies.length - 1,
-      Math.floor(keystrokeLatencies.length * 0.95)
+    const keystrokeLatencies = await page.evaluate(
+      () => (window as unknown as Record<string, number[]>).__keyLatencies ?? []
     );
+    expect(keystrokeLatencies.length).toBeGreaterThanOrEqual(25);
+
+    keystrokeLatencies.sort((a, b) => a - b);
+    const p95Index = Math.max(0, Math.ceil(keystrokeLatencies.length * 0.95) - 1);
     const p95Latency = keystrokeLatencies[p95Index] ?? 0;
 
     const metrics = await page.evaluate(

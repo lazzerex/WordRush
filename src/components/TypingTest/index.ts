@@ -2,9 +2,6 @@
  * TypingTest components barrel export
  */
 
-export { SettingsBar } from './SettingsBar';
-export { DurationSelector } from './DurationSelector';
-export { ResetButton } from './ResetButton';
 export { TestTimer } from './TestTimer';
 export { Word } from './Word';
 export { WordsDisplay } from './WordsDisplay';

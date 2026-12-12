@@ -10,6 +10,7 @@ import Navigation from '@/components/Navigation';
 import ActivityHeatmap from '@/components/ActivityHeatmap';
 import Modal from '@/components/ui/Modal';
 import { useSupabase } from '@/components/SupabaseProvider';
+import { logger } from '@/lib/logger';
 import {
   User as UserIcon,
   Mail,
@@ -26,15 +27,27 @@ import {
   Swords,
 } from 'lucide-react';
 
-interface AccountClientProps {
-  user: User;
+export interface AccountProfile {
+  elo_rating: number | null;
+  wins: number | null;
+  losses: number | null;
+  draws: number | null;
+  matches_played: number | null;
+  last_ranked_at: string | null;
+  is_admin: boolean | null;
 }
 
-export default function AccountClient({ user }: AccountClientProps) {
+interface AccountClientProps {
+  user: User;
+  initialProfile?: AccountProfile | null;
+  initialStats?: UserStats | null;
+}
+
+export default function AccountClient({ user, initialProfile, initialStats }: AccountClientProps) {
   const [loading, setLoading] = useState(false);
-  const [stats, setStats] = useState<UserStats | null>(null);
-  const [loadingStats, setLoadingStats] = useState(true);
-  const [profile, setProfile] = useState<any>(null);
+  const [stats, setStats] = useState<UserStats | null>(initialStats ?? null);
+  const [loadingStats, setLoadingStats] = useState(initialStats === undefined);
+  const [profile, setProfile] = useState<AccountProfile | null>(initialProfile ?? null);
   const router = useRouter();
   const { supabase } = useSupabase();
 
@@ -47,7 +60,7 @@ export default function AccountClient({ user }: AccountClientProps) {
       .single();
 
     if (!error && data) {
-      setProfile(data);
+      setProfile(data as AccountProfile);
     }
   }, [supabase, user.id]);
 
@@ -60,9 +73,13 @@ export default function AccountClient({ user }: AccountClientProps) {
 
   useEffect(() => {
     if (!supabase) return;
-    void loadStats();
-    void loadProfile();
-  }, [supabase, loadStats, loadProfile]);
+    if (initialStats === undefined) {
+      void loadStats();
+    }
+    if (initialProfile === undefined) {
+      void loadProfile();
+    }
+  }, [supabase, initialStats, initialProfile, loadStats, loadProfile]);
 
   const handleSignOut = async () => {
     if (!supabase) return;
@@ -76,7 +93,7 @@ export default function AccountClient({ user }: AccountClientProps) {
       router.push('/');
       router.refresh();
     } catch (err) {
-      console.error('Error signing out:', err);
+      logger.error('Error signing out:', err);
       setShowToast({ message: 'Sign out failed', type: 'error' });
       setTimeout(() => setShowToast(null), 3000);
       setLoading(false);

@@ -8,15 +8,21 @@ import type { Theme } from '@/types/database';
 import { createSynchronousActionLock } from '@/lib/actionLock';
 import { broadcastCoinsEvent } from '@/lib/ui-events';
 import { useSupabase } from '@/components/SupabaseProvider';
+import { logger } from '@/lib/logger';
 
-interface ThemeWithOwnership extends Theme {
+export interface ShopThemeWithOwnership extends Theme {
   owned: boolean;
 }
 
-export default function ShopClient() {
-  const [themes, setThemes] = useState<ThemeWithOwnership[]>([]);
-  const [userCoins, setUserCoins] = useState<number>(0);
-  const [loading, setLoading] = useState(true);
+interface ShopClientProps {
+  initialThemes?: ShopThemeWithOwnership[];
+  initialCoins?: number;
+}
+
+export default function ShopClient({ initialThemes, initialCoins }: ShopClientProps) {
+  const [themes, setThemes] = useState<ShopThemeWithOwnership[]>(initialThemes ?? []);
+  const [userCoins, setUserCoins] = useState<number>(initialCoins ?? 0);
+  const [loading, setLoading] = useState(initialThemes === undefined);
   const [purchasing, setPurchasing] = useState<string | null>(null);
   const [message, setMessage] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
   const purchaseLockRef = useRef(createSynchronousActionLock());
@@ -61,7 +67,7 @@ export default function ShopClient() {
 
       setThemes(themesWithOwnership);
     } catch (error) {
-      console.error('Error loading shop data:', error);
+      logger.error('Error loading shop data:', error);
       setMessage({ text: 'Failed to load shop data', type: 'error' });
     } finally {
       setLoading(false);
@@ -69,11 +75,12 @@ export default function ShopClient() {
   }, [supabase]);
 
   useEffect(() => {
+    if (initialThemes !== undefined) return;
     if (!supabase || !isInitialized) return;
     void loadShopData();
-  }, [supabase, isInitialized, loadShopData]);
+  }, [initialThemes, supabase, isInitialized, loadShopData]);
 
-  const purchaseTheme = async (theme: ThemeWithOwnership) => {
+  const purchaseTheme = async (theme: ShopThemeWithOwnership) => {
     if (theme.owned) {
       setMessage({ text: 'You already own this theme!', type: 'error' });
       return;
@@ -115,7 +122,7 @@ export default function ShopClient() {
         setThemes((prev) => prev.map((t) => (t.id === theme.id ? { ...t, owned: true } : t)));
         setMessage({ text: `Successfully purchased ${theme.display_name}!`, type: 'success' });
       } catch (error) {
-        console.error('Error purchasing theme:', error);
+        logger.error('Error purchasing theme:', error);
         setMessage({ text: 'Failed to purchase theme. Please try again.', type: 'error' });
       } finally {
         setPurchasing(null);
