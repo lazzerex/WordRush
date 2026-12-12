@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Navigation from '@/components/Navigation';
 import AppLink from '@/components/AppLink';
 import { Coins, Lock, Check, ShoppingCart, Settings } from 'lucide-react';
@@ -22,12 +22,7 @@ export default function ShopClient() {
   const purchaseLockRef = useRef(createSynchronousActionLock());
   const { supabase, isInitialized } = useSupabase();
 
-  useEffect(() => {
-    if (!supabase || !isInitialized) return;
-    loadShopData();
-  }, [supabase, isInitialized]);
-
-  const loadShopData = async () => {
+  const loadShopData = useCallback(async () => {
     if (!supabase) return;
     try {
       const {
@@ -71,7 +66,12 @@ export default function ShopClient() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [supabase]);
+
+  useEffect(() => {
+    if (!supabase || !isInitialized) return;
+    void loadShopData();
+  }, [supabase, isInitialized, loadShopData]);
 
   const purchaseTheme = async (theme: ThemeWithOwnership) => {
     if (theme.owned) {

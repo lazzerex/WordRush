@@ -28,7 +28,10 @@ export function generateRandomWords(wordPool: string[], duration: number): strin
       !usedIndices.has(randomIndex) ||
       usedIndices.size >= wordPool.length * TEST_CONFIG.WORD_POOL_THRESHOLD
     ) {
-      randomWords.push(wordPool[randomIndex]);
+      const selected = wordPool[randomIndex];
+      if (selected !== undefined) {
+        randomWords.push(selected);
+      }
       usedIndices.add(randomIndex);
 
       if (usedIndices.size >= wordPool.length * TEST_CONFIG.WORD_POOL_THRESHOLD) {
@@ -47,7 +50,12 @@ export function shuffleArray<T>(array: T[]): T[] {
   const shuffled = [...array];
   for (let i = shuffled.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
-    [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+    const current = shuffled[i];
+    const swap = shuffled[j];
+    if (current !== undefined && swap !== undefined) {
+      shuffled[i] = swap;
+      shuffled[j] = current;
+    }
   }
   return shuffled;
 }

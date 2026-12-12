@@ -26,14 +26,14 @@ const ActivityHeatmap: React.FC<ActivityHeatmapProps> = ({ results }) => {
     // Initialize all days in the range
     const currentDate = new Date(startDate);
     while (currentDate <= today) {
-      const dateStr = currentDate.toISOString().split('T')[0];
+      const dateStr = currentDate.toISOString().split('T')[0] ?? '';
       dateMap.set(dateStr, { date: dateStr, count: 0, tests: [] });
       currentDate.setDate(currentDate.getDate() + 1);
     }
 
     // Fill in the actual test data
     results.forEach((result) => {
-      const dateStr = new Date(result.created_at).toISOString().split('T')[0];
+      const dateStr = new Date(result.created_at).toISOString().split('T')[0] ?? '';
       const dayData = dateMap.get(dateStr);
       if (dayData) {
         dayData.count++;

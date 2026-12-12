@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Navigation from '@/components/Navigation';
 import AppLink from '@/components/AppLink';
 import { Palette, Lock, Check, Settings, ShoppingCart } from 'lucide-react';
@@ -23,12 +23,22 @@ export default function CustomizeClient() {
   const applyLockRef = useRef(createSynchronousActionLock());
   const { supabase, isInitialized } = useSupabase();
 
-  useEffect(() => {
-    if (!supabase || !isInitialized) return;
-    loadCustomizeData();
-  }, [supabase, isInitialized]);
+  const applyThemeSelection = useCallback((theme: ThemeWithOwnership) => {
+    applyThemeVariables(theme.css_variables || null);
+    storeThemePreference({
+      themeId: theme.id,
+      cssVariables: theme.css_variables || {},
+      themeName: theme.display_name,
+      updatedAt: new Date().toISOString(),
+    });
+    broadcastThemeEvent({
+      themeId: theme.id,
+      cssVariables: theme.css_variables || {},
+      themeName: theme.display_name,
+    });
+  }, []);
 
-  const loadCustomizeData = async () => {
+  const loadCustomizeData = useCallback(async () => {
     if (!supabase) return;
     try {
       const {
@@ -79,22 +89,12 @@ export default function CustomizeClient() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [supabase, applyThemeSelection]);
 
-  const applyThemeSelection = (theme: ThemeWithOwnership) => {
-    applyThemeVariables(theme.css_variables || null);
-    storeThemePreference({
-      themeId: theme.id,
-      cssVariables: theme.css_variables || {},
-      themeName: theme.display_name,
-      updatedAt: new Date().toISOString(),
-    });
-    broadcastThemeEvent({
-      themeId: theme.id,
-      cssVariables: theme.css_variables || {},
-      themeName: theme.display_name,
-    });
-  };
+  useEffect(() => {
+    if (!supabase || !isInitialized) return;
+    void loadCustomizeData();
+  }, [supabase, isInitialized, loadCustomizeData]);
 
   const applyTheme = async (theme: ThemeWithOwnership) => {
     if (!theme.owned) {

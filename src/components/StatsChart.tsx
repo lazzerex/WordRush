@@ -22,6 +22,24 @@ interface StatsChartProps {
   wpmHistory?: WpmBucket[];
 }
 
+const StatsTooltip = ({ active, payload }: any) => {
+  if (active && payload && payload.length) {
+    const point = payload[0]?.payload as WpmBucket | undefined;
+    return (
+      <div className="bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2 shadow-lg">
+        {point && <p className="text-zinc-400 text-xs tabular-nums">{point.time}s</p>}
+        <p className="text-yellow-400 text-sm font-medium tabular-nums">{payload[0].value} WPM</p>
+        {point && (
+          <p className="text-zinc-400 text-xs tabular-nums">
+            raw {point.raw} · errors {point.errors}
+          </p>
+        )}
+      </div>
+    );
+  }
+  return null;
+};
+
 const StatsChart: React.FC<StatsChartProps> = ({
   wpm,
   accuracy,
@@ -53,24 +71,6 @@ const StatsChart: React.FC<StatsChartProps> = ({
   }, [wpmHistory, duration]);
 
   // Custom tooltip for the chart
-  const CustomTooltip = ({ active, payload }: any) => {
-    if (active && payload && payload.length) {
-      const point = payload[0]?.payload as WpmBucket | undefined;
-      return (
-        <div className="bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2 shadow-lg">
-          {point && <p className="text-zinc-400 text-xs tabular-nums">{point.time}s</p>}
-          <p className="text-yellow-400 text-sm font-medium tabular-nums">{payload[0].value} WPM</p>
-          {point && (
-            <p className="text-zinc-400 text-xs tabular-nums">
-              raw {point.raw} · errors {point.errors}
-            </p>
-          )}
-        </div>
-      );
-    }
-    return null;
-  };
-
   return (
     <div
       className={`max-w-5xl mx-auto transition-opacity duration-300 ${mounted ? 'opacity-100' : 'opacity-0'}`}
@@ -194,7 +194,7 @@ const StatsChart: React.FC<StatsChartProps> = ({
                   fontSize: 11,
                 }}
               />
-              <Tooltip content={<CustomTooltip />} />
+              <Tooltip content={<StatsTooltip />} />
               <ReferenceLine
                 y={wpm}
                 stroke="#52525b"

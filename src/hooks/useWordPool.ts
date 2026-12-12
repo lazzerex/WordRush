@@ -2,7 +2,7 @@
  * Custom hook for managing word pool
  */
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { createWordPoolService } from '@/services/wordPoolService';
 
 export function useWordPool() {
@@ -10,11 +10,7 @@ export function useWordPool() {
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    loadWordPool();
-  }, []);
-
-  const loadWordPool = async () => {
+  const loadWordPool = useCallback(async () => {
     setIsLoading(true);
     setError(null);
 
@@ -35,7 +31,11 @@ export function useWordPool() {
     } finally {
       setIsLoading(false);
     }
-  };
+  }, []);
+
+  useEffect(() => {
+    void loadWordPool();
+  }, [loadWordPool]);
 
   return { wordPool, isLoading, error, reload: loadWordPool };
 }

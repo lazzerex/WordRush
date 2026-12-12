@@ -38,7 +38,7 @@ function fallbackRateLimit(
     success: true,
     limit,
     remaining: Math.max(0, limit - recent.length),
-    reset: recent[0] + FALLBACK_WINDOW_MS,
+    reset: (recent[0] ?? now) + FALLBACK_WINDOW_MS,
   };
 }
 

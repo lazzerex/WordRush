@@ -99,7 +99,7 @@ export function scoreMultiplayerProgress(params: {
   const expectedWords: string[] = [];
   if (wordSequence.length > 0) {
     for (let i = 0; i < wordsTyped.length; i++) {
-      expectedWords.push(wordSequence[i % wordSequence.length]);
+      expectedWords.push(wordSequence[i % wordSequence.length] ?? '');
     }
   }
 

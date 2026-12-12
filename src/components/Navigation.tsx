@@ -56,7 +56,7 @@ export default function Navigation() {
   }, []);
 
   useEffect(() => {
-    loadUserProfile();
+    void loadUserProfile();
   }, [loadUserProfile]);
 
   useEffect(() => {
@@ -65,7 +65,7 @@ export default function Navigation() {
     const {
       data: { subscription },
     } = supabase.auth.onAuthStateChange(() => {
-      loadUserProfile();
+      void loadUserProfile();
     });
 
     return () => subscription.unsubscribe();

@@ -101,33 +101,6 @@ async function completeIdempotencyKey(
   }
 }
 
-function detectTypingBursts(gaps: number[], threshold: number = 1.5): boolean {
-  const windowSize = 10; // Check 10-keystroke windows
-  for (let i = 0; i <= gaps.length - windowSize; i++) {
-    const window = gaps.slice(i, i + windowSize);
-    const mean = window.reduce((a, b) => a + b, 0) / window.length;
-    const windowVariance = Math.sqrt(
-      window.reduce((sum, gap) => sum + Math.pow(gap - mean, 2), 0) / window.length
-    );
-
-    if (windowVariance < threshold) {
-      return true;
-    }
-  }
-  return false;
-}
-
-function calculateTimingVariance(keystrokes: { timestamp: number }[]) {
-  if (keystrokes.length < 2) return 0;
-  const intervals = [];
-  for (let i = 1; i < keystrokes.length; i++) {
-    intervals.push(keystrokes[i].timestamp - keystrokes[i - 1].timestamp);
-  }
-  const mean = intervals.reduce((a, b) => a + b, 0) / intervals.length;
-  const variance = intervals.reduce((a, b) => a + Math.pow(b - mean, 2), 0) / intervals.length;
-  return Math.sqrt(variance);
-}
-
 /**
  * @swagger
  * /api/submit-result:
@@ -428,7 +401,10 @@ export async function POST(request: NextRequest) {
 
     if (keystrokes.length >= 10) {
       for (let i = 1; i < sortedKeystrokes.length; i++) {
-        const gap = sortedKeystrokes[i].timestamp - sortedKeystrokes[i - 1].timestamp;
+        const current = sortedKeystrokes[i];
+        const previous = sortedKeystrokes[i - 1];
+        if (!current || !previous) continue;
+        const gap = current.timestamp - previous.timestamp;
         keystrokeGaps.push(gap);
 
         if (gap > 10000) {

@@ -20,7 +20,7 @@ function relativeLuminance(hex: string): number {
     const srgb = channel / 255;
     return srgb <= 0.03928 ? srgb / 12.92 : ((srgb + 0.055) / 1.055) ** 2.4;
   });
-  return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2];
+  return 0.2126 * (channels[0] ?? 0) + 0.7152 * (channels[1] ?? 0) + 0.0722 * (channels[2] ?? 0);
 }
 
 function contrastRatio(foregroundHex: string, backgroundHex: string): number {
@@ -38,10 +38,15 @@ function parseThemeTokens(css: string): Record<string, string> {
   }
   const tokens: Record<string, string> = {};
   const tokenRegex = /(--[a-z0-9-]+)\s*:\s*([^;]+);/gi;
-  let match = tokenRegex.exec(themeMatch[1]);
+  const block = themeMatch[1] ?? '';
+  let match = tokenRegex.exec(block);
   while (match !== null) {
-    tokens[match[1]] = match[2].trim();
-    match = tokenRegex.exec(themeMatch[1]);
+    const key = match[1];
+    const value = match[2];
+    if (key && value) {
+      tokens[key] = value.trim();
+    }
+    match = tokenRegex.exec(block);
   }
   return tokens;
 }
@@ -76,14 +81,14 @@ describe('theme tokens and CSS accessibility contract', () => {
   });
 
   it('meets WCAG AA (>= 4.5:1) contrast for default text and accent pairs', () => {
-    const bgPrimary = themeTokens['--color-bg-primary'];
-    const bgSecondary = themeTokens['--color-bg-secondary'];
-    const textPrimary = themeTokens['--color-text-primary'];
-    const textSecondary = themeTokens['--color-text-secondary'];
-    const textTertiary = themeTokens['--color-text-tertiary'];
-    const accentPrimary = themeTokens['--color-accent-primary'];
-    const accentForeground = themeTokens['--color-accent-foreground'];
-    const errorColor = themeTokens['--color-error'];
+    const bgPrimary = themeTokens['--color-bg-primary'] ?? '';
+    const bgSecondary = themeTokens['--color-bg-secondary'] ?? '';
+    const textPrimary = themeTokens['--color-text-primary'] ?? '';
+    const textSecondary = themeTokens['--color-text-secondary'] ?? '';
+    const textTertiary = themeTokens['--color-text-tertiary'] ?? '';
+    const accentPrimary = themeTokens['--color-accent-primary'] ?? '';
+    const accentForeground = themeTokens['--color-accent-foreground'] ?? '';
+    const errorColor = themeTokens['--color-error'] ?? '';
 
     expect(contrastRatio(textPrimary, bgPrimary)).toBeGreaterThanOrEqual(4.5);
     expect(contrastRatio(textPrimary, bgSecondary)).toBeGreaterThanOrEqual(4.5);
@@ -101,7 +106,9 @@ describe('theme tokens and CSS accessibility contract', () => {
     const varRegex = /var\((--color-[a-z0-9-]+)\)/gi;
     let match = varRegex.exec(combinedCss);
     while (match !== null) {
-      referenced.add(match[1]);
+      if (match[1]) {
+        referenced.add(match[1]);
+      }
       match = varRegex.exec(combinedCss);
     }
     const unresolved = Array.from(referenced).filter((token) => !(token in themeTokens));

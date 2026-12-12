@@ -41,13 +41,13 @@ export default function OnlinePlayersCounter() {
     }
 
     // Initial fetch
-    fetchActiveUsers();
-    markActive();
+    void fetchActiveUsers();
+    void markActive();
 
     // Update every 30 seconds
     const interval = setInterval(() => {
-      fetchActiveUsers();
-      markActive();
+      void fetchActiveUsers();
+      void markActive();
     }, 30000);
 
     return () => {

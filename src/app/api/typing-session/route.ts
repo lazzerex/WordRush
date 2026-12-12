@@ -89,7 +89,10 @@ export async function POST(request: NextRequest) {
     const wordCount = getSessionWordCount(duration);
     const wordList: string[] = [];
     for (let i = 0; i < wordCount; i++) {
-      wordList.push(pool[randomInt(0, pool.length)]);
+      const picked = pool[randomInt(0, pool.length)];
+      if (picked !== undefined) {
+        wordList.push(picked);
+      }
     }
 
     const sessionId = generateRuntimeUuid();

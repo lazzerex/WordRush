@@ -3,7 +3,7 @@
  * Following Single Responsibility Principle
  */
 
-import { useState, useRef } from 'react';
+import { useState } from 'react';
 import type { DurationOption } from '@/constants/testConfig';
 
 export interface TestState {

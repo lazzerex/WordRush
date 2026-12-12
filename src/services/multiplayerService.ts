@@ -99,7 +99,7 @@ export class SupabaseMultiplayerService {
     const normalizedPlayers: MultiplayerMatchPlayer[] = (players as PlayerRow[]).map((player) => {
       const fallback = `Player ${player.user_id.slice(0, 8)}`;
       const displayName = player.display_name ?? player.profiles?.username ?? fallback;
-      const { profiles, ...rest } = player;
+      const { profiles: _profiles, ...rest } = player;
       return {
         ...rest,
         display_name: displayName,
@@ -173,7 +173,7 @@ export class SupabaseMultiplayerService {
       .subscribe();
 
     return () => {
-      this.supabase.removeChannel(channel);
+      void this.supabase.removeChannel(channel);
     };
   }
 
@@ -236,7 +236,7 @@ export class SupabaseMultiplayerService {
       .subscribe();
 
     return () => {
-      this.supabase.removeChannel(channel);
+      void this.supabase.removeChannel(channel);
     };
   }
 
@@ -261,7 +261,7 @@ export class SupabaseMultiplayerService {
       .subscribe();
 
     return () => {
-      this.supabase.removeChannel(channel);
+      void this.supabase.removeChannel(channel);
     };
   }
 }

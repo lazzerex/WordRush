@@ -80,6 +80,7 @@ export function MatchArena({
       accuracy: me.accuracy ?? 100,
       progress: me.progress ?? 0,
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [match.id, duration, words]);
 
   useEffect(() => {
@@ -99,17 +100,19 @@ export function MatchArena({
   useEffect(() => {
     if (bothReady && match.state === 'waiting' && !isActive && !hasFinished) {
       // Use a small delay to ensure both ready states are synced
-      const timeout = setTimeout(async () => {
-        try {
-          const response = await fetch(`/api/multiplayer/matches/${match.id}/start-countdown`, {
-            method: 'POST',
-          });
-          if (!response.ok) {
-            console.error('Failed to start countdown');
+      const timeout = setTimeout(() => {
+        void (async () => {
+          try {
+            const response = await fetch(`/api/multiplayer/matches/${match.id}/start-countdown`, {
+              method: 'POST',
+            });
+            if (!response.ok) {
+              console.error('Failed to start countdown');
+            }
+          } catch (err) {
+            console.error('Failed to trigger countdown', err);
           }
-        } catch (err) {
-          console.error('Failed to trigger countdown', err);
-        }
+        })();
       }, 500);
       return () => clearTimeout(timeout);
     }
@@ -153,7 +156,7 @@ export function MatchArena({
         countdownTimerRef.current = null;
       }
     };
-  }, [countdown]);
+  }, [countdown, match.id, match.state]);
 
   // Extend word pool dynamically to prevent running out
   useEffect(() => {
@@ -161,7 +164,10 @@ export function MatchArena({
       setExtendedWords((prev) => {
         const newWords = [...prev];
         for (let i = 0; i < words.length; i++) {
-          newWords.push(words[(prev.length + i) % words.length]);
+          const nextWord = words[(prev.length + i) % words.length];
+          if (nextWord !== undefined) {
+            newWords.push(nextWord);
+          }
         }
         return newWords;
       });
@@ -189,14 +195,16 @@ export function MatchArena({
       return;
     }
 
-    const timeout = setTimeout(async () => {
-      try {
-        await onUpdate({
-          wordsTyped: [...wordsTypedRef.current],
-        });
-      } catch (err) {
-        console.error('Failed to push multiplayer progress', err);
-      }
+    const timeout = setTimeout(() => {
+      void (async () => {
+        try {
+          await onUpdate({
+            wordsTyped: [...wordsTypedRef.current],
+          });
+        } catch (err) {
+          console.error('Failed to push multiplayer progress', err);
+        }
+      })();
     }, UPDATE_THROTTLE_MS);
 
     return () => clearTimeout(timeout);
@@ -291,7 +299,7 @@ export function MatchArena({
         if (prev <= 1) {
           clearInterval(timerRef.current as NodeJS.Timeout);
           timerRef.current = null;
-          handleFinish();
+          void handleFinish();
           return 0;
         }
         return prev - 1;
@@ -324,7 +332,6 @@ export function MatchArena({
   const myPreviewCurrentIndex = 0;
   const myCompletedWords = 0; // No completed words shown (they're already typed)
   const opponentProgress = Math.floor((opponentStats.progress ?? 0) * totalWords + 1e-6);
-  const opponentCompletedWords = Math.max(0, opponentProgress - currentWordIndex);
   const myDisplayName = me.display_name ?? 'You';
   const opponentDisplayName =
     opponent?.display_name ??

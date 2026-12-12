@@ -190,6 +190,8 @@ const TypingTest: React.FC = () => {
     void startServerSession(selectedDuration, selectedLanguage);
   }, [selectedDuration, selectedLanguage, isInitialized, startServerSession]);
 
+  const completeTestRef = useRef<() => Promise<void>>(async () => {});
+
   // Timer effect
   useEffect(() => {
     if (!testActive) {
@@ -202,7 +204,9 @@ const TypingTest: React.FC = () => {
         if (newTime <= 0) {
           clearInterval(interval);
           setTestActive(false);
-          setTimeout(() => completeTest(), 0);
+          setTimeout(() => {
+            void completeTestRef.current();
+          }, 0);
           return 0;
         }
         return newTime;
@@ -330,6 +334,10 @@ const TypingTest: React.FC = () => {
     await submitResult();
   };
 
+  useEffect(() => {
+    completeTestRef.current = completeTest;
+  });
+
   // Manual retry after a failed save - reuses the same keystroke/word refs,
   // no need to redo the test.
   const handleRetrySave = () => {
@@ -362,7 +370,7 @@ const TypingTest: React.FC = () => {
     // Track keystroke for server validation
     if (testActive || isStarting) {
       if (value.length > currentInput.length) {
-        const newChar = value[value.length - 1];
+        const newChar = value[value.length - 1] ?? '';
         const currentWord = wordsToType[currentWordIndex] ?? '';
         const expectedChar = currentWord[value.length - 1];
 
@@ -385,7 +393,7 @@ const TypingTest: React.FC = () => {
     // Check if user pressed space (word complete)
     if (value.endsWith(' ')) {
       const typedWord = value.trim();
-      const currentWord = wordsToType[currentWordIndex];
+      const currentWord = wordsToType[currentWordIndex] ?? '';
 
       wordsTypedRef.current.push(typedWord);
 
@@ -410,7 +418,9 @@ const TypingTest: React.FC = () => {
       setCurrentWordIndex((prev) => {
         const nextIndex = prev + 1;
         if (nextIndex >= wordsToTypeRef.current.length) {
-          setTimeout(() => completeTest(), 0);
+          setTimeout(() => {
+            void completeTestRef.current();
+          }, 0);
         }
         return nextIndex;
       });
@@ -540,7 +550,10 @@ const TypingTest: React.FC = () => {
               onClick: () => {
                 const idx = SUPPORTED_LANGUAGES.findIndex((l) => l.code === selectedLanguage);
                 const nextIdx = (idx + 1) % SUPPORTED_LANGUAGES.length;
-                setSelectedLanguage(SUPPORTED_LANGUAGES[nextIdx].code);
+                const nextLanguage = SUPPORTED_LANGUAGES[nextIdx];
+                if (nextLanguage) {
+                  setSelectedLanguage(nextLanguage.code);
+                }
               },
             },
           ]}

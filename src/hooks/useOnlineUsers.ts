@@ -51,23 +51,24 @@ export function useOnlineUsers() {
             setOnlineCount(count);
           }
         })
-        .subscribe(async (status) => {
+        .subscribe((status) => {
           if (status === 'SUBSCRIBED') {
-            // Track this user's presence
-            await channel?.track({
-              online_at: new Date().toISOString(),
-            });
-            setIsTracking(true);
+            void (async () => {
+              await channel?.track({
+                online_at: new Date().toISOString(),
+              });
+              setIsTracking(true);
+            })();
           }
         });
     };
 
-    setupPresence();
+    void setupPresence();
 
     return () => {
       if (channel) {
-        channel.untrack();
-        supabase.removeChannel(channel);
+        void channel.untrack();
+        void supabase.removeChannel(channel);
       }
       setIsTracking(false);
     };

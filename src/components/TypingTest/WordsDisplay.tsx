@@ -100,7 +100,9 @@ export const WordsDisplay: React.FC<WordsDisplayProps> = ({
   }, [measureLines]);
 
   const fallbackLineIndex =
-    wordLineMap.length > 0 ? wordLineMap[Math.min(currentWordIndex, wordLineMap.length - 1)] : 0;
+    wordLineMap.length > 0
+      ? (wordLineMap[Math.min(currentWordIndex, wordLineMap.length - 1)] ?? 0)
+      : 0;
   const currentLineIndex = wordLineMap[currentWordIndex] ?? fallbackLineIndex;
   const hiddenLineCount = Math.max(0, currentLineIndex - 1);
   const translateY = hiddenLineCount * lineHeightPx;

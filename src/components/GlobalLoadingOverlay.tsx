@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import { LOADING_EVENT, LoadingEventDetail } from '@/lib/ui-events';
 
@@ -13,27 +13,30 @@ const GlobalLoadingOverlay = () => {
   const hideTimeoutRef = useRef<number | null>(null);
   const pathname = usePathname();
 
-  const clearHideTimeout = () => {
+  const clearHideTimeout = useCallback(() => {
     if (hideTimeoutRef.current !== null) {
       window.clearTimeout(hideTimeoutRef.current);
       hideTimeoutRef.current = null;
     }
-  };
+  }, []);
 
-  const showOverlay = (nextMessage?: string) => {
-    clearHideTimeout();
-    setMessage(nextMessage || DEFAULT_MESSAGE);
-    setShouldRender(true);
-    requestAnimationFrame(() => setVisible(true));
-  };
+  const showOverlay = useCallback(
+    (nextMessage?: string) => {
+      clearHideTimeout();
+      setMessage(nextMessage || DEFAULT_MESSAGE);
+      setShouldRender(true);
+      requestAnimationFrame(() => setVisible(true));
+    },
+    [clearHideTimeout]
+  );
 
-  const hideOverlay = () => {
+  const hideOverlay = useCallback(() => {
     setVisible(false);
     clearHideTimeout();
     hideTimeoutRef.current = window.setTimeout(() => {
       setShouldRender(false);
     }, 220);
-  };
+  }, [clearHideTimeout]);
 
   useEffect(() => {
     if (!shouldRender) {
@@ -63,7 +66,7 @@ const GlobalLoadingOverlay = () => {
       window.removeEventListener(LOADING_EVENT, handler as EventListener);
       clearHideTimeout();
     };
-  }, []);
+  }, [clearHideTimeout, hideOverlay, showOverlay]);
 
   if (!shouldRender) {
     return null;

@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import AppLink from '@/components/AppLink';
 import type { User } from '@supabase/supabase-js';
@@ -24,7 +24,6 @@ import {
   ArrowRight,
   Trophy,
   Swords,
-  Shield,
 } from 'lucide-react';
 
 interface AccountClientProps {
@@ -36,17 +35,10 @@ export default function AccountClient({ user }: AccountClientProps) {
   const [stats, setStats] = useState<UserStats | null>(null);
   const [loadingStats, setLoadingStats] = useState(true);
   const [profile, setProfile] = useState<any>(null);
-  const [isAdmin, setIsAdmin] = useState(false);
   const router = useRouter();
   const { supabase } = useSupabase();
 
-  useEffect(() => {
-    if (!supabase) return;
-    loadStats();
-    loadProfile();
-  }, [supabase]);
-
-  const loadProfile = async () => {
+  const loadProfile = useCallback(async () => {
     if (!supabase) return;
     const { data, error } = await supabase
       .from('profiles')
@@ -56,16 +48,21 @@ export default function AccountClient({ user }: AccountClientProps) {
 
     if (!error && data) {
       setProfile(data);
-      setIsAdmin(data.is_admin || false);
     }
-  };
+  }, [supabase, user.id]);
 
-  const loadStats = async () => {
+  const loadStats = useCallback(async () => {
     setLoadingStats(true);
     const userStats = await getUserStats();
     setStats(userStats);
     setLoadingStats(false);
-  };
+  }, []);
+
+  useEffect(() => {
+    if (!supabase) return;
+    void loadStats();
+    void loadProfile();
+  }, [supabase, loadStats, loadProfile]);
 
   const handleSignOut = async () => {
     if (!supabase) return;

@@ -28,7 +28,7 @@ export function useRankedProfileStats(refreshTrigger?: number): UseRankedProfile
   useEffect(() => {
     if (!supabase || !isInitialized) return;
     let active = true;
-    supabase.auth.getUser().then(({ data: { user }, error: authError }) => {
+    void supabase.auth.getUser().then(({ data: { user }, error: authError }) => {
       if (!active) {
         return;
       }
@@ -81,7 +81,7 @@ export function useRankedProfileStats(refreshTrigger?: number): UseRankedProfile
       setIsLoading(false);
     };
 
-    loadStats();
+    void loadStats();
 
     channelRef = supabase
       .channel(`profile-stats-${userId}`)
@@ -115,7 +115,7 @@ export function useRankedProfileStats(refreshTrigger?: number): UseRankedProfile
     return () => {
       active = false;
       if (channelRef) {
-        supabase.removeChannel(channelRef);
+        void supabase.removeChannel(channelRef);
       }
     };
   }, [userId, supabase, refreshTrigger, isInitialized]);

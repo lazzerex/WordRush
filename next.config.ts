@@ -1,5 +1,5 @@
 import type { NextConfig } from "next";
-import { withSentryConfig } from "@sentry/nextjs";
+import { withSentryConfig } from "@sentry/nextjs/config";
 
 const nextConfig: NextConfig = {
   distDir: process.env.WORDRUSH_DIST_DIR || '.next',
@@ -31,6 +31,13 @@ const nextConfig: NextConfig = {
         ],
       },
     ];
+  },
+  turbopack: {
+    resolveAlias: {
+      '@/lib/supabase/admin': {
+        browser: './src/lib/supabase/admin-browser.ts',
+      },
+    },
   },
   webpack: (config, { isServer }) => {
     if (!isServer) {

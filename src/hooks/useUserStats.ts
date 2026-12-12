@@ -28,7 +28,7 @@ export function useUserStats() {
   }, []);
 
   useEffect(() => {
-    loadStats();
+    void loadStats();
   }, [loadStats]);
 
   return { stats, isLoading, error, reload: loadStats };

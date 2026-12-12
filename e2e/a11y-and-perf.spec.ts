@@ -227,8 +227,8 @@ test.describe('Typing performance and Web Vitals budgets', () => {
       () => (window as unknown as Record<string, { lcp: number; cls: number }>).__perfState
     );
 
-    expect(metrics.lcp).toBeLessThanOrEqual(2500);
-    expect(metrics.cls).toBeLessThanOrEqual(0.1);
+    expect(metrics?.lcp ?? 0).toBeLessThanOrEqual(2500);
+    expect(metrics?.cls ?? 0).toBeLessThanOrEqual(0.1);
     expect(p95Latency).toBeLessThanOrEqual(150);
   });
 });

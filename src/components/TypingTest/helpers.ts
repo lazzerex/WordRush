@@ -23,7 +23,10 @@ export const generateRandomWords = (
 
   for (let i = 0; i < count; i++) {
     const randomIndex = Math.floor(Math.random() * wordPool.length);
-    randomWords.push(wordPool[randomIndex]);
+    const word = wordPool[randomIndex];
+    if (word !== undefined) {
+      randomWords.push(word);
+    }
   }
 
   return randomWords;
@@ -72,11 +75,11 @@ export const buildWpmProgression = (
     }
     const offsetMs = keystroke.timestamp - startTime;
     const secIndex = Math.max(0, Math.min(totalSeconds - 1, Math.floor(offsetMs / 1000)));
-    typedBySec[secIndex] += 1;
+    typedBySec[secIndex] = (typedBySec[secIndex] ?? 0) + 1;
     if (keystroke.isCorrect) {
-      correctBySec[secIndex] += 1;
+      correctBySec[secIndex] = (correctBySec[secIndex] ?? 0) + 1;
     } else {
-      errorsBySec[secIndex] += 1;
+      errorsBySec[secIndex] = (errorsBySec[secIndex] ?? 0) + 1;
     }
   }
 
@@ -85,15 +88,18 @@ export const buildWpmProgression = (
   let cumulativeTyped = 0;
 
   for (let i = 0; i < totalSeconds; i++) {
-    cumulativeCorrect += correctBySec[i];
-    cumulativeTyped += typedBySec[i];
+    const secCorrect = correctBySec[i] ?? 0;
+    const secTyped = typedBySec[i] ?? 0;
+    const secErrors = errorsBySec[i] ?? 0;
+    cumulativeCorrect += secCorrect;
+    cumulativeTyped += secTyped;
     const second = i + 1;
     const minutes = second / 60;
     buckets.push({
       time: second,
       wpm: Math.round(cumulativeCorrect / 5 / minutes),
       raw: Math.round(cumulativeTyped / 5 / minutes),
-      errors: errorsBySec[i],
+      errors: secErrors,
     });
   }
 

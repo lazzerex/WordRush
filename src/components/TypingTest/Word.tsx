@@ -23,7 +23,6 @@ const WordComponent: React.FC<WordProps> = ({
 }) => {
   const isCurrentWord = index === currentWordIndex;
   const isPastWord = index < currentWordIndex;
-  const isFutureWord = index > currentWordIndex;
 
   const baseWidthCh = Math.max(word.length, 1);
   const displayWidthCh = isCurrentWord

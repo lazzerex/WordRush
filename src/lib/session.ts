@@ -138,7 +138,7 @@ export async function updateUserStreak(userId: string): Promise<UserStreak | nul
     const rawData = await redis.get<UserStreak | string>(key);
     const data = parseRedisJson<UserStreak>(rawData);
 
-    const today = new Date().toISOString().split('T')[0];
+    const today = new Date().toISOString().split('T')[0] ?? '';
     let streak: UserStreak;
 
     if (!data) {
