@@ -4,7 +4,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Next.js%2015-black?style=flat&logo=next.js&logoColor=white"/>
+  <img src="https://img.shields.io/badge/Next.js%2016-black?style=flat&logo=next.js&logoColor=white"/>
   <img src="https://img.shields.io/badge/React%2019-61DAFB?style=flat&logo=react&logoColor=black"/>
   <img src="https://img.shields.io/badge/TypeScript-3178C6?style=flat&logo=typescript&logoColor=white"/>
   <img src="https://img.shields.io/badge/Tailwind%20CSS%204-38B2AC?style=flat&logo=tailwind-css&logoColor=white"/>
@@ -12,6 +12,7 @@
   <img src="https://img.shields.io/badge/Redis-DC382D?style=flat&logo=redis&logoColor=white"/>
   <img src="https://img.shields.io/badge/Vercel-000000?style=flat&logo=vercel&logoColor=white"/>
   <img src="https://img.shields.io/badge/Vitest-6E9F18?style=flat&logo=vitest&logoColor=white"/>
+  <img src="https://img.shields.io/badge/Playwright-2EAD33?style=flat&logo=playwright&logoColor=white"/>
   <img src="https://img.shields.io/badge/Biome-60A5FA?style=flat&logo=biome&logoColor=white"/>
   <img src="https://img.shields.io/badge/Sentry-362D59?style=flat&logo=sentry&logoColor=white"/>
   <img src="https://img.shields.io/badge/Husky-42B983?style=flat&logo=husky&logoColor=white"/>
@@ -83,29 +84,29 @@
 - **Statistics Panel** - Real-time metrics on users, tests, and activity
 
 ### Security & Performance
-- **Secure Validation** - Advanced server-side score validation prevents cheating
-- **Lenient Keystroke Validation** - Natural typing experience with pause support
-- **Rate Limiting** - API protection against spam and abuse
-- **Redis Caching** - 90% reduction in database queries
-- **Optimized Performance** - Fast page loads with Next.js 15
+- **Server-Issued Typing Sessions** - Server generates `sessionId`, `wordList`, and start time with SHA-256 idempotency payload fingerprinting
+- **Server-Authoritative Multiplayer** - Match state transitions, live typing scoring, and ELO forfeit settlement run through validated server endpoints and Postgres RPCs
+- **Rate Limiting** - Sliding-window Upstash Redis rate limiting with automatic in-memory LRU fallback
+- **Redis Caching** - Leaderboard sorted-set caching with bounded entry TTLs and automatic DB fallback
+- **Optimized Performance** - Fast page loads with Next.js 16 (Turbopack) and SSR initial data hydration on account, shop, and customize pages
 - **Cache Consistency** - Automatic recovery from cache inconsistencies
 
 ## Tech Stack
 
 | Category | Technology |
 |----------|------------|
-| **Frontend** | Next.js 15.5.x (App Router), React 19, TypeScript |
+| **Frontend** | Next.js 16.5.x (App Router, Turbopack), React 19, TypeScript (`strict` + `noUncheckedIndexedAccess`) |
 | **Styling** | Tailwind CSS 4.x |
-| **Database** | Supabase (PostgreSQL) |
-| **Authentication** | Supabase Auth (Email/Password, OAuth) |
+| **Database** | Supabase (PostgreSQL + versioned SQL migrations in `supabase/migrations/`) |
+| **Authentication** | Supabase Auth (Email/Password, Google OAuth) |
 | **Real-time** | Supabase Realtime (PostgreSQL pub/sub) |
-| **Caching** | Upstash Redis (sorted sets, hashes, rate limiting) |
+| **Caching** | Upstash Redis (sorted sets, hashes, typing sessions, idempotency, rate limiting) |
 | **Charts** | Recharts |
 | **Icons** | Lucide React |
-| **Testing** | Vitest (pure-function unit tests) |
+| **Testing** | Vitest + V8 coverage thresholds (unit, API route, middleware, SSR a11y, OpenAPI contract) & Playwright + `@axe-core/playwright` (Chromium WCAG 2.1 AA & 4× CPU typing perf budgets) |
 | **Formatting** | Biome |
-| **Linting** | ESLint (`eslint-config-next`) |
-| **Error Tracking** | Sentry (`@sentry/nextjs`) |
+| **Linting** | ESLint 9 flat config (`eslint . --max-warnings 0`, `eslint-config-next`) |
+| **Error Tracking** | Sentry (`@sentry/nextjs` v11) |
 | **Deployment** | Vercel |
 
 ### Architecture Highlights
@@ -131,10 +132,12 @@
 
 ### Code Quality & CI
 
-- **Unit Tests** - Vitest suite covering pure logic (WPM/accuracy calculation, ELO rating math, word generation, leaderboard rank mapping, rating thresholds)
-- **Formatting** - Biome enforces consistent style (`npm run format:check`); linting stays on ESLint (`eslint-config-next`) for Next.js/React-specific rules
+- **Unit, Route & Contract Tests** - Vitest suite (`28` files / `160` tests) covering anti-cheat/session validation, multiplayer route guards, chat/shop/admin/leaderboard routes, middleware CSP/auth redirects, WCAG contrast tokens, SSR accessibility, and OpenAPI schema integrity, backed by tiered V8 coverage thresholds (`npm run test:coverage`)
+- **Browser A11y & Performance Budgets** - Playwright Chromium suite (`npm run test:e2e`) enforcing `@axe-core/playwright` WCAG 2.1 AA, zero mobile/desktop horizontal overflow (`375px` & `1280px`), zero hydration/runtime errors, and CDP 4× CPU typing frame latency + LCP/CLS budgets
+- **Formatting & Linting** - Biome enforces formatting (`npm run format:check`); ESLint 9 flat config enforces `--max-warnings 0`, `no-floating-promises`, and `no-misused-promises` (`npm run lint`)
+- **Type Safety** - `npm run typecheck` runs `next typegen && tsc --noEmit` with `strict` and `noUncheckedIndexedAccess`
 - **Pre-push Gate** - Husky runs format check, lint, typecheck, and tests before every push
-- **CI Pipeline** - GitHub Actions runs format check, lint, typecheck, tests, build, and `npm audit` on every push/PR to `main`
+- **CI Pipeline** - GitHub Actions (SHA-pinned actions, `permissions: contents: read`) runs format check, lint, typecheck, tests, build, and `npm audit --audit-level=critical` on every push/PR to `main`
 
 ### Error Tracking (Sentry)
 
@@ -147,7 +150,7 @@
 ## Quick Start
 
 ### Prerequisites
-- **Node.js 18+** - [Download here](https://nodejs.org/)
+- **Node.js 22+** - [Download here](https://nodejs.org/)
 - **Supabase Account** - [Sign up free](https://supabase.com/)
 - **Upstash Account** (optional) - [Sign up free](https://upstash.com/)
 
@@ -202,10 +205,9 @@ For enhanced performance and features:
 3. Restart dev server
 
 **Without Redis:**
-- Leaderboard works (slower, direct DB queries)
-- No rate limiting
-- No active users counter
-- No daily streaks
+- Leaderboard works via direct DB queries
+- Rate limiting, typing sessions, and submit idempotency fall back to per-instance in-memory LRU caches
+- No cross-instance active users counter or daily streaks
 
 ## Project Structure
 
@@ -233,17 +235,18 @@ WordRush/
 │   │   ├── ActivityHeatmap.tsx # User activity heatmap
 │   │   └── ...               # Other UI components
 │   ├── constants/            # Static config (testConfig, etc.)
-│   ├── hooks/                # Custom React hooks
-│   ├── lib/                  # Core utilities (leaderboard, ratelimit, redis, session, theme, typingResults, wordPool, supabase)
+│   ├── hooks/                # Custom React hooks (useMultiplayerMatch, useRankedProfileStats, useAnimatedNumber)
+│   ├── lib/                  # Core server/client logic (apiHandler, session, submitResultValidation, multiplayerValidation, ratelimit, logger, leaderboard, supabase)
 │   ├── services/             # Business logic (leaderboardCacheService, multiplayerService, typingResultsService, wordPoolService)
-│   ├── types/                # TypeScript types
-│   └── utils/                # Utility functions
+│   └── types/                # TypeScript types
+├── e2e/                      # Playwright Chromium a11y & typing performance specs
+├── supabase/                 # Tracked SQL migrations and seed data
 ├── docs/                     # Documentation
 │   ├── ARCHITECTURE.md       # System architecture
 │   ├── ELO_SYSTEM.md         # ELO rating details
 │   └── REDIS.md              # Redis features guide
 ├── public/                   # Static assets (favicon, images)
-├── scripts/                  # Utility scripts (cache-manager, test-security.js)
+├── scripts/                  # Utility scripts (cache-manager)
 ├── README.md                 # Project overview
 └── ...
 ```
@@ -255,25 +258,33 @@ This is the current API surface in this repository (`src/app/api/**/route.ts`):
 | Endpoint | Method(s) | Auth | Purpose |
 |----------|-----------|------|---------|
 | `/api/me` | `GET` | Optional | Returns current user summary, coins, and admin flag |
-| `/api/submit-result` | `POST` | Required | Validates typing payload, saves result, awards coins, updates streak/cache |
-| `/api/leaderboard` | `GET` | Public | Returns paginated leaderboard with cache-first strategy |
-| `/api/word-pool` | `GET` | Public | Returns word pool by language |
+| `/api/typing-session` | `POST` | Optional | Issues server-generated `sessionId`, `wordList`, duration, and `serverStartTime` |
+| `/api/submit-result` | `POST` | Required | Validates keystrokes against server session, enforces idempotency fingerprinting, saves result, awards coins, updates streak/cache |
+| `/api/leaderboard` | `GET` | Public | Returns paginated leaderboard with cache-first strategy (no PII) |
+| `/api/word-pool` | `GET` | Public | Returns cached word pool by language |
 | `/api/active-users` | `GET` | Public | Returns active users count |
-| `/api/active-users` | `POST` | Required | Marks current user as active |
+| `/api/active-users` | `POST` | Guest/Auth | Marks current user/guest active (per-IP capped for guests) |
 | `/api/user/streak` | `GET` | Required | Returns current streak data |
-| `/api/chat` | `GET` | Public | Returns chat messages |
-| `/api/chat` | `POST` | Guest/Auth | Sends chat message with moderation + rate limiting |
+| `/api/shop/purchase` | `POST` | Required | Atomic server-side theme purchase via `purchase_theme` RPC |
+| `/api/customize/theme` | `POST` | Required | Verifies theme ownership before activating theme |
+| `/api/chat` | `GET` | Public | Returns non-expired chat messages |
+| `/api/chat` | `POST` | Guest/Auth | Sends chat message with server-derived username, moderation, and rate limiting |
 | `/api/chat` | `DELETE` | Required | Deletes own authenticated message |
-| `/api/chat/cleanup` | `GET`, `POST` | Cron secret | Cleans expired chat messages |
+| `/api/chat/cleanup` | `GET`, `POST` | Cron secret | Cleans expired chat messages (`timingSafeEqual`) |
 | `/api/multiplayer/queue` | `POST`, `DELETE` | Required | Queue/cancel ranked matchmaking |
-| `/api/multiplayer/matches/[matchId]/start-countdown` | `POST` | Required | Moves match to `countdown` when both players ready |
-| `/api/multiplayer/matches/[matchId]/start-game` | `POST` | Required | Moves match to `in-progress` |
-| `/api/multiplayer/matches/[matchId]/finalize` | `POST` | Required | Finalizes ranked match and applies rating updates |
-| `/api/admin/stats` | `GET` | Admin | Admin dashboard overview metrics |
-| `/api/admin/users` | `GET`, `PATCH`, `DELETE` | Admin | User list, admin/user updates, user deletion |
-| `/api/admin/results` | `GET`, `DELETE` | Admin | Typing result moderation |
-| `/api/admin/logs` | `GET` | Admin | Admin audit trail |
-| `/api/redis-health` | `GET` | Header secret | Redis diagnostics endpoint (`x-admin-secret`) |
+| `/api/multiplayer/matches/[matchId]/start-countdown` | `POST` | Participant | Moves match to `countdown` when both players ready |
+| `/api/multiplayer/matches/[matchId]/start-game` | `POST` | Participant | Enforces countdown duration and moves match to `in-progress` |
+| `/api/multiplayer/matches/[matchId]/progress` | `POST` | Participant | Server-authoritative ready toggle and live/final typing scoring |
+| `/api/multiplayer/matches/[matchId]/finalize` | `POST` | Participant | Finalizes completed ranked match and settles ELO atomically |
+| `/api/multiplayer/matches/[matchId]/abandon` | `POST` | Participant | Cancels pre-game match or settles ELO forfeit for in-progress match |
+| `/api/admin/stats` | `GET` | Admin | SQL-aggregated admin dashboard overview metrics |
+| `/api/admin/users` | `GET`, `PATCH`, `DELETE` | Admin | User list, admin/coin updates, user deletion |
+| `/api/admin/results` | `GET`, `DELETE` | Admin | Typing result moderation with Redis cache invalidation |
+| `/api/admin/logs` | `GET` | Admin | Sanitized admin audit trail |
+| `/api/admin/openapi` | `GET` | Admin | OpenAPI 3.0 specification JSON |
+| `/api/redis-health` | `GET` | Admin | Redis diagnostics endpoint |
+| `/api/health/live` | `GET` | Public | Zero-dependency liveness probe |
+| `/api/health/ready` | `GET` | Public | Bounded 2s readiness probe for Supabase + Redis |
 
 ## Current Runtime Architecture Map
 
@@ -336,14 +347,14 @@ While maintaining natural typing experience with support for:
 - Natural rhythm variations
 - Correction delays  
 
-### Testing Security
+### Testing Security & Quality
 
-Run the security test suite:
+Run the automated test, coverage, and browser accessibility/performance suites:
 ```bash
-node scripts/test-security.js
+npm test
+npm run test:coverage
+npm run test:e2e
 ```
-
-Expected output: RLS blocks all unauthorized insertions
 
 ## Deployment
 
@@ -383,7 +394,7 @@ Expected output: RLS blocks all unauthorized insertions
 
 ### Other Platforms
 
-Compatible with any Next.js 15 hosting:
+Compatible with any Next.js 16 hosting:
 - **Netlify**: Add build command `npm run build`
 - **Railway**: Auto-deploy from GitHub
 - **AWS Amplify**: Use SSR configuration
@@ -393,15 +404,16 @@ Compatible with any Next.js 15 hosting:
 | Command | Description |
 |---------|-------------|
 | `npm run dev` | Start development server |
-| `npm run build` | Build for production |
+| `npm run build` | Build for production (Next.js 16 Turbopack) |
 | `npm start` | Start production server |
-| `npm run lint` | Run ESLint checks |
-| `npm run typecheck` | Run TypeScript type checking |
-| `npm test` | Run Vitest unit test suite |
+| `npm run lint` | Run ESLint 9 flat config (`--max-warnings 0`) |
+| `npm run typecheck` | Run `next typegen && tsc --noEmit` |
+| `npm test` | Run Vitest unit, route, middleware, and contract tests |
+| `npm run test:coverage` | Run Vitest with V8 tiered coverage thresholds |
+| `npm run test:e2e` | Run Playwright Chromium WCAG 2.1 AA and 4× CPU typing perf specs |
 | `npm run test:watch` | Run Vitest in watch mode |
 | `npm run format` | Format codebase with Biome |
 | `npm run format:check` | Check formatting without writing |
-| `node scripts/test-security.js` | Test security measures |
 
 ## Troubleshooting
 
@@ -486,12 +498,12 @@ If issues persist:
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | System architecture, data flow, and design decisions |
 | [`docs/REDIS.md`](docs/REDIS.md) | Complete Redis features guide with examples |
 | [`docs/ELO_SYSTEM.md`](docs/ELO_SYSTEM.md) | ELO rating system implementation |
-| `scripts/test-security.js` | Security validation test suite |
+| `supabase/migrations/` | Tracked PostgreSQL schema, RLS policies, constraints, and RPCs |
 
 ### External Resources
 
 - [Supabase Documentation](https://supabase.com/docs) - Database and auth reference
-- [Next.js 15 Docs](https://nextjs.org/docs) - Framework documentation
+- [Next.js 16 Docs](https://nextjs.org/docs) - Framework documentation
 - [Upstash Redis Docs](https://docs.upstash.com/redis) - Redis client reference
 - [Tailwind CSS](https://tailwindcss.com/docs) - Styling reference
 
