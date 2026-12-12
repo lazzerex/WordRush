@@ -9,8 +9,6 @@ import {
 } from '@/lib/ratelimit';
 import { logger } from '@/lib/logger';
 
-const DEFAULT_DURATION = 30;
-
 /**
  * @swagger
  * /api/multiplayer/queue:

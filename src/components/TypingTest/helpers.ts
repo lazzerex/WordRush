@@ -1,3 +1,6 @@
+import type { KeystrokeData, WpmBucket } from './types';
+import { logger } from '@/lib/logger';
+
 /**
  * Helper functions for TypingTest component
  */
@@ -13,7 +16,7 @@ export const generateRandomWords = (
   count = 200
 ): string[] => {
   if (!wordPool || wordPool.length === 0) {
-    console.warn('Word pool is empty. Please ensure the database is seeded.');
+    logger.warn('Word pool is empty. Please ensure the database is seeded.');
     return [];
   }
 
@@ -21,7 +24,10 @@ export const generateRandomWords = (
 
   for (let i = 0; i < count; i++) {
     const randomIndex = Math.floor(Math.random() * wordPool.length);
-    randomWords.push(wordPool[randomIndex]);
+    const word = wordPool[randomIndex];
+    if (word !== undefined) {
+      randomWords.push(word);
+    }
   }
 
   return randomWords;
@@ -48,4 +54,55 @@ export const calculateStats = (
   const calculatedAccuracy = totalChars > 0 ? Math.round((correctChars / totalChars) * 100) : 100;
 
   return { wpm: calculatedWpm, accuracy: calculatedAccuracy };
+};
+
+export const buildWpmProgression = (
+  keystrokes: KeystrokeData[],
+  startTime: number,
+  duration: number
+): WpmBucket[] => {
+  if (!Number.isFinite(duration) || duration <= 0) {
+    return [];
+  }
+
+  const totalSeconds = Math.floor(duration);
+  const correctBySec = new Array<number>(totalSeconds).fill(0);
+  const typedBySec = new Array<number>(totalSeconds).fill(0);
+  const errorsBySec = new Array<number>(totalSeconds).fill(0);
+
+  for (const keystroke of keystrokes) {
+    if (keystroke.key === 'Backspace') {
+      continue;
+    }
+    const offsetMs = keystroke.timestamp - startTime;
+    const secIndex = Math.max(0, Math.min(totalSeconds - 1, Math.floor(offsetMs / 1000)));
+    typedBySec[secIndex] = (typedBySec[secIndex] ?? 0) + 1;
+    if (keystroke.isCorrect) {
+      correctBySec[secIndex] = (correctBySec[secIndex] ?? 0) + 1;
+    } else {
+      errorsBySec[secIndex] = (errorsBySec[secIndex] ?? 0) + 1;
+    }
+  }
+
+  const buckets: WpmBucket[] = [];
+  let cumulativeCorrect = 0;
+  let cumulativeTyped = 0;
+
+  for (let i = 0; i < totalSeconds; i++) {
+    const secCorrect = correctBySec[i] ?? 0;
+    const secTyped = typedBySec[i] ?? 0;
+    const secErrors = errorsBySec[i] ?? 0;
+    cumulativeCorrect += secCorrect;
+    cumulativeTyped += secTyped;
+    const second = i + 1;
+    const minutes = second / 60;
+    buckets.push({
+      time: second,
+      wpm: Math.round(cumulativeCorrect / 5 / minutes),
+      raw: Math.round(cumulativeTyped / 5 / minutes),
+      errors: secErrors,
+    });
+  }
+
+  return buckets;
 };

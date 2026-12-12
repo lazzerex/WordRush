@@ -1,23 +1,20 @@
 'use client';
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
-import { getWordPool } from '@/lib/wordPool';
 import { ShoppingBag, Palette, RotateCcw, Globe } from 'lucide-react';
 import Dock from './TypingTest/Dock';
 import { TestTimer } from './TypingTest/TestTimer';
 import { WordsDisplay } from './TypingTest/WordsDisplay';
 import { HiddenInput } from './TypingTest/HiddenInput';
 import { TestResults } from './TypingTest/TestResults';
-import { generateRandomWords, calculateStats } from './TypingTest/helpers';
-import type { DurationOption, WordStatus, KeystrokeData } from './TypingTest/types';
+import { buildWpmProgression, calculateStats } from './TypingTest/helpers';
+import type { DurationOption, WordStatus, KeystrokeData, WpmBucket } from './TypingTest/types';
 import { broadcastCoinsEvent } from '@/lib/ui-events';
 import { getStoredThemePreference } from '@/lib/theme';
-import { generateRuntimeUuid } from '@/lib/uuid';
 import { useSupabase } from '@/components/SupabaseProvider';
+import { logger } from '@/lib/logger';
 
-const WORDS_BUFFER_THRESHOLD = 50;
-const WORDS_BATCH_SIZE = 120;
 const SUPPORTED_LANGUAGES = [
   { code: 'en', label: 'English' },
   { code: 'vi', label: 'Tiếng Việt (Beta)' },
@@ -30,7 +27,6 @@ const TypingTest: React.FC = () => {
   const { isInitialized } = useSupabase();
 
   // State management
-  const [wordPool, setWordPool] = useState<string[]>([]);
   const [selectedLanguage, setSelectedLanguage] = useState<string>('en');
   const [wordsToType, setWordsToType] = useState<string[]>([]);
   const [currentWordIndex, setCurrentWordIndex] = useState<number>(0);
@@ -43,6 +39,7 @@ const TypingTest: React.FC = () => {
   const [selectedDuration, setSelectedDuration] = useState<DurationOption>(30);
   const [wpm, setWpm] = useState<number>(0);
   const [accuracy, setAccuracy] = useState<number>(100);
+  const [wpmHistory, setWpmHistory] = useState<WpmBucket[]>([]);
   const [wordStatus, setWordStatus] = useState<WordStatus[]>([]);
   const [overlayVisible, setOverlayVisible] = useState<boolean>(true);
   const [isLoadingWords, setIsLoadingWords] = useState<boolean>(true);
@@ -66,6 +63,7 @@ const TypingTest: React.FC = () => {
   const wordsToTypeRef = useRef<string[]>([]);
   const correctCharsRef = useRef<number>(0);
   const incorrectCharsRef = useRef<number>(0);
+  const sessionRequestIdRef = useRef<number>(0);
 
   useEffect(() => {
     wordsToTypeRef.current = wordsToType;
@@ -79,53 +77,121 @@ const TypingTest: React.FC = () => {
     incorrectCharsRef.current = incorrectChars;
   }, [incorrectChars]);
 
-  // Helper function to generate and store new test ID
-  const generateNewTestId = (): string => {
-    const newTestId = generateRuntimeUuid();
-    testIdRef.current = newTestId;
-    localStorage.setItem('currentTestId', newTestId);
-    return newTestId;
-  };
+  const initializeTest = useCallback((words: string[], duration: DurationOption) => {
+    setWordsToType(words);
+    setWordStatus(new Array(words.length).fill('pending'));
+    setCurrentWordIndex(0);
+    setCurrentInput('');
+    setCorrectChars(0);
+    setIncorrectChars(0);
+    setTimeLeft(duration);
+    setTestActive(false);
+    setTestComplete(false);
+    setWpm(0);
+    setAccuracy(100);
+    setWpmHistory([]);
+    setOverlayVisible(true);
+    setCoinsEarned(null);
+    setIsSavingResult(false);
+    setSaveFailed(false);
+    setLatestResultMeta(null);
+    resultSavedRef.current = false;
+    keystrokesRef.current = [];
+    wordsTypedRef.current = [];
+    testStartTimeRef.current = 0;
+  }, []);
 
-  // Load word pool and initialize words
-  useEffect(() => {
-    // Wait for Supabase to be initialized before fetching words
-    if (!isInitialized) {
-      return;
-    }
+  const resetAllState = useCallback((duration: DurationOption) => {
+    setCurrentWordIndex(0);
+    setCurrentInput('');
+    setCorrectChars(0);
+    setIncorrectChars(0);
+    setTimeLeft(duration);
+    setTestActive(false);
+    setTestComplete(false);
+    setWpm(0);
+    setAccuracy(100);
+    setWpmHistory([]);
+    setOverlayVisible(true);
+    setCoinsEarned(null);
+    setIsSavingResult(false);
+    setSaveFailed(false);
+    setLatestResultMeta(null);
+    resultSavedRef.current = false;
+    keystrokesRef.current = [];
+    wordsTypedRef.current = [];
+    testStartTimeRef.current = 0;
+  }, []);
 
-    const loadWordPool = async () => {
+  const startServerSession = useCallback(
+    async (duration: DurationOption, language: string, shouldFocusInput = false) => {
+      const requestId = ++sessionRequestIdRef.current;
       setIsLoadingWords(true);
       setWordPoolError(null);
 
       try {
-        const words = await getWordPool(selectedLanguage);
+        const response = await fetch('/api/typing-session', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            duration,
+            language,
+            theme: getStoredThemePreference()?.themeName || 'monkeytype-inspired',
+          }),
+        });
 
-        if (!words || words.length === 0) {
-          console.warn('Word pool is empty. Please populate the word_pool table.');
-          setWordPool([]);
-          setWordsToType([]);
-          setWordStatus([]);
-          setWordPoolError('Word pool is empty. Please populate the word_pool table.');
-          resetAllState(selectedDuration);
+        if (requestId !== sessionRequestIdRef.current) {
           return;
         }
 
-        setWordPool(words);
-        const randomWords = generateRandomWords(words, selectedDuration);
-        initializeTest(randomWords, selectedDuration);
+        const payload = await response.json();
+        if (!response.ok || !Array.isArray(payload.wordList) || payload.wordList.length === 0) {
+          testIdRef.current = null;
+          setWordsToType([]);
+          setWordStatus([]);
+          setWordPoolError(
+            typeof payload?.error === 'string'
+              ? payload.error
+              : 'Failed to load typing session. Please try again later.'
+          );
+          resetAllState(duration);
+          return;
+        }
+
+        testIdRef.current = payload.sessionId;
+        localStorage.setItem('currentTestId', payload.sessionId);
+        initializeTest(payload.wordList, duration);
+
+        if (shouldFocusInput && inputRef.current) {
+          inputRef.current.focus();
+        }
       } catch (error) {
-        console.error('Failed to load word pool:', error);
+        if (requestId !== sessionRequestIdRef.current) {
+          return;
+        }
+        logger.error('Failed to initialize typing session:', error);
+        testIdRef.current = null;
         setWordPoolError('Failed to load word pool. Please try again later.');
       } finally {
-        setIsLoadingWords(false);
+        if (requestId === sessionRequestIdRef.current) {
+          setIsLoadingWords(false);
+        }
       }
-    };
+    },
+    [initializeTest, resetAllState]
+  );
 
-    loadWordPool();
-    // Generate a new testId for each test initialization
-    generateNewTestId();
-  }, [selectedDuration, selectedLanguage, isInitialized]);
+  useEffect(() => {
+    if (!isInitialized) {
+      return;
+    }
+
+    void startServerSession(selectedDuration, selectedLanguage);
+  }, [selectedDuration, selectedLanguage, isInitialized, startServerSession]);
+
+  const completeTestRef = useRef<() => Promise<void>>(async () => {});
 
   // Timer effect
   useEffect(() => {
@@ -139,7 +205,9 @@ const TypingTest: React.FC = () => {
         if (newTime <= 0) {
           clearInterval(interval);
           setTestActive(false);
-          setTimeout(() => completeTest(), 0);
+          setTimeout(() => {
+            void completeTestRef.current();
+          }, 0);
           return 0;
         }
         return newTime;
@@ -151,95 +219,13 @@ const TypingTest: React.FC = () => {
     };
   }, [testActive]);
 
-  // Initialize test with words
-  const initializeTest = (words: string[], duration: DurationOption) => {
-    setWordsToType(words);
-    setWordStatus(new Array(words.length).fill('pending'));
-    setCurrentWordIndex(0);
-    setCurrentInput('');
-    setCorrectChars(0);
-    setIncorrectChars(0);
-    setTimeLeft(duration);
-    setTestActive(false);
-    setTestComplete(false);
-    setWpm(0);
-    setAccuracy(100);
-    setOverlayVisible(true);
-    setCoinsEarned(null);
-    setIsSavingResult(false);
-    setSaveFailed(false);
-    setLatestResultMeta(null);
-    resultSavedRef.current = false;
-    keystrokesRef.current = [];
-    wordsTypedRef.current = [];
-    testStartTimeRef.current = 0;
-  };
-
-  // Dynamically top up the word queue so long tests never run dry
-  const extendWordQueueIfNeeded = (nextIndex: number) => {
-    if (wordPool.length === 0) {
-      return;
-    }
-
-    setWordsToType((prevWords) => {
-      if (nextIndex + WORDS_BUFFER_THRESHOLD < prevWords.length) {
-        return prevWords;
-      }
-
-      const queuedWords: string[] = [];
-      let projectedLength = prevWords.length;
-
-      while (nextIndex + WORDS_BUFFER_THRESHOLD >= projectedLength) {
-        const batch = generateRandomWords(wordPool, selectedDuration, WORDS_BATCH_SIZE);
-        if (batch.length === 0) {
-          break;
-        }
-        queuedWords.push(...batch);
-        projectedLength += batch.length;
-      }
-
-      if (queuedWords.length === 0) {
-        return prevWords;
-      }
-
-      setWordStatus((prevStatus) => [
-        ...prevStatus,
-        ...new Array<WordStatus>(queuedWords.length).fill('pending'),
-      ]);
-
-      return [...prevWords, ...queuedWords];
-    });
-  };
-
-  // Reset all state
-  const resetAllState = (duration: DurationOption) => {
-    setCurrentWordIndex(0);
-    setCurrentInput('');
-    setCorrectChars(0);
-    setIncorrectChars(0);
-    setTimeLeft(duration);
-    setTestActive(false);
-    setTestComplete(false);
-    setWpm(0);
-    setAccuracy(100);
-    setOverlayVisible(true);
-    setCoinsEarned(null);
-    setIsSavingResult(false);
-    setSaveFailed(false);
-    setLatestResultMeta(null);
-    resultSavedRef.current = false;
-    keystrokesRef.current = [];
-    wordsTypedRef.current = [];
-    testStartTimeRef.current = 0;
-  };
-
   // POST the already-computed result to the server. Shared by the initial
   // completion path and the manual retry button (TestResults) so a failed
   // save doesn't require redoing the whole test - it reuses the same refs.
   const submitResult = async () => {
     const testId = testIdRef.current;
     if (!testId) {
-      console.error('[TestID] No test ID found - cannot submit results');
+      logger.error('[TestID] No test ID found - cannot submit results');
       return;
     }
 
@@ -253,6 +239,7 @@ const TypingTest: React.FC = () => {
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
+          sessionId: testId,
           testId,
           keystrokes: keystrokesRef.current,
           wordsTyped: wordsTypedRef.current,
@@ -304,10 +291,10 @@ const TypingTest: React.FC = () => {
         }
 
         if (response.status === 400 && result.error?.includes('already submitted')) {
-          console.warn('[TestID] Duplicate submission detected:', testId);
+          logger.warn('[TestID] Duplicate submission detected:', testId);
         }
 
-        console.warn('Could not save result:', result.error);
+        logger.warn('Could not save result:', result.error);
         setSaveFailed(true);
         applyServerData(result.data);
       } else {
@@ -318,7 +305,7 @@ const TypingTest: React.FC = () => {
       }
     } catch (error) {
       // Network or other errors - log but don't break UX
-      console.warn('Error saving result:', error);
+      logger.warn('Error saving result:', error);
       setSaveFailed(true);
     } finally {
       setIsSavingResult(false);
@@ -340,10 +327,17 @@ const TypingTest: React.FC = () => {
     );
     setWpm(stats.wpm);
     setAccuracy(stats.accuracy);
+    setWpmHistory(
+      buildWpmProgression(keystrokesRef.current, testStartTimeRef.current, selectedDuration)
+    );
 
     resultSavedRef.current = true;
     await submitResult();
   };
+
+  useEffect(() => {
+    completeTestRef.current = completeTest;
+  });
 
   // Manual retry after a failed save - reuses the same keystroke/word refs,
   // no need to redo the test.
@@ -354,7 +348,7 @@ const TypingTest: React.FC = () => {
 
   // Handle input changes
   const handleInput = (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (isLoadingWords || wordPoolError || wordPool.length === 0) {
+    if (isLoadingWords || wordPoolError || wordsToType.length === 0) {
       return;
     }
 
@@ -377,7 +371,7 @@ const TypingTest: React.FC = () => {
     // Track keystroke for server validation
     if (testActive || isStarting) {
       if (value.length > currentInput.length) {
-        const newChar = value[value.length - 1];
+        const newChar = value[value.length - 1] ?? '';
         const currentWord = wordsToType[currentWordIndex] ?? '';
         const expectedChar = currentWord[value.length - 1];
 
@@ -400,7 +394,7 @@ const TypingTest: React.FC = () => {
     // Check if user pressed space (word complete)
     if (value.endsWith(' ')) {
       const typedWord = value.trim();
-      const currentWord = wordsToType[currentWordIndex];
+      const currentWord = wordsToType[currentWordIndex] ?? '';
 
       wordsTypedRef.current.push(typedWord);
 
@@ -424,7 +418,11 @@ const TypingTest: React.FC = () => {
 
       setCurrentWordIndex((prev) => {
         const nextIndex = prev + 1;
-        extendWordQueueIfNeeded(nextIndex);
+        if (nextIndex >= wordsToTypeRef.current.length) {
+          setTimeout(() => {
+            void completeTestRef.current();
+          }, 0);
+        }
         return nextIndex;
       });
       setCurrentInput('');
@@ -435,35 +433,20 @@ const TypingTest: React.FC = () => {
 
   // Reset test
   const handleReset = () => {
-    if (isLoadingWords || wordPoolError || wordPool.length === 0) {
+    if (isLoadingWords) {
       return;
     }
 
-    // CRITICAL FIX: Generate new test ID on reset
-    generateNewTestId();
-
-    const randomWords = generateRandomWords(wordPool, selectedDuration);
-    initializeTest(randomWords, selectedDuration);
-
-    if (inputRef.current) {
-      inputRef.current.focus();
-    }
+    void startServerSession(selectedDuration, selectedLanguage, true);
   };
 
   // Change duration
   const handleDurationChange = (duration: DurationOption) => {
-    setSelectedDuration(duration);
-    setTimeLeft(duration);
-
-    if (isLoadingWords || wordPoolError || wordPool.length === 0) {
+    if (duration === selectedDuration) {
       return;
     }
-
-    // CRITICAL FIX: Generate new test ID when duration changes
-    generateNewTestId();
-
-    const randomWords = generateRandomWords(wordPool, duration);
-    initializeTest(randomWords, duration);
+    setSelectedDuration(duration);
+    setTimeLeft(duration);
   };
 
   // Handle container click
@@ -568,7 +551,10 @@ const TypingTest: React.FC = () => {
               onClick: () => {
                 const idx = SUPPORTED_LANGUAGES.findIndex((l) => l.code === selectedLanguage);
                 const nextIdx = (idx + 1) % SUPPORTED_LANGUAGES.length;
-                setSelectedLanguage(SUPPORTED_LANGUAGES[nextIdx].code);
+                const nextLanguage = SUPPORTED_LANGUAGES[nextIdx];
+                if (nextLanguage) {
+                  setSelectedLanguage(nextLanguage.code);
+                }
               },
             },
           ]}
@@ -610,6 +596,7 @@ const TypingTest: React.FC = () => {
           correctChars={correctChars}
           incorrectChars={incorrectChars}
           duration={selectedDuration}
+          wpmHistory={wpmHistory}
           coinsEarned={coinsEarned}
           isSaving={isSavingResult}
           saveFailed={saveFailed}

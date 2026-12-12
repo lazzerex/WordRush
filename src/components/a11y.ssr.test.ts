@@ -43,11 +43,11 @@ function assertEveryButtonHasAccessibleName(html: string) {
   const buttonRegex = /<button\b([^>]*)>([\s\S]*?)<\/button>/gi;
   let match = buttonRegex.exec(html);
   while (match !== null) {
-    const attrs = match[1];
-    const innerText = match[2].replace(/<[^>]+>/g, '').trim();
+    const attrs = match[1] ?? '';
+    const innerText = (match[2] ?? '').replace(/<[^>]+>/g, '').trim();
     const ariaLabelMatch = attrs.match(/aria-label="([^"]+)"/i);
     const hasAccessibleName = Boolean(
-      (ariaLabelMatch && ariaLabelMatch[1].trim().length > 0) || innerText.length > 0
+      (ariaLabelMatch && (ariaLabelMatch[1] ?? '').trim().length > 0) || innerText.length > 0
     );
     expect(hasAccessibleName).toBe(true);
     match = buttonRegex.exec(html);

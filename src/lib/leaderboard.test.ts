@@ -22,8 +22,8 @@ describe('mapLeaderboardEntries', () => {
     const result = mapLeaderboardEntries(entries, 0, {
       'user-12345678': { username: 'fallback_name' },
     });
-    expect(result[0].username).toBe('joined_name');
-    expect('email' in result[0]).toBe(false);
+    expect(result[0]?.username).toBe('joined_name');
+    expect(result[0] && 'email' in result[0]).toBe(false);
   });
 
   it('falls back to the profile map when join data is missing', () => {
@@ -31,12 +31,12 @@ describe('mapLeaderboardEntries', () => {
     const result = mapLeaderboardEntries(entries, 0, {
       'user-12345678': { username: 'fallback_name' },
     });
-    expect(result[0].username).toBe('fallback_name');
+    expect(result[0]?.username).toBe('fallback_name');
   });
 
   it('falls back to a generated username when nothing is known', () => {
     const entries = [rawEntry()];
     const result = mapLeaderboardEntries(entries, 0, {});
-    expect(result[0].username).toBe('User user-123');
+    expect(result[0]?.username).toBe('User user-123');
   });
 });

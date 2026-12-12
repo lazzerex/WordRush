@@ -1,8 +1,8 @@
 import { createClient } from '@/lib/supabase/server';
 import { redirect } from 'next/navigation';
-import ShopClient from './ShopClient';
+import type { Theme } from '@/types/database';
+import ShopClient, { type ShopThemeWithOwnership } from './ShopClient';
 
-// Force dynamic rendering (uses cookies for auth)
 export const dynamic = 'force-dynamic';
 
 export default async function ShopPage() {
@@ -11,13 +11,23 @@ export default async function ShopPage() {
     data: { user },
   } = await supabase.auth.getUser();
 
-  // Middleware already redirects unauthenticated requests, but this route's
-  // own getUser() is a second independent call to the Supabase auth server -
-  // a transient hiccup here must not render a blank page (see results/page.tsx
-  // for the same pattern).
   if (!user) {
     redirect('/login');
   }
 
-  return <ShopClient />;
+  const [{ data: profile }, { data: allThemes }, { data: userThemes }] = await Promise.all([
+    supabase.from('profiles').select('coins').eq('id', user.id).maybeSingle(),
+    supabase.from('themes').select('*').order('price', { ascending: true }),
+    supabase.from('user_themes').select('theme_id').eq('user_id', user.id),
+  ]);
+
+  const purchasedThemeIds = new Set((userThemes ?? []).map((ut) => ut.theme_id));
+  const initialThemes: ShopThemeWithOwnership[] = ((allThemes as Theme[] | null) ?? []).map(
+    (theme) => ({
+      ...theme,
+      owned: Boolean(theme.is_default) || purchasedThemeIds.has(theme.id),
+    })
+  );
+
+  return <ShopClient initialThemes={initialThemes} initialCoins={profile?.coins ?? 0} />;
 }

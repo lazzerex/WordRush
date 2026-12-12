@@ -43,6 +43,28 @@ describe('checkRateLimit fallback', () => {
     expect(first.success).toBe(true);
     expect(second.success).toBe(false);
   });
+
+  it('returns Redis limiter responses for both allowed and blocked requests', async () => {
+    const allowedLimiter = {
+      limit: vi.fn().mockResolvedValue({ success: true, limit: 20, remaining: 19, reset: 9999 }),
+    } as unknown as Ratelimit;
+    const blockedLimiter = {
+      limit: vi.fn().mockResolvedValue({ success: false, limit: 20, remaining: 0, reset: 9999 }),
+    } as unknown as Ratelimit;
+
+    const allowed = await checkRateLimit(allowedLimiter, 'user:ok', 20);
+    expect(allowed).toEqual({
+      success: true,
+      limit: 20,
+      remaining: 19,
+      reset: 9999,
+      error: undefined,
+    });
+
+    const blocked = await checkRateLimit(blockedLimiter, 'user:no', 20);
+    expect(blocked.success).toBe(false);
+    expect(blocked.error).toBe('Rate limit exceeded. Please try again later.');
+  });
 });
 
 describe('getRateLimitIdentifier', () => {
@@ -81,5 +103,23 @@ describe('createRateLimitResponse', () => {
     expect(Number(res.headers.get('Retry-After'))).toBeGreaterThanOrEqual(1);
     expect(res.headers.get('X-RateLimit-Limit')).toBe('30');
     expect(res.headers.get('X-RateLimit-Remaining')).toBe('0');
+
+    const defaults = createRateLimitResponse({});
+    expect(defaults.status).toBe(429);
+    expect(defaults.headers.get('Retry-After')).toBe('60');
+    expect(defaults.headers.get('X-RateLimit-Limit')).toBe('0');
+  });
+
+  it('initializes Upstash Ratelimit instances when Redis is configured', async () => {
+    vi.resetModules();
+    vi.doMock('./redis', () => ({
+      isRedisConfigured: () => true,
+      redis: {},
+    }));
+    const mod = await import('./ratelimit');
+    expect(mod.testSubmissionLimiter).not.toBeNull();
+    expect(mod.adminLimiter).not.toBeNull();
+    vi.doUnmock('./redis');
+    vi.resetModules();
   });
 });

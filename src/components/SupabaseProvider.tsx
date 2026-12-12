@@ -7,6 +7,7 @@
 import { createContext, useContext, useEffect, useState, ReactNode } from 'react';
 import { SupabaseClient } from '@supabase/supabase-js';
 import { createClient } from '@/lib/supabase/client';
+import { logger } from '@/lib/logger';
 
 interface SupabaseContextType {
   supabase: SupabaseClient;
@@ -31,7 +32,7 @@ export function SupabaseProvider({ children }: { children: ReactNode }) {
     // auth lock (navigator.locks) and stalls (e.g. backgrounded tab, network
     // hiccup). Don't let that block this tab's initialization forever.
     const timeout = setTimeout(() => {
-      console.warn('[SupabaseProvider] Session load timed out, proceeding uninitialized');
+      logger.warn('[SupabaseProvider] Session load timed out, proceeding uninitialized');
       markInitialized();
     }, 5000);
 
@@ -39,12 +40,12 @@ export function SupabaseProvider({ children }: { children: ReactNode }) {
       .getSession()
       .then(({ error }) => {
         if (error) {
-          console.warn('[SupabaseProvider] Session load error:', error);
+          logger.warn('[SupabaseProvider] Session load error:', error);
         }
         markInitialized();
       })
       .catch((err) => {
-        console.error('[SupabaseProvider] Session load exception:', err);
+        logger.error('[SupabaseProvider] Session load exception:', err);
         markInitialized();
       })
       .finally(() => clearTimeout(timeout));

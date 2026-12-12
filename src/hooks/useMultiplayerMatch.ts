@@ -7,6 +7,7 @@ import {
   type SupabaseMultiplayerService,
 } from '@/services/multiplayerService';
 import type { MultiplayerMatch, MultiplayerMatchPlayer } from '@/types/database';
+import { logger } from '@/lib/logger';
 
 export type QueuePhase = 'idle' | 'queueing' | 'queued' | 'matched' | 'playing' | 'completed';
 
@@ -85,25 +86,6 @@ export function useMultiplayerMatch(): UseMultiplayerMatchResult {
 
     playerNameMap.current.clear();
   }, []);
-
-  const hydrateMatch = useCallback(
-    async (matchId: string, optimisticWords: string[] | undefined = undefined) => {
-      try {
-        const bundle = await service.fetchMatch(matchId);
-        if (!bundle) {
-          throw new Error('Match not found');
-        }
-
-        applyBundle(bundle, optimisticWords);
-      } catch (err) {
-        console.error('Failed to hydrate match', err);
-        setError((err as Error).message ?? 'Unable to load match');
-        setPhase('idle');
-      }
-    },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [service]
-  );
 
   const applyBundle = useCallback(
     (bundle: MatchBundle, fallbackWords?: string[]) => {
@@ -197,6 +179,24 @@ export function useMultiplayerMatch(): UseMultiplayerMatchResult {
     [service]
   );
 
+  const hydrateMatch = useCallback(
+    async (matchId: string, optimisticWords: string[] | undefined = undefined) => {
+      try {
+        const bundle = await service.fetchMatch(matchId);
+        if (!bundle) {
+          throw new Error('Match not found');
+        }
+
+        applyBundle(bundle, optimisticWords);
+      } catch (err) {
+        logger.error('Failed to hydrate match', err);
+        setError((err as Error).message ?? 'Unable to load match');
+        setPhase('idle');
+      }
+    },
+    [service, applyBundle]
+  );
+
   const startQueue = useCallback(async () => {
     setError(null);
 
@@ -214,15 +214,15 @@ export function useMultiplayerMatch(): UseMultiplayerMatchResult {
         return;
       }
     } catch (err) {
-      console.error('Failed to inspect active assignments', err);
+      logger.error('Failed to inspect active assignments', err);
     }
 
     setPhase('queueing');
 
     try {
-      assignmentCleanup.current = await service.subscribeToAssignments(async (payload) => {
+      assignmentCleanup.current = await service.subscribeToAssignments((payload) => {
         setPhase('matched');
-        await hydrateMatch(payload.match_id);
+        void hydrateMatch(payload.match_id);
       });
 
       const response: QueueStatus = await service.queueForRankedMatch();
@@ -235,7 +235,7 @@ export function useMultiplayerMatch(): UseMultiplayerMatchResult {
 
       setPhase('queued');
     } catch (err) {
-      console.error('Matchmaking failed', err);
+      logger.error('Matchmaking failed', err);
       setError((err as Error).message ?? 'Unable to queue');
       setPhase('idle');
       if (assignmentCleanup.current) {
@@ -252,18 +252,20 @@ export function useMultiplayerMatch(): UseMultiplayerMatchResult {
 
     let cancelled = false;
 
-    const poll = setInterval(async () => {
-      try {
-        const matchId = await service.findActiveAssignment();
-        if (cancelled) return;
-        if (matchId && matchId !== abandonedMatchRef.current) {
-          clearInterval(poll);
-          setPhase('matched');
-          await hydrateMatch(matchId);
+    const poll = setInterval(() => {
+      void (async () => {
+        try {
+          const matchId = await service.findActiveAssignment();
+          if (cancelled) return;
+          if (matchId && matchId !== abandonedMatchRef.current) {
+            clearInterval(poll);
+            setPhase('matched');
+            await hydrateMatch(matchId);
+          }
+        } catch (err) {
+          if (!cancelled) logger.error('Assignment poll failed', err);
         }
-      } catch (err) {
-        if (!cancelled) console.error('Assignment poll failed', err);
-      }
+      })();
     }, 2500);
 
     return () => {
@@ -276,7 +278,7 @@ export function useMultiplayerMatch(): UseMultiplayerMatchResult {
     try {
       await service.cancelQueue();
     } catch (err) {
-      console.error('Failed to cancel queue', err);
+      logger.error('Failed to cancel queue', err);
     } finally {
       assignmentCleanup.current?.();
       assignmentCleanup.current = null;
@@ -292,7 +294,7 @@ export function useMultiplayerMatch(): UseMultiplayerMatchResult {
       try {
         await service.updatePlayerState(match.id, updates);
       } catch (err) {
-        console.error('Failed to update player state', err);
+        logger.error('Failed to update player state', err);
         setError((err as Error).message ?? 'Unable to sync progress');
       }
     },
@@ -308,7 +310,7 @@ export function useMultiplayerMatch(): UseMultiplayerMatchResult {
       setPhase('completed');
       finalizeRequested.current = true;
     } catch (err) {
-      console.error('Failed to finalize match', err);
+      logger.error('Failed to finalize match', err);
       setError((err as Error).message ?? 'Unable to finalize match');
     }
   }, [match, service]);
@@ -339,7 +341,7 @@ export function useMultiplayerMatch(): UseMultiplayerMatchResult {
 
     if (me?.is_finished && opponent?.is_finished && !finalizeRequested.current) {
       finalizeRequested.current = true;
-      finalizeMatch().catch((err) => console.error(err));
+      finalizeMatch().catch((err) => logger.error('Failed to finalize match', err));
     }
   }, [phase, me?.is_finished, opponent?.is_finished, finalizeMatch, match]);
 

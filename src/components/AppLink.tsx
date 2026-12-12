@@ -17,7 +17,7 @@ const AppLink = forwardRef<HTMLAnchorElement, AppLinkProps>(
     const pathname = usePathname();
 
     const normalizePath = (value: string) => {
-      const withoutQuery = value.split('?')[0];
+      const withoutQuery = value.split('?')[0] ?? '';
       if (withoutQuery.length > 1 && withoutQuery.endsWith('/')) {
         return withoutQuery.slice(0, -1);
       }

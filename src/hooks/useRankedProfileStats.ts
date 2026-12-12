@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { useSupabase } from '@/components/SupabaseProvider';
+import { logger } from '@/lib/logger';
 
 export interface RankedProfileStats {
   elo_rating: number | null;
@@ -28,12 +29,12 @@ export function useRankedProfileStats(refreshTrigger?: number): UseRankedProfile
   useEffect(() => {
     if (!supabase || !isInitialized) return;
     let active = true;
-    supabase.auth.getUser().then(({ data: { user }, error: authError }) => {
+    void supabase.auth.getUser().then(({ data: { user }, error: authError }) => {
       if (!active) {
         return;
       }
       if (authError) {
-        console.error('Failed to resolve current user for ranked stats', authError);
+        logger.error('Failed to resolve current user for ranked stats', authError);
         setError('Could not resolve your session.');
         setIsLoading(false);
         return;
@@ -72,16 +73,16 @@ export function useRankedProfileStats(refreshTrigger?: number): UseRankedProfile
       }
 
       if (profileError) {
-        console.error('Failed to load ranked stats', profileError);
+        logger.error('Failed to load ranked stats', profileError);
         setError('Unable to load ranked stats right now.');
       } else {
-        console.log('📊 Loaded stats:', data);
+        logger.debug('Loaded ranked stats', data);
         setStats(data as RankedProfileStats);
       }
       setIsLoading(false);
     };
 
-    loadStats();
+    void loadStats();
 
     channelRef = supabase
       .channel(`profile-stats-${userId}`)
@@ -94,7 +95,7 @@ export function useRankedProfileStats(refreshTrigger?: number): UseRankedProfile
           filter: `id=eq.${userId}`,
         },
         (payload) => {
-          console.log('🔔 Profile updated via realtime:', payload.new);
+          logger.debug('Profile updated via realtime', payload.new);
           const newData = payload.new as any;
           setStats({
             elo_rating: newData.elo_rating ?? null,
@@ -106,7 +107,7 @@ export function useRankedProfileStats(refreshTrigger?: number): UseRankedProfile
         }
       )
       .subscribe((status) => {
-        console.log('📡 Realtime subscription status:', status);
+        logger.debug('Realtime subscription status', status);
         if (status === 'CHANNEL_ERROR') {
           setError('Realtime updates unavailable.');
         }
@@ -115,7 +116,7 @@ export function useRankedProfileStats(refreshTrigger?: number): UseRankedProfile
     return () => {
       active = false;
       if (channelRef) {
-        supabase.removeChannel(channelRef);
+        void supabase.removeChannel(channelRef);
       }
     };
   }, [userId, supabase, refreshTrigger, isInitialized]);

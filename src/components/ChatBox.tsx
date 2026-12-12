@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useMemo, useRef } from 'react';
+import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import type { RealtimeChannel, SupabaseClient } from '@supabase/supabase-js';
 import { useSupabase } from '@/components/SupabaseProvider';
 import {
@@ -11,6 +11,7 @@ import {
   type GuestData,
 } from '@/lib/chat';
 import { createClient as createBrowserSupabase } from '@/lib/supabase/client';
+import { logger } from '@/lib/logger';
 import { MessageCircle, Send, Users, Info, X, Clock, Shield, AlertCircle } from 'lucide-react';
 
 const UNREAD_STORAGE_KEY = 'wordrush_chat_last_read';
@@ -49,13 +50,34 @@ export default function ChatBox() {
   const { supabase, isInitialized } = useSupabase();
 
   // Fallback to a single browser client instance if provider failed to initialize
-  const getSupabaseClient = () => {
+  const getSupabaseClient = useCallback(() => {
     if (supabase) return supabase;
     if (!fallbackClientRef.current) {
       fallbackClientRef.current = createBrowserSupabase();
     }
     return fallbackClientRef.current;
-  };
+  }, [supabase]);
+
+  const scrollToBottom = useCallback(() => {
+    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, []);
+
+  const loadMessages = useCallback(async () => {
+    setLoading(true);
+    try {
+      const response = await fetch('/api/chat?limit=50');
+      const data = await response.json();
+
+      if (data.success) {
+        setMessages(data.messages);
+      }
+    } catch (err) {
+      logger.error('Error loading messages:', err);
+      setError('Failed to load messages');
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
   // Get user info and load username
   useEffect(() => {
@@ -102,7 +124,7 @@ export default function ChatBox() {
       }
     };
 
-    loadUserData();
+    void loadUserData();
 
     // Listen for auth state changes
     const client = getSupabaseClient();
@@ -139,13 +161,13 @@ export default function ChatBox() {
     return () => {
       subscription.unsubscribe();
     };
-  }, [supabase, isInitialized]);
+  }, [supabase, isInitialized, getSupabaseClient]);
 
   // Load message history once on mount (not gated on open) so unread count
   // can be computed even before the chat is first opened
   useEffect(() => {
-    loadMessages();
-  }, []);
+    void loadMessages();
+  }, [loadMessages]);
 
   // Message stream: stays subscribed regardless of open state so unread
   // messages are tracked while the widget is closed
@@ -188,9 +210,9 @@ export default function ChatBox() {
       .subscribe();
 
     return () => {
-      channel.unsubscribe();
+      void channel.unsubscribe();
     };
-  }, [isInitialized, supabase]);
+  }, [isInitialized, supabase, getSupabaseClient, scrollToBottom]);
 
   // Presence: only tracked while the widget is actually open
   useEffect(() => {
@@ -204,13 +226,13 @@ export default function ChatBox() {
         const state = channel.presenceState();
         setUserCount(Object.keys(state).length);
       })
-      .on('presence', { event: 'join' }, ({ key, newPresences }) => {
+      .on('presence', { event: 'join' }, () => {
         // Handle user join
       })
-      .on('presence', { event: 'leave' }, ({ key, leftPresences }) => {
+      .on('presence', { event: 'leave' }, () => {
         // Handle user leave
       })
-      .subscribe(async (status) => {
+      .subscribe((status) => {
         if (status === 'SUBSCRIBED') {
           const guest = !user ? getOrCreateGuestId() : null;
           const presenceData = {
@@ -219,16 +241,16 @@ export default function ChatBox() {
             username: username || user?.user_metadata?.username || guest?.displayName || 'Guest',
             online_at: new Date().toISOString(),
           };
-          await channel.track(presenceData);
+          void channel.track(presenceData);
         }
       });
 
     channelRef.current = channel;
 
     return () => {
-      channel.unsubscribe();
+      void channel.unsubscribe();
     };
-  }, [isOpen, user, supabase, isInitialized]);
+  }, [isOpen, user, supabase, isInitialized, getSupabaseClient, username]);
 
   // Mark messages as read when the widget closes (or unmounts while open)
   useEffect(() => {
@@ -242,42 +264,40 @@ export default function ChatBox() {
     };
   }, [isOpen]);
 
-  // Auto-scroll to bottom
-  const scrollToBottom = () => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  };
-
   useEffect(() => {
     scrollToBottom();
-  }, [messages]);
+  }, [messages, scrollToBottom]);
 
   // Determine if a message belongs to the current viewer (auth or guest)
-  const isMyMessage = (msg: ChatMessage) => {
-    // For authenticated users, match by user_id
-    if (user?.id && msg.user_id) {
-      return msg.user_id === user.id;
-    }
+  const isMyMessage = useCallback(
+    (msg: ChatMessage) => {
+      // For authenticated users, match by user_id
+      if (user?.id && msg.user_id) {
+        return msg.user_id === user.id;
+      }
 
-    // For guests, match by guest_id
-    if (!user && msg.is_guest && msg.guest_id && guestData?.id) {
-      return msg.guest_id === guestData.id;
-    }
+      // For guests, match by guest_id
+      if (!user && msg.is_guest && msg.guest_id && guestData?.id) {
+        return msg.guest_id === guestData.id;
+      }
 
-    // Fallback: match username case-insensitively
-    const viewerName = (
-      username ||
-      user?.user_metadata?.username ||
-      user?.email?.split('@')[0] ||
-      guestData?.displayName ||
-      ''
-    ).toLowerCase();
-    if (viewerName && msg.username) {
-      const isMatch = msg.username.toLowerCase() === viewerName;
-      return isMatch;
-    }
+      // Fallback: match username case-insensitively
+      const viewerName = (
+        username ||
+        user?.user_metadata?.username ||
+        user?.email?.split('@')[0] ||
+        guestData?.displayName ||
+        ''
+      ).toLowerCase();
+      if (viewerName && msg.username) {
+        const isMatch = msg.username.toLowerCase() === viewerName;
+        return isMatch;
+      }
 
-    return false;
-  };
+      return false;
+    },
+    [user, guestData, username]
+  );
 
   const unreadCount = useMemo(() => {
     if (isOpen) return 0;
@@ -285,24 +305,7 @@ export default function ChatBox() {
     return messages.filter(
       (m) => new Date(m.created_at).getTime() > lastReadTime && !isMyMessage(m)
     ).length;
-  }, [messages, lastReadAt, isOpen, user, guestData, username]);
-
-  const loadMessages = async () => {
-    setLoading(true);
-    try {
-      const response = await fetch('/api/chat?limit=50');
-      const data = await response.json();
-
-      if (data.success) {
-        setMessages(data.messages);
-      }
-    } catch (err) {
-      console.error('Error loading messages:', err);
-      setError('Failed to load messages');
-    } finally {
-      setLoading(false);
-    }
-  };
+  }, [messages, lastReadAt, isOpen, isMyMessage]);
 
   const sendMessage = async () => {
     if (!inputMessage.trim()) return;
@@ -377,9 +380,9 @@ export default function ChatBox() {
       }
 
       // Sync with server to ensure we have authoritative data (helps when realtime lags)
-      loadMessages();
+      void loadMessages();
     } catch (err: any) {
-      console.error('Error sending message:', err);
+      logger.error('Error sending message:', err);
       setError(err.message || 'Failed to send message');
       setTimeout(() => setError(null), 3000);
     } finally {
@@ -409,7 +412,7 @@ export default function ChatBox() {
     }
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
-      sendMessage();
+      void sendMessage();
     }
   };
 

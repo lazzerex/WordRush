@@ -11,13 +11,34 @@ import {
   ReferenceLine,
 } from 'recharts';
 
+import type { WpmBucket } from './TypingTest/types';
+
 interface StatsChartProps {
   wpm: number;
   accuracy: number;
   correctChars: number;
   incorrectChars: number;
   duration: number;
+  wpmHistory?: WpmBucket[];
 }
+
+const StatsTooltip = ({ active, payload }: any) => {
+  if (active && payload && payload.length) {
+    const point = payload[0]?.payload as WpmBucket | undefined;
+    return (
+      <div className="bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2 shadow-lg">
+        {point && <p className="text-zinc-400 text-xs tabular-nums">{point.time}s</p>}
+        <p className="text-yellow-400 text-sm font-medium tabular-nums">{payload[0].value} WPM</p>
+        {point && (
+          <p className="text-zinc-400 text-xs tabular-nums">
+            raw {point.raw} · errors {point.errors}
+          </p>
+        )}
+      </div>
+    );
+  }
+  return null;
+};
 
 const StatsChart: React.FC<StatsChartProps> = ({
   wpm,
@@ -25,6 +46,7 @@ const StatsChart: React.FC<StatsChartProps> = ({
   correctChars,
   incorrectChars,
   duration,
+  wpmHistory,
 }) => {
   const [mounted, setMounted] = useState(false);
 
@@ -37,48 +59,18 @@ const StatsChart: React.FC<StatsChartProps> = ({
   const rawWpm = Math.round(totalChars / 5 / (duration / 60));
   const consistency = totalChars > 0 ? Math.round((correctChars / totalChars) * 100) : 0;
 
-  // Generate WPM progression data for chart
   const wpmProgressionData = useMemo(() => {
-    const points = Math.max(15, Math.min(30, Math.round(duration * 2)));
-    const baseWpm = Math.max(10, wpm * 0.55);
-    const amplitude = Math.min(12, Math.max(4, wpm * 0.18));
+    if (wpmHistory && wpmHistory.length > 0) {
+      return wpmHistory;
+    }
 
-    return Array.from({ length: points }, (_, index) => {
-      const progress = index / (points - 1);
-      const eased = 1 - Math.pow(1 - progress, 2.4);
-      const wave = Math.sin(progress * Math.PI * 1.6) * amplitude * (1 - progress * 0.4);
-      const value = baseWpm + (wpm - baseWpm) * eased + wave;
-
-      if (index === points - 1) {
-        return {
-          time: duration,
-          wpm: wpm,
-          raw: wpm,
-        };
-      }
-
-      const scaledTime = Math.round((index / (points - 1)) * duration);
-
-      return {
-        time: scaledTime,
-        wpm: Math.round(Math.max(0, Math.min(value, wpm + amplitude))),
-        raw: Math.round(Math.max(0, Math.min(value, wpm + amplitude))),
-      };
-    });
-  }, [wpm, duration]);
+    return [
+      { time: 1, wpm: 0, raw: 0, errors: 0 },
+      { time: Math.max(1, duration), wpm: 0, raw: 0, errors: 0 },
+    ];
+  }, [wpmHistory, duration]);
 
   // Custom tooltip for the chart
-  const CustomTooltip = ({ active, payload }: any) => {
-    if (active && payload && payload.length) {
-      return (
-        <div className="bg-zinc-800 border border-zinc-700 rounded-lg px-3 py-2 shadow-lg">
-          <p className="text-yellow-400 text-sm font-medium">{payload[0].value} WPM</p>
-        </div>
-      );
-    }
-    return null;
-  };
-
   return (
     <div
       className={`max-w-5xl mx-auto transition-opacity duration-300 ${mounted ? 'opacity-100' : 'opacity-0'}`}
@@ -159,7 +151,7 @@ const StatsChart: React.FC<StatsChartProps> = ({
       <div className="bg-zinc-800/50 rounded-xl p-5 border border-zinc-700/50">
         <div className="flex items-center justify-between mb-4">
           <h3 className="text-sm font-medium text-zinc-200">Speed Progression</h3>
-          <div className="text-xs text-zinc-400">Estimated WPM trend</div>
+          <div className="text-xs text-zinc-400">Per-second WPM</div>
         </div>
 
         {/* Chart */}
@@ -178,7 +170,7 @@ const StatsChart: React.FC<StatsChartProps> = ({
                 tick={{ fill: '#71717a', fontSize: 12 }}
                 tickLine={false}
                 axisLine={{ stroke: '#3f3f46' }}
-                domain={[0, duration]}
+                domain={[1, duration]}
                 type="number"
                 tickCount={Math.min(6, Math.max(3, Math.floor(duration / 3)))}
                 label={{
@@ -202,7 +194,7 @@ const StatsChart: React.FC<StatsChartProps> = ({
                   fontSize: 11,
                 }}
               />
-              <Tooltip content={<CustomTooltip />} />
+              <Tooltip content={<StatsTooltip />} />
               <ReferenceLine
                 y={wpm}
                 stroke="#52525b"

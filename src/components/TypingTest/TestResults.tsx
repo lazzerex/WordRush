@@ -9,7 +9,9 @@ import { RotateCcw, Coins, Eye, Trophy, ChevronRight, Globe } from 'lucide-react
 import StatsChart from '../StatsChart';
 import AppLink from '../AppLink';
 import { getUserRank } from '@/lib/leaderboard';
+import { logger } from '@/lib/logger';
 import type { LeaderboardEntry } from '@/types/leaderboard';
+import type { WpmBucket } from './types';
 
 interface TestResultsProps {
   wpm: number;
@@ -17,6 +19,7 @@ interface TestResultsProps {
   correctChars: number;
   incorrectChars: number;
   duration: number;
+  wpmHistory?: WpmBucket[];
   coinsEarned?: number | null;
   isSaving?: boolean;
   saveFailed?: boolean;
@@ -33,6 +36,7 @@ export const TestResults: React.FC<TestResultsProps> = ({
   correctChars,
   incorrectChars,
   duration,
+  wpmHistory,
   coinsEarned,
   isSaving,
   saveFailed,
@@ -286,7 +290,7 @@ export const TestResults: React.FC<TestResultsProps> = ({
         setUpdateHint(null);
       }
     } catch (error) {
-      console.error('Failed to load mini leaderboard:', error);
+      logger.error('Failed to load mini leaderboard:', error);
       if (!hasExistingRows) {
         setPreviewEntries([]);
       }
@@ -472,6 +476,7 @@ export const TestResults: React.FC<TestResultsProps> = ({
                 correctChars={correctChars}
                 incorrectChars={incorrectChars}
                 duration={duration}
+                wpmHistory={wpmHistory}
               />
             </div>
 

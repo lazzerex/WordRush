@@ -1,8 +1,8 @@
 import { createClient } from '@/lib/supabase/server';
 import { redirect } from 'next/navigation';
-import CustomizeClient from './CustomizeClient';
+import type { Theme } from '@/types/database';
+import CustomizeClient, { type CustomizeThemeWithOwnership } from './CustomizeClient';
 
-// Force dynamic rendering (uses cookies for auth)
 export const dynamic = 'force-dynamic';
 
 export default async function CustomizePage() {
@@ -11,13 +11,28 @@ export default async function CustomizePage() {
     data: { user },
   } = await supabase.auth.getUser();
 
-  // Middleware already redirects unauthenticated requests, but this route's
-  // own getUser() is a second independent call to the Supabase auth server -
-  // a transient hiccup here must not render a blank page (see results/page.tsx
-  // for the same pattern).
   if (!user) {
     redirect('/login');
   }
 
-  return <CustomizeClient />;
+  const [{ data: settings }, { data: allThemes }, { data: userThemes }] = await Promise.all([
+    supabase.from('user_settings').select('active_theme_id').eq('user_id', user.id).maybeSingle(),
+    supabase.from('themes').select('*').order('price', { ascending: true }),
+    supabase.from('user_themes').select('theme_id').eq('user_id', user.id),
+  ]);
+
+  const purchasedThemeIds = new Set((userThemes ?? []).map((ut) => ut.theme_id));
+  const initialThemes: CustomizeThemeWithOwnership[] = ((allThemes as Theme[] | null) ?? []).map(
+    (theme) => ({
+      ...theme,
+      owned: Boolean(theme.is_default) || purchasedThemeIds.has(theme.id),
+    })
+  );
+
+  return (
+    <CustomizeClient
+      initialThemes={initialThemes}
+      initialActiveThemeId={settings?.active_theme_id ?? null}
+    />
+  );
 }

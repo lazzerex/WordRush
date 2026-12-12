@@ -1,7 +1,6 @@
 'use client';
 
-import { useState, useEffect, useRef } from 'react';
-import { useRouter } from 'next/navigation';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import type { User } from '@supabase/supabase-js';
 import { getUserResultsPaginated, deleteResult } from '@/lib/typingResults';
 import { createSynchronousActionLock } from '@/lib/actionLock';
@@ -15,7 +14,7 @@ interface ResultsClientProps {
   user: User;
 }
 
-export default function ResultsClient({ user }: ResultsClientProps) {
+export default function ResultsClient({ user: _user }: ResultsClientProps) {
   const PAGE_SIZE = 10;
   const [results, setResults] = useState<TypingResult[]>([]);
   const [loading, setLoading] = useState(true);
@@ -25,13 +24,8 @@ export default function ResultsClient({ user }: ResultsClientProps) {
   const [page, setPage] = useState(1);
   const [totalCount, setTotalCount] = useState(0);
   const deleteLockRef = useRef(createSynchronousActionLock());
-  const router = useRouter();
 
-  useEffect(() => {
-    loadResults(page);
-  }, [page]);
-
-  const loadResults = async (requestedPage: number = 1) => {
+  const loadResults = useCallback(async (requestedPage: number = 1) => {
     setLoading(true);
     const safePage = Math.max(1, requestedPage);
     const offset = (safePage - 1) * PAGE_SIZE;
@@ -48,7 +42,11 @@ export default function ResultsClient({ user }: ResultsClientProps) {
     setResults(pageResults);
     setTotalCount(total);
     setLoading(false);
-  };
+  }, []);
+
+  useEffect(() => {
+    void loadResults(page);
+  }, [page, loadResults]);
 
   const handleDelete = async (resultId: string) => {
     await deleteLockRef.current.run(async () => {

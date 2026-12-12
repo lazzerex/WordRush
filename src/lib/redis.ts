@@ -48,7 +48,7 @@ export function parseLeaderboardMember(member: string): {
   userId: string;
   entryId: string;
 } {
-  const [userId, entryId] = member.split(':');
+  const [userId = '', entryId = ''] = member.split(':');
   return { userId, entryId };
 }
 

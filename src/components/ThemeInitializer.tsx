@@ -98,12 +98,12 @@ const ThemeInitializer = () => {
         clearThemePreference();
         applyThemeVariables(null);
       } else {
-        loadInitialTheme();
+        void loadInitialTheme();
       }
     });
 
     window.addEventListener(THEME_EVENT, handleThemeEvent as EventListener);
-    loadInitialTheme();
+    void loadInitialTheme();
 
     return () => {
       cancelled = true;

@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { canTrackGuestForIp, parseRedisJson, type UserStreak } from './session';
+import {
+  canTrackGuestForIp,
+  createTypingSession,
+  deleteTypingSession,
+  getTypingSession,
+  parseRedisJson,
+  type UserStreak,
+} from './session';
 
 describe('parseRedisJson', () => {
   const sample: UserStreak = {
@@ -30,5 +37,25 @@ describe('canTrackGuestForIp', () => {
 
   it('blocks additional distinct guests once the per-IP cap is reached', () => {
     expect(canTrackGuestForIp(['g1', 'g2', 'g3', 'g4', 'g5'], 'g6', 5)).toBe(false);
+  });
+});
+
+describe('in-memory typing session fallback', () => {
+  it('stores, retrieves, and deletes typing sessions when Redis is unconfigured', async () => {
+    const id = '550e8400-e29b-41d4-a716-446655440000';
+    const session = {
+      userId: 'u1',
+      startTime: 10_000,
+      duration: 30,
+      wordList: ['alpha', 'beta'],
+      expectedWords: ['alpha', 'beta'],
+      theme: 'amber',
+      language: 'en',
+    };
+
+    expect(await createTypingSession(id, session, 60)).toBe(true);
+    expect(await getTypingSession(id)).toEqual(session);
+    expect(await deleteTypingSession(id)).toBe(true);
+    expect(await getTypingSession(id)).toBeNull();
   });
 });

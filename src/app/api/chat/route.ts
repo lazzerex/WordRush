@@ -167,7 +167,13 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const messageData = isGuest
+    const messageData: {
+      username: string;
+      message: string;
+      is_guest: boolean;
+      guest_id: string | null;
+      user_id: string | null;
+    } = isGuest
       ? {
           username: resolvedUsername,
           message: sanitizedMessage,

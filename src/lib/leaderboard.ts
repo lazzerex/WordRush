@@ -234,11 +234,11 @@ export function subscribeToLeaderboard(
         table: 'typing_results',
         filter: `duration=eq.${duration}`,
       },
-      async (payload) => {
-        // Fetch the user data for the new entry
-        const { data: userData } = await supabase
-          .from('typing_results')
-          .select(`
+      (payload) => {
+        void (async () => {
+          const { data: userData } = await supabase
+            .from('typing_results')
+            .select(`
             id,
             user_id,
             wpm,
@@ -248,26 +248,27 @@ export function subscribeToLeaderboard(
               username
             )
           `)
-          .eq('id', payload.new.id)
-          .single();
+            .eq('id', payload.new.id)
+            .single();
 
-        if (userData) {
-          const username = (userData as any).profiles?.username || 'Anonymous';
+          if (userData) {
+            const username = (userData as any).profiles?.username || 'Anonymous';
 
-          callback({
-            id: userData.id,
-            user_id: userData.user_id,
-            username: username,
-            wpm: userData.wpm,
-            accuracy: userData.accuracy,
-            created_at: userData.created_at,
-          });
-        }
+            callback({
+              id: userData.id,
+              user_id: userData.user_id,
+              username: username,
+              wpm: userData.wpm,
+              accuracy: userData.accuracy,
+              created_at: userData.created_at,
+            });
+          }
+        })();
       }
     )
     .subscribe();
 
   return () => {
-    supabase.removeChannel(channel);
+    void supabase.removeChannel(channel);
   };
 }

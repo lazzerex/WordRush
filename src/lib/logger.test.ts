@@ -19,7 +19,7 @@ describe('logger', () => {
     logger.info('hello');
 
     expect(console.info).toHaveBeenCalledTimes(1);
-    const line = JSON.parse((console.info as ReturnType<typeof vi.fn>).mock.calls[0][0]);
+    const line = JSON.parse(String((console.info as ReturnType<typeof vi.fn>).mock.calls[0]?.[0]));
     expect(line).toMatchObject({ level: 'info', message: 'hello' });
     expect(line.timestamp).toEqual(expect.any(String));
   });
@@ -29,7 +29,7 @@ describe('logger', () => {
     const err = new Error('boom');
     logger.error('failed', err);
 
-    const line = JSON.parse((console.error as ReturnType<typeof vi.fn>).mock.calls[0][0]);
+    const line = JSON.parse(String((console.error as ReturnType<typeof vi.fn>).mock.calls[0]?.[0]));
     expect(line.data).toMatchObject({ name: 'Error', message: 'boom' });
   });
 
@@ -75,7 +75,7 @@ describe('logger', () => {
       nested: [{ accessToken: 'tok_123', cronSecret: 's3cr3t', ok: true }],
     });
 
-    const line = JSON.parse((console.info as ReturnType<typeof vi.fn>).mock.calls[0][0]);
+    const line = JSON.parse(String((console.info as ReturnType<typeof vi.fn>).mock.calls[0]?.[0]));
     expect(line.data).toEqual({
       authorization: '[REDACTED]',
       cookie: '[REDACTED]',

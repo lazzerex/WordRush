@@ -15,6 +15,7 @@ import {
   Swords,
 } from 'lucide-react';
 import { COINS_EVENT, CoinsEventDetail } from '@/lib/ui-events';
+import { logger } from '@/lib/logger';
 import AppLink from '@/components/AppLink';
 import OnlinePlayersCounter from '@/components/OnlinePlayersCounter';
 import { useSupabase } from '@/components/SupabaseProvider';
@@ -46,7 +47,7 @@ export default function Navigation() {
       setCoins(data.coins ?? 0);
       setIsAdmin(data.isAdmin ?? false);
     } catch (error) {
-      console.error('[Navigation] Failed to load user profile', error);
+      logger.error('[Navigation] Failed to load user profile', error);
       setUser(null);
       setCoins(0);
       setIsAdmin(false);
@@ -56,7 +57,7 @@ export default function Navigation() {
   }, []);
 
   useEffect(() => {
-    loadUserProfile();
+    void loadUserProfile();
   }, [loadUserProfile]);
 
   useEffect(() => {
@@ -65,7 +66,7 @@ export default function Navigation() {
     const {
       data: { subscription },
     } = supabase.auth.onAuthStateChange(() => {
-      loadUserProfile();
+      void loadUserProfile();
     });
 
     return () => subscription.unsubscribe();

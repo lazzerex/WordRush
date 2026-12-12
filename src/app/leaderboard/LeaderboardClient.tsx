@@ -9,6 +9,7 @@ import type { User } from '@supabase/supabase-js';
 import Navigation from '@/components/Navigation';
 import { Medal, Award, RefreshCcw, ArrowRight, Crown } from 'lucide-react';
 import AppLink from '@/components/AppLink';
+import { logger } from '@/lib/logger';
 
 type DurationOption = 15 | 30 | 60 | 120;
 type RowDeltaType = 'insert' | 'move' | 'steady';
@@ -34,20 +35,20 @@ async function fetchLeaderboardChunk(
     );
 
     if (!response.ok) {
-      console.error('Leaderboard API error:', response.status, response.statusText);
+      logger.error('Leaderboard API error:', response.status, response.statusText);
       return null;
     }
 
     const result = await response.json();
 
     if (!result.success) {
-      console.error('Leaderboard API returned error:', result.error);
+      logger.error('Leaderboard API returned error:', result.error);
       return null;
     }
 
     return { entries: result.data.entries, total: result.data.total };
   } catch (error) {
-    console.error('Error loading leaderboard:', error);
+    logger.error('Error loading leaderboard:', error);
     return null;
   }
 }
@@ -151,7 +152,7 @@ export default function LeaderboardClient() {
   useEffect(() => {
     // Get current user
     if (!supabase || !isInitialized) return;
-    supabase.auth.getUser().then(({ data: { user } }) => {
+    void supabase.auth.getUser().then(({ data: { user } }) => {
       setUser(user);
     });
   }, [supabase, isInitialized]);
@@ -168,7 +169,7 @@ export default function LeaderboardClient() {
     setFetchError(null);
     setLoading(true);
 
-    fetchLeaderboardChunk(selectedDuration, 1, CHUNK_SIZE).then((result) => {
+    void fetchLeaderboardChunk(selectedDuration, 1, CHUNK_SIZE).then((result) => {
       if (cancelled) return;
       if (result) {
         setLeaderboard(result.entries);
@@ -211,8 +212,7 @@ export default function LeaderboardClient() {
 
   // Auto-fetch the next chunk once the virtualizer nears the end of loaded rows.
   const virtualItems = rowVirtualizer.getVirtualItems();
-  const lastVirtualIndex =
-    virtualItems.length > 0 ? virtualItems[virtualItems.length - 1].index : -1;
+  const lastVirtualIndex = virtualItems[virtualItems.length - 1]?.index ?? -1;
 
   useEffect(() => {
     if (lastVirtualIndex === -1) return;
@@ -336,13 +336,13 @@ export default function LeaderboardClient() {
 
     return () => {
       realtimePendingRef.current = false;
-      supabase.removeChannel(channel);
+      void supabase.removeChannel(channel);
       setLiveUpdatesEnabled(false);
     };
   }, [selectedDuration, runRealtimeRefresh, supabase, isInitialized]);
 
   useEffect(() => {
-    loadUserRank();
+    void loadUserRank();
   }, [loadUserRank]);
 
   const handleScroll = useCallback(() => {

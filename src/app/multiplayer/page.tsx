@@ -115,7 +115,7 @@ export default function MultiplayerPage() {
     if (phase !== 'playing' && phase !== 'completed') {
       setOriginalElo(null);
     }
-  }, [phase, rankedStats?.elo_rating]);
+  }, [phase, rankedStats?.elo_rating, originalElo]);
 
   if (inMatch && match && me) {
     return (

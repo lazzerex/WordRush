@@ -19,9 +19,7 @@ export interface MatchBundle {
 }
 
 export interface PlayerUpdatePayload {
-  wpm?: number;
-  accuracy?: number;
-  progress?: number;
+  wordsTyped?: string[];
   is_ready?: boolean;
   is_finished?: boolean;
 }
@@ -101,7 +99,7 @@ export class SupabaseMultiplayerService {
     const normalizedPlayers: MultiplayerMatchPlayer[] = (players as PlayerRow[]).map((player) => {
       const fallback = `Player ${player.user_id.slice(0, 8)}`;
       const displayName = player.display_name ?? player.profiles?.username ?? fallback;
-      const { profiles, ...rest } = player;
+      const { profiles: _profiles, ...rest } = player;
       return {
         ...rest,
         display_name: displayName,
@@ -124,22 +122,17 @@ export class SupabaseMultiplayerService {
   }
 
   async updatePlayerState(matchId: string, updates: PlayerUpdatePayload): Promise<void> {
-    const {
-      data: { user },
-    } = await this.supabase.auth.getUser();
+    const response = await fetch(`/api/multiplayer/matches/${matchId}/progress`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(updates),
+    });
 
-    if (!user) {
-      throw new Error('No authenticated player');
-    }
-
-    const { error } = await this.supabase
-      .from('multiplayer_match_players')
-      .update(updates)
-      .eq('match_id', matchId)
-      .eq('user_id', user.id);
-
-    if (error) {
-      throw error;
+    if (!response.ok) {
+      const body = await response.json().catch(() => ({ error: 'Unknown error' }));
+      throw new Error(body.error ?? 'Unable to update player state');
     }
   }
 
@@ -180,7 +173,7 @@ export class SupabaseMultiplayerService {
       .subscribe();
 
     return () => {
-      this.supabase.removeChannel(channel);
+      void this.supabase.removeChannel(channel);
     };
   }
 
@@ -243,7 +236,7 @@ export class SupabaseMultiplayerService {
       .subscribe();
 
     return () => {
-      this.supabase.removeChannel(channel);
+      void this.supabase.removeChannel(channel);
     };
   }
 
@@ -268,27 +261,8 @@ export class SupabaseMultiplayerService {
       .subscribe();
 
     return () => {
-      this.supabase.removeChannel(channel);
+      void this.supabase.removeChannel(channel);
     };
-  }
-
-  async updateMatchState(matchId: string, state: MultiplayerMatch['state']): Promise<void> {
-    const updates: Partial<MultiplayerMatch> = { state };
-
-    if (state === 'countdown') {
-      updates.countdown_started_at = new Date().toISOString();
-    } else if (state === 'in-progress') {
-      updates.started_at = new Date().toISOString();
-    }
-
-    const { error } = await this.supabase
-      .from('multiplayer_matches')
-      .update(updates)
-      .eq('id', matchId);
-
-    if (error) {
-      throw error;
-    }
   }
 }
 

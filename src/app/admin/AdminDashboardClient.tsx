@@ -1,10 +1,11 @@
 'use client';
 
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import Navigation from '@/components/Navigation';
 import Modal from '@/components/ui/Modal';
 import { createSynchronousActionLock } from '@/lib/actionLock';
+import { logger } from '@/lib/logger';
 import {
   Users,
   FileText,
@@ -100,17 +101,7 @@ export default function AdminDashboard() {
     return () => clearTimeout(timer);
   }, [searchQuery]);
 
-  useEffect(() => {
-    loadStats();
-  }, []);
-
-  useEffect(() => {
-    if (activeTab === 'users') loadUsers();
-    if (activeTab === 'results') loadResults();
-    if (activeTab === 'logs') loadLogs();
-  }, [activeTab, currentPage, debouncedSearchQuery]);
-
-  const loadStats = async () => {
+  const loadStats = useCallback(async () => {
     try {
       setLoading(true);
       setError(null);
@@ -129,13 +120,13 @@ export default function AdminDashboard() {
       }
     } catch (err) {
       setError('Failed to connect to server');
-      console.error('Error loading stats:', err);
+      logger.error('Error loading stats:', err);
     } finally {
       setLoading(false);
     }
-  };
+  }, [router]);
 
-  const loadUsers = async () => {
+  const loadUsers = useCallback(async () => {
     try {
       setTabError(null);
       const response = await fetch(
@@ -153,12 +144,12 @@ export default function AdminDashboard() {
         );
       }
     } catch (err) {
-      console.error('Error loading users:', err);
+      logger.error('Error loading users:', err);
       setTabError('Failed to load users. Please try again.');
     }
-  };
+  }, [currentPage, debouncedSearchQuery]);
 
-  const loadResults = async () => {
+  const loadResults = useCallback(async () => {
     try {
       setTabError(null);
       const response = await fetch(`/api/admin/results?page=${currentPage}&pageSize=50`);
@@ -174,12 +165,12 @@ export default function AdminDashboard() {
         );
       }
     } catch (err) {
-      console.error('Error loading results:', err);
+      logger.error('Error loading results:', err);
       setTabError('Failed to load results. Please try again.');
     }
-  };
+  }, [currentPage]);
 
-  const loadLogs = async () => {
+  const loadLogs = useCallback(async () => {
     try {
       setTabError(null);
       const response = await fetch(`/api/admin/logs?page=${currentPage}&pageSize=50`);
@@ -195,10 +186,20 @@ export default function AdminDashboard() {
         );
       }
     } catch (err) {
-      console.error('Error loading logs:', err);
+      logger.error('Error loading logs:', err);
       setTabError('Failed to load audit logs. Please try again.');
     }
-  };
+  }, [currentPage]);
+
+  useEffect(() => {
+    void loadStats();
+  }, [loadStats]);
+
+  useEffect(() => {
+    if (activeTab === 'users') void loadUsers();
+    if (activeTab === 'results') void loadResults();
+    if (activeTab === 'logs') void loadLogs();
+  }, [activeTab, loadUsers, loadResults, loadLogs]);
 
   const executeConfirmedDelete = async () => {
     if (!confirmAction) return;
