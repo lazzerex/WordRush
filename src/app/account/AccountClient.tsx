@@ -8,6 +8,7 @@ import { getUserStats } from '@/lib/typingResults';
 import type { UserStats } from '@/types/database';
 import Navigation from '@/components/Navigation';
 import ActivityHeatmap from '@/components/ActivityHeatmap';
+import Modal from '@/components/ui/Modal';
 import { useSupabase } from '@/components/SupabaseProvider';
 import {
   User as UserIcon,
@@ -106,84 +107,87 @@ export default function AccountClient({ user }: AccountClientProps) {
   const winRate = hasRankedMatches ? Math.round((rankedWins / matchesPlayed) * 100) : null;
 
   return (
-    <div className="min-h-screen bg-zinc-900 text-zinc-100">
+    <div className="min-h-screen bg-zinc-900 text-zinc-100 wr-bg-primary wr-text-primary">
       <Navigation />
       <main className="pt-24 pb-12 px-4">
-        <div className="max-w-6xl mx-auto space-y-10">
-          <section className="bg-zinc-800/60 border border-zinc-700/50 rounded-3xl backdrop-blur-sm p-8 lg:p-10 shadow-[0_20px_60px_-30px_rgba(0,0,0,0.6)] animate-slideInUp">
-            <div className="flex flex-col lg:flex-row items-start lg:items-center gap-8">
-              <div className="flex items-center gap-6">
-                <div className="w-20 h-20 rounded-2xl bg-gradient-to-br from-yellow-500 to-orange-500 flex items-center justify-center text-3xl font-semibold text-zinc-900 shadow-lg">
+        <div className="max-w-6xl mx-auto space-y-8">
+          <section className="bg-zinc-800/60 border border-zinc-700/60 rounded-xl p-6 lg:p-8 wr-surface">
+            <div className="flex flex-col lg:flex-row items-start lg:items-center gap-6">
+              <div className="flex items-center gap-5">
+                <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-xl bg-yellow-500 flex items-center justify-center text-2xl sm:text-3xl font-bold text-zinc-950 wr-accent-bg shrink-0">
                   {username.charAt(0).toUpperCase()}
                 </div>
                 <div>
-                  <p className="text-sm uppercase tracking-[0.3em] text-zinc-500">Profile</p>
-                  <h1 className="text-3xl font-bold text-zinc-50 mt-1">{username}</h1>
+                  <p className="text-xs font-medium uppercase tracking-wider text-zinc-400">
+                    Profile
+                  </p>
+                  <h1 className="text-2xl sm:text-3xl font-bold text-zinc-100 mt-1">{username}</h1>
                   <p className="text-zinc-400 text-sm mt-1">Member since {createdAt}</p>
                 </div>
               </div>
 
               <div className="flex flex-wrap gap-3 lg:ml-auto">
                 <AppLink
-                  href="/?mode=singleplayer"
+                  href="/"
                   loadingMessage="Loading typing test…"
-                  className="inline-flex items-center gap-2 rounded-xl bg-yellow-500/90 text-zinc-900 px-5 py-2.5 font-semibold hover:bg-yellow-400 transition-smooth shadow-lg shadow-yellow-500/20 hover:scale-105"
+                  className="inline-flex items-center gap-2 rounded-lg bg-yellow-500 text-zinc-950 px-4 py-2.5 text-sm font-semibold hover:bg-yellow-400 transition-colors duration-150 wr-accent-bg"
                 >
-                  <Zap className="w-4 h-4" />
+                  <Zap className="w-4 h-4" aria-hidden="true" />
                   Take Test
                 </AppLink>
                 <AppLink
                   href="/results"
                   loadingMessage="Fetching your results…"
-                  className="inline-flex items-center gap-2 rounded-xl bg-zinc-900/80 border border-zinc-700 px-5 py-2.5 font-semibold text-zinc-100 hover:bg-zinc-900 transition-smooth hover:scale-105"
+                  className="inline-flex items-center gap-2 rounded-lg bg-zinc-900/70 border border-zinc-700 px-4 py-2.5 text-sm font-semibold text-zinc-100 hover:bg-zinc-800 transition-colors duration-150"
                 >
-                  <History className="w-4 h-4" />
+                  <History className="w-4 h-4" aria-hidden="true" />
                   View Results
                 </AppLink>
                 <button
+                  type="button"
                   onClick={() => setShowConfirm(true)}
                   disabled={loading}
-                  className="inline-flex items-center gap-2 rounded-xl bg-zinc-800 border border-zinc-700 px-5 py-2.5 font-semibold text-zinc-300 hover:bg-zinc-700 transition-smooth disabled:opacity-50 hover:scale-105"
+                  className="inline-flex items-center gap-2 rounded-lg bg-zinc-800 border border-zinc-700 px-4 py-2.5 text-sm font-semibold text-zinc-200 hover:bg-zinc-700 transition-colors duration-150 disabled:opacity-50"
                 >
-                  <LogOut className="w-4 h-4" />
+                  <LogOut className="w-4 h-4" aria-hidden="true" />
                   {loading ? 'Signing out...' : 'Sign Out'}
                 </button>
               </div>
             </div>
 
-            <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              <div className="group rounded-2xl border border-zinc-700/60 bg-zinc-900/40 p-5 transition-smooth hover:border-yellow-500/60 hover:bg-zinc-900/70 hover:scale-105">
-                <div className="flex items-center gap-3 text-zinc-400 text-sm">
-                  <UserIcon className="w-4 h-4 text-zinc-500" />
+            <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="rounded-xl border border-zinc-700/60 bg-zinc-900/50 p-4">
+                <div className="flex items-center gap-2 text-zinc-400 text-xs font-medium">
+                  <UserIcon className="w-4 h-4 text-zinc-400" aria-hidden="true" />
                   Username
                 </div>
-                <p className="mt-2 text-lg font-semibold text-zinc-100">{username}</p>
+                <p className="mt-2 text-base font-semibold text-zinc-100">{username}</p>
               </div>
-              <div className="group rounded-2xl border border-zinc-700/60 bg-zinc-900/40 p-5 transition-smooth hover:border-yellow-500/60 hover:bg-zinc-900/70 hover:scale-105">
-                <div className="flex items-center gap-3 text-zinc-400 text-sm">
-                  <Mail className="w-4 h-4 text-zinc-500" />
+              <div className="rounded-xl border border-zinc-700/60 bg-zinc-900/50 p-4">
+                <div className="flex items-center gap-2 text-zinc-400 text-xs font-medium">
+                  <Mail className="w-4 h-4 text-zinc-400" aria-hidden="true" />
                   Email
                 </div>
-                <p className="mt-2 text-lg font-mono text-zinc-200 break-all">{email}</p>
+                <p className="mt-2 text-sm font-mono text-zinc-200 break-all">{email}</p>
               </div>
-              <div className="group rounded-2xl border border-zinc-700/60 bg-zinc-900/40 p-5 transition-smooth hover:border-yellow-500/60 hover:bg-zinc-900/70 hover:scale-105">
-                <div className="flex items-center gap-3 text-zinc-400 text-sm">
-                  <CalendarDays className="w-4 h-4 text-zinc-500" />
+              <div className="rounded-xl border border-zinc-700/60 bg-zinc-900/50 p-4">
+                <div className="flex items-center gap-2 text-zinc-400 text-xs font-medium">
+                  <CalendarDays className="w-4 h-4 text-zinc-400" aria-hidden="true" />
                   Account ID
                 </div>
                 <p className="mt-2 text-xs font-mono text-zinc-400 break-all">{user.id}</p>
               </div>
-              <div className="group rounded-2xl border border-zinc-700/60 bg-zinc-900/40 p-5 transition-smooth hover:border-yellow-500/60 hover:bg-zinc-900/70 hover:scale-105">
-                <div className="flex items-center gap-3 text-zinc-400 text-sm">
+              <div className="rounded-xl border border-zinc-700/60 bg-zinc-900/50 p-4">
+                <div className="flex items-center gap-2 text-zinc-400 text-xs font-medium">
                   {user.email_confirmed_at ? (
-                    <ShieldCheck className="w-4 h-4 text-green-400" />
+                    <ShieldCheck className="w-4 h-4 text-green-400" aria-hidden="true" />
                   ) : (
-                    <ShieldAlert className="w-4 h-4 text-yellow-400" />
+                    <ShieldAlert className="w-4 h-4 text-yellow-400" aria-hidden="true" />
                   )}
                   Email Status
                 </div>
                 <p
-                  className={`mt-2 text-lg font-semibold ${user.email_confirmed_at ? 'text-green-400' : 'text-yellow-300'}`}
+                  className={`mt-2 text-base font-semibold ${user.email_confirmed_at ? 'text-green-400' : 'text-yellow-300'}`}
                 >
                   {user.email_confirmed_at ? 'Verified' : 'Not Verified'}
                 </p>
@@ -191,128 +195,136 @@ export default function AccountClient({ user }: AccountClientProps) {
             </div>
           </section>
 
-          {/* Confirmation toast (simple) */}
-          {showConfirm && (
-            <div className="fixed right-6 bottom-6 z-50 w-[320px] rounded-xl bg-zinc-900/95 border border-zinc-700/60 p-4 shadow-lg animate-scaleIn">
-              <div className="flex items-start gap-3">
-                <div className="flex-1">
-                  <p className="text-sm font-semibold text-zinc-100">Confirm sign out</p>
-                  <p className="text-xs text-zinc-400 mt-1">Are you sure you want to sign out?</p>
-                </div>
-                <div className="flex items-center gap-2">
-                  <button
-                    onClick={() => setShowConfirm(false)}
-                    className="px-3 py-1 rounded-md bg-zinc-800 text-zinc-300 text-sm hover:bg-zinc-700 transition-smooth"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    onClick={handleSignOut}
-                    disabled={loading}
-                    className="px-3 py-1 rounded-md bg-yellow-500 text-zinc-900 text-sm font-semibold hover:bg-yellow-400 transition-smooth disabled:opacity-60"
-                  >
-                    {loading ? 'Signing out...' : 'Sign out'}
-                  </button>
-                </div>
-              </div>
+          <Modal
+            open={showConfirm}
+            onClose={() => setShowConfirm(false)}
+            title="Confirm sign out"
+            description="Are you sure you want to sign out of your account?"
+          >
+            <div className="flex items-center justify-end gap-3">
+              <button
+                type="button"
+                onClick={() => setShowConfirm(false)}
+                disabled={loading}
+                className="px-4 py-2 rounded-lg bg-zinc-800 border border-zinc-700 text-zinc-200 text-sm font-medium hover:bg-zinc-700 transition-colors duration-150 disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleSignOut}
+                disabled={loading}
+                className="px-4 py-2 rounded-lg bg-yellow-500 text-zinc-950 text-sm font-semibold hover:bg-yellow-400 transition-colors duration-150 disabled:opacity-60 wr-accent-bg"
+              >
+                {loading ? 'Signing out...' : 'Sign out'}
+              </button>
             </div>
-          )}
+          </Modal>
 
-          {/* Small ephemeral toast */}
           {showToast && (
             <div
-              className="fixed right-6 bottom-6 z-50 w-[220px] rounded-lg p-3 shadow-lg animate-scaleIn"
-              style={{
-                background:
-                  showToast.type === 'success' ? 'rgba(34,197,94,0.08)' : 'rgba(239,68,68,0.08)',
-                border: '1px solid rgba(255,255,255,0.04)',
-              }}
+              role="status"
+              aria-live="polite"
+              className={`fixed right-4 bottom-20 z-50 max-w-xs rounded-xl border px-4 py-3 text-sm font-medium shadow-lg ${
+                showToast.type === 'success'
+                  ? 'border-green-500/40 bg-zinc-900 text-green-300'
+                  : 'border-red-500/40 bg-zinc-900 text-red-300'
+              }`}
             >
-              <div className="text-sm font-medium text-zinc-100">{showToast.message}</div>
+              {showToast.message}
             </div>
           )}
 
-          <section className="bg-zinc-800/60 border border-zinc-700/50 rounded-3xl backdrop-blur-sm p-8 lg:p-10 shadow-[0_20px_60px_-30px_rgba(0,0,0,0.6)] animate-slideInUp animation-delay-100">
-            <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-6 mb-8">
+          <section className="bg-zinc-800/60 border border-zinc-700/60 rounded-xl p-6 lg:p-8 wr-surface">
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-6">
               <div>
-                <p className="text-sm uppercase tracking-[0.3em] text-zinc-500">Performance</p>
-                <h2 className="mt-2 text-2xl font-bold text-zinc-50">Your Typing Stats</h2>
-                <p className="text-zinc-400 mt-1">Lifetime insights from your WordRush sessions</p>
+                <p className="text-xs font-medium uppercase tracking-wider text-zinc-400">
+                  Performance
+                </p>
+                <h2 className="mt-1 text-2xl font-bold text-zinc-100">Your Typing Stats</h2>
+                <p className="text-zinc-400 text-sm mt-1">
+                  Lifetime insights from your WordRush sessions
+                </p>
               </div>
               <button
+                type="button"
                 onClick={loadStats}
-                className="self-start inline-flex items-center gap-2 text-sm font-medium text-zinc-300 hover:text-zinc-100 transition-smooth"
+                className="self-start inline-flex items-center gap-2 rounded-lg border border-zinc-700 px-3.5 py-2 text-sm font-medium text-zinc-200 hover:bg-zinc-800 transition-colors duration-150"
               >
                 Refresh stats
-                <ArrowRight className="w-4 h-4" />
+                <ArrowRight className="w-4 h-4" aria-hidden="true" />
               </button>
             </div>
 
             {loadingStats ? (
-              <div className="flex flex-col items-center justify-center py-16 text-zinc-400 animate-fadeIn">
-                <div className="h-12 w-12 border-2 border-zinc-700 border-t-yellow-500 rounded-full animate-spin" />
+              <div className="flex flex-col items-center justify-center py-16 text-zinc-400">
+                <div className="h-10 w-10 border-2 border-zinc-700 border-t-yellow-500 rounded-full animate-spin" />
                 <p className="mt-4 text-sm">Crunching numbers...</p>
               </div>
             ) : stats && stats.totalTests > 0 ? (
               <>
                 <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
-                  <div className="rounded-2xl border border-zinc-700/60 bg-zinc-900/50 p-6 transition-smooth hover:scale-105 animate-slideInUp">
-                    <div className="flex items-center justify-between text-sm text-zinc-500">
+                  <div className="rounded-xl border border-zinc-700/60 bg-zinc-900/50 p-5">
+                    <div className="flex items-center justify-between text-xs font-medium text-zinc-400">
                       Total Tests
-                      <Activity className="w-4 h-4 text-zinc-600" />
+                      <Activity className="w-4 h-4 text-zinc-400" aria-hidden="true" />
                     </div>
-                    <p className="mt-3 text-3xl font-bold text-zinc-50">{stats.totalTests}</p>
-                    <p className="text-xs text-zinc-500 mt-1">Sessions recorded</p>
+                    <p className="mt-2.5 text-3xl font-bold text-zinc-100 tabular-nums">
+                      {stats.totalTests}
+                    </p>
+                    <p className="text-xs text-zinc-400 mt-1">Sessions recorded</p>
                   </div>
-                  <div className="rounded-2xl border border-zinc-700/60 bg-gradient-to-br from-purple-900/30 to-blue-900/30 p-6 transition-smooth hover:scale-105 animate-slideInUp animation-delay-50">
-                    <div className="flex items-center justify-between text-sm text-zinc-500">
+                  <div className="rounded-xl border border-yellow-500/30 bg-yellow-500/5 p-5">
+                    <div className="flex items-center justify-between text-xs font-medium text-zinc-400">
                       ELO Rating
-                      <Trophy className="w-4 h-4 text-purple-400" />
+                      <Trophy className="w-4 h-4 text-yellow-400" aria-hidden="true" />
                     </div>
-                    <p className="mt-3 text-3xl font-bold text-purple-400">
+                    <p className="mt-2.5 text-3xl font-bold text-yellow-400 tabular-nums">
                       {profile?.elo_rating ?? 1000}
                     </p>
-                    <p className="text-xs text-zinc-500 mt-1">Ranked multiplayer</p>
+                    <p className="text-xs text-zinc-400 mt-1">Ranked multiplayer</p>
                   </div>
-                  <div className="rounded-2xl border border-zinc-700/60 bg-zinc-900/50 p-6 transition-smooth hover:scale-105 animate-slideInUp animation-delay-100">
-                    <div className="flex items-center justify-between text-sm text-zinc-500">
+                  <div className="rounded-xl border border-zinc-700/60 bg-zinc-900/50 p-5">
+                    <div className="flex items-center justify-between text-xs font-medium text-zinc-400">
                       Average WPM
-                      <Zap className="w-4 h-4 text-yellow-400" />
+                      <Zap className="w-4 h-4 text-yellow-400" aria-hidden="true" />
                     </div>
-                    <p className="mt-3 text-3xl font-bold text-yellow-400">{stats.averageWpm}</p>
-                    <p className="text-xs text-zinc-500 mt-1">Across all durations</p>
+                    <p className="mt-2.5 text-3xl font-bold text-yellow-400 tabular-nums">
+                      {stats.averageWpm}
+                    </p>
+                    <p className="text-xs text-zinc-400 mt-1">Across all durations</p>
                   </div>
-                  <div className="rounded-2xl border border-zinc-700/60 bg-zinc-900/50 p-6 transition-smooth hover:scale-105 animate-slideInUp animation-delay-200">
-                    <div className="flex items-center justify-between text-sm text-zinc-500">
+                  <div className="rounded-xl border border-zinc-700/60 bg-zinc-900/50 p-5">
+                    <div className="flex items-center justify-between text-xs font-medium text-zinc-400">
                       Average Accuracy
-                      <Target className="w-4 h-4 text-green-400" />
+                      <Target className="w-4 h-4 text-green-400" aria-hidden="true" />
                     </div>
-                    <p className="mt-3 text-3xl font-bold text-green-400">
+                    <p className="mt-2.5 text-3xl font-bold text-green-400 tabular-nums">
                       {stats.averageAccuracy}%
                     </p>
-                    <p className="text-xs text-zinc-500 mt-1">Precision matters</p>
+                    <p className="text-xs text-zinc-400 mt-1">Precision matters</p>
                   </div>
-                  <div className="rounded-2xl border border-zinc-700/60 bg-zinc-900/50 p-6 transition-smooth hover:scale-105 animate-slideInUp animation-delay-300">
-                    <div className="flex items-center justify-between text-sm text-zinc-500">
+                  <div className="rounded-xl border border-zinc-700/60 bg-zinc-900/50 p-5">
+                    <div className="flex items-center justify-between text-xs font-medium text-zinc-400">
                       Personal Best
-                      <History className="w-4 h-4 text-purple-400" />
+                      <History className="w-4 h-4 text-yellow-400" aria-hidden="true" />
                     </div>
-                    <p className="mt-3 text-3xl font-bold text-purple-400">{stats.highestWpm}</p>
-                    <p className="text-xs text-zinc-500 mt-1">Highest recorded WPM</p>
+                    <p className="mt-2.5 text-3xl font-bold text-zinc-100 tabular-nums">
+                      {stats.highestWpm}
+                    </p>
+                    <p className="text-xs text-zinc-400 mt-1">Highest recorded WPM</p>
                   </div>
                 </div>
 
-                {/* Activity Heatmap */}
-                <div className="mt-10 animate-fadeIn animation-delay-400">
-                  <h3 className="text-lg font-semibold text-zinc-200 mb-6">Activity Overview</h3>
-                  <div className="rounded-2xl border border-zinc-700/60 bg-zinc-900/50 p-6">
+                <div className="mt-8">
+                  <h3 className="text-lg font-semibold text-zinc-100 mb-4">Activity Overview</h3>
+                  <div className="rounded-xl border border-zinc-700/60 bg-zinc-900/50 p-5">
                     <ActivityHeatmap results={stats.allResults} />
                   </div>
                 </div>
 
-                {/* Performance Breakdown by Duration */}
-                <div className="mt-10 animate-fadeIn animation-delay-500">
-                  <h3 className="text-lg font-semibold text-zinc-200 mb-4">
+                <div className="mt-8">
+                  <h3 className="text-lg font-semibold text-zinc-100 mb-4">
                     Performance by Duration
                   </h3>
                   <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -338,24 +350,24 @@ export default function AccountClient({ user }: AccountClientProps) {
                       return (
                         <div
                           key={duration}
-                          className="rounded-2xl border border-zinc-700/60 bg-zinc-900/50 p-5"
+                          className="rounded-xl border border-zinc-700/60 bg-zinc-900/50 p-5 tabular-nums"
                         >
-                          <div className="text-xs uppercase tracking-[0.3em] text-zinc-500 mb-3">
+                          <div className="text-xs font-medium uppercase tracking-wider text-zinc-400 mb-3">
                             {duration} seconds
                           </div>
-                          <div className="space-y-3">
+                          <div className="space-y-2.5">
                             <div>
-                              <div className="text-xs text-zinc-500">Tests</div>
+                              <div className="text-xs text-zinc-400">Tests</div>
                               <div className="text-2xl font-semibold text-zinc-100">
                                 {testsForDuration.length}
                               </div>
                             </div>
                             <div>
-                              <div className="text-xs text-zinc-500">Avg WPM</div>
+                              <div className="text-xs text-zinc-400">Avg WPM</div>
                               <div className="text-xl font-semibold text-yellow-400">{avgWpm}</div>
                             </div>
                             <div>
-                              <div className="text-xs text-zinc-500">Avg Accuracy</div>
+                              <div className="text-xs text-zinc-400">Avg Accuracy</div>
                               <div className="text-lg font-semibold text-green-400">
                                 {avgAccuracy}%
                               </div>
@@ -368,33 +380,35 @@ export default function AccountClient({ user }: AccountClientProps) {
                 </div>
 
                 {stats.recentTests.length > 0 && (
-                  <div className="mt-10 animate-fadeIn animation-delay-600">
-                    <h3 className="text-lg font-semibold text-zinc-200 mb-4">Recent Sessions</h3>
+                  <div className="mt-8">
+                    <h3 className="text-lg font-semibold text-zinc-100 mb-4">Recent Sessions</h3>
                     <div className="space-y-3">
                       {stats.recentTests.slice(0, 4).map((result) => (
                         <div
                           key={result.id}
-                          className="grid grid-cols-1 sm:grid-cols-4 items-center gap-4 rounded-2xl border border-zinc-700/50 bg-zinc-900/50 px-5 py-4 transition-smooth hover:scale-[1.02]"
+                          className="grid grid-cols-1 sm:grid-cols-4 items-center gap-3 rounded-xl border border-zinc-700/60 bg-zinc-900/50 px-5 py-4 tabular-nums"
                         >
                           <div>
-                            <p className="text-xs uppercase tracking-[0.25em] text-zinc-500">WPM</p>
+                            <p className="text-xs font-medium uppercase tracking-wider text-zinc-400">
+                              WPM
+                            </p>
                             <p className="text-2xl font-semibold text-yellow-400">{result.wpm}</p>
                           </div>
                           <div>
-                            <p className="text-xs uppercase tracking-[0.25em] text-zinc-500">
+                            <p className="text-xs font-medium uppercase tracking-wider text-zinc-400">
                               Accuracy
                             </p>
                             <p className="text-lg font-medium text-green-400">{result.accuracy}%</p>
                           </div>
                           <div>
-                            <p className="text-xs uppercase tracking-[0.25em] text-zinc-500">
+                            <p className="text-xs font-medium uppercase tracking-wider text-zinc-400">
                               Session
                             </p>
-                            <p className="text-sm text-zinc-300">
+                            <p className="text-sm text-zinc-200">
                               {result.duration}s • {result.theme}
                             </p>
                           </div>
-                          <div className="text-sm text-zinc-500 justify-self-end">
+                          <div className="text-sm text-zinc-400 sm:justify-self-end">
                             {new Date(result.created_at).toLocaleString()}
                           </div>
                         </div>
@@ -403,53 +417,54 @@ export default function AccountClient({ user }: AccountClientProps) {
                     <AppLink
                       href="/results"
                       loadingMessage="Opening full history…"
-                      className="mt-4 inline-flex items-center gap-2 text-sm font-medium text-zinc-300 hover:text-zinc-100 transition-smooth"
+                      className="mt-4 inline-flex items-center gap-2 text-sm font-medium text-zinc-200 hover:text-yellow-400 transition-colors duration-150"
                     >
                       View full history
-                      <ArrowRight className="w-4 h-4" />
+                      <ArrowRight className="w-4 h-4" aria-hidden="true" />
                     </AppLink>
                   </div>
                 )}
               </>
             ) : (
-              <div className="flex flex-col items-center justify-center py-16 text-center text-zinc-400 animate-fadeIn">
-                <Activity className="w-12 h-12 text-zinc-600" />
+              <div className="flex flex-col items-center justify-center py-16 text-center text-zinc-400">
+                <Activity className="w-10 h-10 text-zinc-400" aria-hidden="true" />
                 <p className="mt-4 text-sm">Start taking tests to unlock your statistics.</p>
                 <AppLink
-                  href="/?mode=singleplayer"
+                  href="/"
                   loadingMessage="Loading typing test…"
-                  className="mt-6 inline-flex items-center gap-2 rounded-xl bg-yellow-500/90 text-zinc-900 px-6 py-2.5 font-semibold hover:bg-yellow-400 transition-smooth hover:scale-105"
+                  className="mt-5 inline-flex items-center gap-2 rounded-lg bg-yellow-500 text-zinc-950 px-5 py-2.5 text-sm font-semibold hover:bg-yellow-400 transition-colors duration-150 wr-accent-bg"
                 >
-                  <Zap className="w-4 h-4" />
+                  <Zap className="w-4 h-4" aria-hidden="true" />
                   Take your first test
                 </AppLink>
               </div>
             )}
           </section>
 
-          {/* Multiplayer Stats Section */}
           {profile && (
-            <section className="bg-zinc-800/60 border border-zinc-700/50 rounded-3xl backdrop-blur-sm p-8 lg:p-10 shadow-[0_20px_60px_-30px_rgba(0,0,0,0.6)] animate-slideInUp animation-delay-200">
-              <div className="flex items-center gap-3 mb-8">
-                <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-purple-500/20 to-blue-500/20 flex items-center justify-center border border-purple-500/20">
-                  <Swords className="w-6 h-6 text-purple-400" />
+            <section className="bg-zinc-800/60 border border-zinc-700/60 rounded-xl p-6 lg:p-8 wr-surface">
+              <div className="flex items-center gap-3 mb-6">
+                <div className="w-11 h-11 rounded-xl bg-yellow-500/15 flex items-center justify-center border border-yellow-500/30">
+                  <Swords className="w-5 h-5 text-yellow-400" aria-hidden="true" />
                 </div>
                 <div>
-                  <p className="text-sm uppercase tracking-[0.3em] text-zinc-500">Multiplayer</p>
-                  <h2 className="text-2xl font-bold text-zinc-50">Ranked Stats</h2>
+                  <p className="text-xs font-medium uppercase tracking-wider text-zinc-400">
+                    Multiplayer
+                  </p>
+                  <h2 className="text-2xl font-bold text-zinc-100">Ranked Stats</h2>
                 </div>
               </div>
 
-              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
-                <div className="rounded-2xl border border-purple-500/20 bg-gradient-to-br from-purple-900/20 to-blue-900/20 p-6 transition-smooth hover:scale-105">
-                  <div className="flex items-center justify-between text-sm text-zinc-500">
+              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5 tabular-nums">
+                <div className="rounded-xl border border-yellow-500/30 bg-yellow-500/5 p-5">
+                  <div className="flex items-center justify-between text-xs font-medium text-zinc-400">
                     ELO Rating
-                    <Trophy className="w-4 h-4 text-purple-400" />
+                    <Trophy className="w-4 h-4 text-yellow-400" aria-hidden="true" />
                   </div>
-                  <p className="mt-3 text-4xl font-bold text-purple-400">
+                  <p className="mt-2.5 text-3xl font-bold text-yellow-400">
                     {profile.elo_rating ?? 1000}
                   </p>
-                  <p className="text-xs text-zinc-500 mt-1">
+                  <p className="text-xs text-zinc-400 mt-1">
                     {(profile.elo_rating ?? 1000) >= 1500
                       ? 'Expert'
                       : (profile.elo_rating ?? 1000) >= 1200
@@ -460,55 +475,55 @@ export default function AccountClient({ user }: AccountClientProps) {
                   </p>
                 </div>
 
-                <div className="rounded-2xl border border-zinc-700/60 bg-zinc-900/50 p-6 transition-smooth hover:scale-105">
-                  <div className="flex items-center justify-between text-sm text-zinc-500">
+                <div className="rounded-xl border border-zinc-700/60 bg-zinc-900/50 p-5">
+                  <div className="flex items-center justify-between text-xs font-medium text-zinc-400">
                     Matches Played
-                    <Swords className="w-4 h-4 text-zinc-600" />
+                    <Swords className="w-4 h-4 text-zinc-400" aria-hidden="true" />
                   </div>
-                  <p className="mt-3 text-3xl font-bold text-zinc-50">{matchesPlayed}</p>
-                  <p className="text-xs text-zinc-500 mt-1">
+                  <p className="mt-2.5 text-3xl font-bold text-zinc-100">{matchesPlayed}</p>
+                  <p className="text-xs text-zinc-400 mt-1">
                     {hasRankedMatches ? 'Total duels' : 'Play your first ranked match'}
                   </p>
                 </div>
 
-                <div className="rounded-2xl border border-green-500/20 bg-green-900/10 p-6 transition-smooth hover:scale-105">
-                  <div className="flex items-center justify-between text-sm text-zinc-500">
+                <div className="rounded-xl border border-green-500/25 bg-green-500/5 p-5">
+                  <div className="flex items-center justify-between text-xs font-medium text-zinc-400">
                     Wins
-                    <Trophy className="w-4 h-4 text-green-400" />
+                    <Trophy className="w-4 h-4 text-green-400" aria-hidden="true" />
                   </div>
-                  <p className="mt-3 text-3xl font-bold text-green-400">{rankedWins}</p>
-                  <p className="text-xs text-zinc-500 mt-1">
+                  <p className="mt-2.5 text-3xl font-bold text-green-400">{rankedWins}</p>
+                  <p className="text-xs text-zinc-400 mt-1">
                     {hasRankedMatches ? `${winRate}% win rate` : 'No matches yet'}
                   </p>
                 </div>
 
-                <div className="rounded-2xl border border-red-500/20 bg-red-900/10 p-6 transition-smooth hover:scale-105">
-                  <div className="flex items-center justify-between text-sm text-zinc-500">
+                <div className="rounded-xl border border-red-500/25 bg-red-500/5 p-5">
+                  <div className="flex items-center justify-between text-xs font-medium text-zinc-400">
                     Losses
-                    <Target className="w-4 h-4 text-red-400" />
+                    <Target className="w-4 h-4 text-red-400" aria-hidden="true" />
                   </div>
-                  <p className="mt-3 text-3xl font-bold text-red-400">{rankedLosses}</p>
-                  <p className="text-xs text-zinc-500 mt-1">Keep improving</p>
+                  <p className="mt-2.5 text-3xl font-bold text-red-400">{rankedLosses}</p>
+                  <p className="text-xs text-zinc-400 mt-1">Keep improving</p>
                 </div>
 
-                <div className="rounded-2xl border border-yellow-500/20 bg-yellow-900/10 p-6 transition-smooth hover:scale-105">
-                  <div className="flex items-center justify-between text-sm text-zinc-500">
+                <div className="rounded-xl border border-zinc-700/60 bg-zinc-900/50 p-5">
+                  <div className="flex items-center justify-between text-xs font-medium text-zinc-400">
                     Draws
-                    <Activity className="w-4 h-4 text-yellow-400" />
+                    <Activity className="w-4 h-4 text-yellow-400" aria-hidden="true" />
                   </div>
-                  <p className="mt-3 text-3xl font-bold text-yellow-400">{rankedDraws}</p>
-                  <p className="text-xs text-zinc-500 mt-1">Close matches</p>
+                  <p className="mt-2.5 text-3xl font-bold text-yellow-400">{rankedDraws}</p>
+                  <p className="text-xs text-zinc-400 mt-1">Close matches</p>
                 </div>
               </div>
 
               {profile.last_ranked_at && (
-                <div className="mt-6 text-xs text-zinc-500">
+                <div className="mt-5 text-xs text-zinc-400">
                   Last ranked match: {new Date(profile.last_ranked_at).toLocaleString()}
                 </div>
               )}
 
               {!hasRankedMatches && (
-                <p className="mt-6 text-sm text-zinc-400">
+                <p className="mt-5 text-sm text-zinc-400">
                   Jump into a ranked match to begin tracking your competitive progress.
                 </p>
               )}
@@ -516,9 +531,9 @@ export default function AccountClient({ user }: AccountClientProps) {
               <AppLink
                 href="/multiplayer"
                 loadingMessage="Loading multiplayer…"
-                className="mt-6 inline-flex items-center gap-2 rounded-xl bg-purple-500/90 text-white px-5 py-2.5 font-semibold hover:bg-purple-400 transition-smooth shadow-lg shadow-purple-500/20"
+                className="mt-5 inline-flex items-center gap-2 rounded-lg bg-yellow-500 text-zinc-950 px-5 py-2.5 text-sm font-semibold hover:bg-yellow-400 transition-colors duration-150 wr-accent-bg"
               >
-                <Swords className="w-4 h-4" />
+                <Swords className="w-4 h-4" aria-hidden="true" />
                 Play Ranked Match
               </AppLink>
             </section>

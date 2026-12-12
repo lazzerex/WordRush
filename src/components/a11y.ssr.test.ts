@@ -1,0 +1,154 @@
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { describe, expect, it, vi } from 'vitest';
+
+vi.mock('next/dynamic', () => ({
+  default: () => () => React.createElement('div', { 'data-testid': 'typing-test' }),
+}));
+
+vi.mock('next/navigation', () => ({
+  usePathname: () => '/',
+  useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
+}));
+
+vi.mock('@/components/SupabaseProvider', () => ({
+  useSupabase: () => ({ supabase: null, isInitialized: false }),
+}));
+
+vi.mock('@/components/OnlinePlayersCounter', () => ({
+  default: () => null,
+}));
+
+vi.mock('@/components/AppLink', () => ({
+  default: ({
+    href,
+    children,
+    className,
+    'aria-current': ariaCurrent,
+  }: {
+    href: string;
+    children: React.ReactNode;
+    className?: string;
+    'aria-current'?: 'page' | 'step' | 'location' | 'date' | 'time' | boolean;
+  }) => React.createElement('a', { href, className, 'aria-current': ariaCurrent }, children),
+}));
+
+import HomeClient from '@/app/HomeClient';
+import ChatBox from './ChatBox';
+import Dock from './Dock';
+import Navigation from './Navigation';
+import Modal from './ui/Modal';
+
+function assertEveryButtonHasAccessibleName(html: string) {
+  const buttonRegex = /<button\b([^>]*)>([\s\S]*?)<\/button>/gi;
+  let match = buttonRegex.exec(html);
+  while (match !== null) {
+    const attrs = match[1];
+    const innerText = match[2].replace(/<[^>]+>/g, '').trim();
+    const ariaLabelMatch = attrs.match(/aria-label="([^"]+)"/i);
+    const hasAccessibleName = Boolean(
+      (ariaLabelMatch && ariaLabelMatch[1].trim().length > 0) || innerText.length > 0
+    );
+    expect(hasAccessibleName).toBe(true);
+    match = buttonRegex.exec(html);
+  }
+}
+
+describe('SSR accessibility invariants', () => {
+  it('renders HomeClient with exactly one h1 landmark and a Play 1v1 link', () => {
+    const html = renderToStaticMarkup(
+      React.createElement(HomeClient, { initialIsAuthenticated: false })
+    );
+    const h1Matches = html.match(/<h1[\s>]/gi) ?? [];
+    expect(h1Matches.length).toBe(1);
+    expect(html).toContain('<main');
+    expect(html).toContain('href="/multiplayer"');
+    expect(html).toContain('Play 1v1');
+    assertEveryButtonHasAccessibleName(html);
+  });
+
+  it('renders Navigation landmark without an h1 tag or unlabeled buttons', () => {
+    const html = renderToStaticMarkup(React.createElement(Navigation));
+    expect(html).toContain('<nav');
+    expect(html).toContain('aria-label="Primary navigation"');
+    expect(html).not.toMatch(/<h1[\s>]/i);
+    assertEveryButtonHasAccessibleName(html);
+  });
+
+  it('renders Dock as a toolbar of native buttons with non-focusable dividers', () => {
+    const html = renderToStaticMarkup(
+      React.createElement(Dock, {
+        items: [
+          {
+            icon: React.createElement('span', null, 'S'),
+            label: 'Shop',
+            onClick: () => {},
+          },
+          { kind: 'divider' },
+          {
+            icon: React.createElement('span', null, '30s'),
+            label: '30 seconds',
+            active: true,
+            onClick: () => {},
+          },
+        ],
+      })
+    );
+
+    expect(html).toContain('role="toolbar"');
+    expect(html).not.toContain('aria-haspopup');
+    expect(html).not.toContain('role="button"');
+    const buttonMatches = html.match(/<button\b/gi) ?? [];
+    expect(buttonMatches.length).toBe(2);
+    expect(html).toContain('aria-label="Shop"');
+    expect(html).toContain('aria-label="30 seconds"');
+    expect(html).toContain('aria-pressed="true"');
+    assertEveryButtonHasAccessibleName(html);
+  });
+
+  it('renders ChatBox launcher with accessible name and zero unlabeled buttons', () => {
+    const html = renderToStaticMarkup(React.createElement(ChatBox));
+    expect(html).toContain('aria-label="Open live chat"');
+    expect(html).toContain('type="button"');
+    assertEveryButtonHasAccessibleName(html);
+  });
+
+  it('renders Modal using native dialog with ARIA labeling and labeled close button', () => {
+    const html = renderToStaticMarkup(
+      React.createElement(
+        Modal,
+        {
+          open: true,
+          onClose: () => {},
+          title: 'Delete Result',
+          description: 'This action cannot be undone.',
+        },
+        React.createElement('button', { type: 'button' }, 'Confirm')
+      )
+    );
+
+    expect(html).toContain('<dialog');
+    expect(html).toContain('aria-modal="true"');
+    expect(html).toContain('aria-labelledby=');
+    expect(html).toContain('aria-describedby=');
+    expect(html).toContain('Delete Result');
+    expect(html).toContain('aria-label="Close dialog"');
+    expect(html).not.toMatch(/<h1[\s>]/i);
+    assertEveryButtonHasAccessibleName(html);
+  });
+
+  it('renders nothing for Modal when closed', () => {
+    const html = renderToStaticMarkup(
+      React.createElement(
+        Modal,
+        {
+          open: false,
+          onClose: () => {},
+          title: 'Hidden',
+        },
+        React.createElement('p', null, 'Body')
+      )
+    );
+    expect(html).toBe('');
+  });
+});

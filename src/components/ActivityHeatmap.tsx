@@ -82,12 +82,12 @@ const ActivityHeatmap: React.FC<ActivityHeatmapProps> = ({ results }) => {
   }, [heatmapData]);
 
   const getColorIntensity = (count: number) => {
-    if (count === 0) return 'bg-zinc-800/50';
-    if (count === 1) return 'bg-cyan-900/60';
-    if (count === 2) return 'bg-cyan-700/70';
-    if (count === 3) return 'bg-cyan-600/80';
-    if (count >= 4) return 'bg-cyan-500';
-    return 'bg-zinc-800/50';
+    if (count === 0) return 'bg-zinc-800/70';
+    if (count === 1) return 'bg-yellow-500/25';
+    if (count === 2) return 'bg-yellow-500/50';
+    if (count === 3) return 'bg-yellow-500/75';
+    if (count >= 4) return 'bg-yellow-500';
+    return 'bg-zinc-800/70';
   };
 
   const months = useMemo(() => {
@@ -102,10 +102,13 @@ const ActivityHeatmap: React.FC<ActivityHeatmapProps> = ({ results }) => {
 
           if (month !== currentMonth) {
             currentMonth = month;
-            monthsArray.push({
-              name: date.toLocaleDateString('en-US', { month: 'short' }).toLowerCase(),
-              startWeek: weekIndex,
-            });
+            const prev = monthsArray[monthsArray.length - 1];
+            if (!prev || weekIndex - prev.startWeek >= 3) {
+              monthsArray.push({
+                name: date.toLocaleDateString('en-US', { month: 'short' }).toLowerCase(),
+                startWeek: weekIndex,
+              });
+            }
           }
         }
       });
@@ -133,69 +136,61 @@ const ActivityHeatmap: React.FC<ActivityHeatmapProps> = ({ results }) => {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-6 text-sm">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-6 text-sm tabular-nums">
           <div className="text-zinc-400">
-            <span className="text-zinc-200 font-semibold">{totalTests}</span> tests in the last year
+            <span className="text-zinc-100 font-semibold">{totalTests}</span> tests in the last year
           </div>
           <div className="text-zinc-400">
-            <span className="text-zinc-200 font-semibold">{maxStreak}</span> day streak
+            <span className="text-zinc-100 font-semibold">{maxStreak}</span> day streak
           </div>
         </div>
-        <div className="flex items-center gap-2 text-xs text-zinc-500">
+        <div className="flex items-center gap-2 text-xs text-zinc-400">
           <span>Less</span>
-          <div className="flex gap-1">
-            <div className="w-3 h-3 rounded-sm bg-zinc-800/50"></div>
-            <div className="w-3 h-3 rounded-sm bg-cyan-900/60"></div>
-            <div className="w-3 h-3 rounded-sm bg-cyan-700/70"></div>
-            <div className="w-3 h-3 rounded-sm bg-cyan-600/80"></div>
-            <div className="w-3 h-3 rounded-sm bg-cyan-500"></div>
+          <div className="flex gap-1" aria-hidden="true">
+            <div className="w-3 h-3 rounded-sm bg-zinc-800/70" />
+            <div className="w-3 h-3 rounded-sm bg-yellow-500/25" />
+            <div className="w-3 h-3 rounded-sm bg-yellow-500/50" />
+            <div className="w-3 h-3 rounded-sm bg-yellow-500/75" />
+            <div className="w-3 h-3 rounded-sm bg-yellow-500" />
           </div>
           <span>More</span>
         </div>
       </div>
 
       <div className="overflow-x-auto pb-2">
-        <div className="inline-block min-w-full">
-          {/* Month labels */}
-          <div className="flex gap-[3px] mb-2 ml-8">
+        <div className="inline-block">
+          <div className="relative h-4 mb-1.5 ml-8">
             {months.map((month, index) => (
-              <div
-                key={index}
-                className="text-xs text-zinc-500"
-                style={{
-                  marginLeft:
-                    index === 0
-                      ? '0'
-                      : `${(month.startWeek - (months[index - 1]?.startWeek || 0)) * 13 - 20}px`,
-                  minWidth: '30px',
-                }}
+              <span
+                key={`${month.name}-${index}`}
+                className="absolute top-0 text-xs text-zinc-400"
+                style={{ left: `${month.startWeek * 13}px` }}
               >
                 {month.name}
-              </div>
+              </span>
             ))}
           </div>
 
           <div className="flex gap-[3px]">
-            {/* Day labels */}
-            <div className="flex flex-col gap-[3px] justify-around text-xs text-zinc-500 pr-2">
-              <div style={{ height: '10px' }}>mon</div>
-              <div style={{ height: '10px' }}></div>
-              <div style={{ height: '10px' }}>wed</div>
-              <div style={{ height: '10px' }}></div>
-              <div style={{ height: '10px' }}>fri</div>
-              <div style={{ height: '10px' }}></div>
+            <div className="flex flex-col gap-[3px] text-[10px] leading-[10px] text-zinc-400 pr-2 w-8">
+              <div className="h-[10px]" />
+              <div className="h-[10px]">mon</div>
+              <div className="h-[10px]" />
+              <div className="h-[10px]">wed</div>
+              <div className="h-[10px]" />
+              <div className="h-[10px]">fri</div>
+              <div className="h-[10px]" />
             </div>
 
-            {/* Heatmap grid */}
             {weeks.map((week, weekIndex) => (
               <div key={weekIndex} className="flex flex-col gap-[3px]">
                 {week.map((day, dayIndex) => (
                   <div
                     key={dayIndex}
-                    className={`w-[10px] h-[10px] rounded-sm transition-all duration-200 hover:ring-1 hover:ring-cyan-400 ${
+                    className={`w-[10px] h-[10px] rounded-sm transition-colors duration-150 hover:ring-1 hover:ring-yellow-400 ${
                       day.date ? getColorIntensity(day.count) : 'bg-transparent'
-                    } ${day.count > 0 ? 'cursor-pointer' : ''}`}
+                    }`}
                     title={
                       day.date && day.count > 0
                         ? `${day.count} test${day.count > 1 ? 's' : ''} on ${new Date(

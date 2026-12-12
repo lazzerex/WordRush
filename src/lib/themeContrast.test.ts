@@ -1,0 +1,137 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { getDefaultThemeVariables } from './theme';
+
+const GLOBALS_CSS_PATH = path.resolve(process.cwd(), 'src/app/globals.css');
+const DOCK_CSS_PATH = path.resolve(process.cwd(), 'src/components/Dock.css');
+
+function hexToRgb(hex: string): [number, number, number] {
+  const clean = hex.replace('#', '').trim();
+  if (clean.length !== 6) {
+    throw new Error(`Expected 6-digit hex color, got ${hex}`);
+  }
+  const value = Number.parseInt(clean, 16);
+  return [(value >> 16) & 255, (value >> 8) & 255, value & 255];
+}
+
+function relativeLuminance(hex: string): number {
+  const channels = hexToRgb(hex).map((channel) => {
+    const srgb = channel / 255;
+    return srgb <= 0.03928 ? srgb / 12.92 : ((srgb + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2];
+}
+
+function contrastRatio(foregroundHex: string, backgroundHex: string): number {
+  const l1 = relativeLuminance(foregroundHex);
+  const l2 = relativeLuminance(backgroundHex);
+  const lighter = Math.max(l1, l2);
+  const darker = Math.min(l1, l2);
+  return (lighter + 0.05) / (darker + 0.05);
+}
+
+function parseThemeTokens(css: string): Record<string, string> {
+  const themeMatch = css.match(/@theme\s*\{([\s\S]*?)\}/);
+  if (!themeMatch) {
+    throw new Error('Missing @theme block in globals.css');
+  }
+  const tokens: Record<string, string> = {};
+  const tokenRegex = /(--[a-z0-9-]+)\s*:\s*([^;]+);/gi;
+  let match = tokenRegex.exec(themeMatch[1]);
+  while (match !== null) {
+    tokens[match[1]] = match[2].trim();
+    match = tokenRegex.exec(themeMatch[1]);
+  }
+  return tokens;
+}
+
+describe('theme tokens and CSS accessibility contract', () => {
+  const globalsCss = readFileSync(GLOBALS_CSS_PATH, 'utf8');
+  const dockCss = readFileSync(DOCK_CSS_PATH, 'utf8');
+  const themeTokens = parseThemeTokens(globalsCss);
+  const defaultThemeVars = getDefaultThemeVariables();
+
+  it('places all @import statements before any CSS rules', () => {
+    const stripped = globalsCss.replace(/\/\*[\s\S]*?\*\//g, '').trim();
+    const firstNonImportLine = stripped
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter((line) => line.length > 0)
+      .findIndex((line) => !line.startsWith('@import '));
+    const lines = stripped
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter((line) => line.length > 0);
+    const laterImports = lines
+      .slice(firstNonImportLine)
+      .filter((line) => line.startsWith('@import '));
+    expect(laterImports).toEqual([]);
+  });
+
+  it('keeps default theme tokens synchronized between globals.css and theme.ts', () => {
+    for (const [token, expectedValue] of Object.entries(defaultThemeVars)) {
+      expect(themeTokens[token]).toBe(expectedValue);
+    }
+  });
+
+  it('meets WCAG AA (>= 4.5:1) contrast for default text and accent pairs', () => {
+    const bgPrimary = themeTokens['--color-bg-primary'];
+    const bgSecondary = themeTokens['--color-bg-secondary'];
+    const textPrimary = themeTokens['--color-text-primary'];
+    const textSecondary = themeTokens['--color-text-secondary'];
+    const textTertiary = themeTokens['--color-text-tertiary'];
+    const accentPrimary = themeTokens['--color-accent-primary'];
+    const accentForeground = themeTokens['--color-accent-foreground'];
+    const errorColor = themeTokens['--color-error'];
+
+    expect(contrastRatio(textPrimary, bgPrimary)).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio(textPrimary, bgSecondary)).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio(textSecondary, bgPrimary)).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio(textSecondary, bgSecondary)).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio(textTertiary, bgPrimary)).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio(textTertiary, bgSecondary)).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio(accentForeground, accentPrimary)).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio(errorColor, bgPrimary)).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it('has zero unresolved var(--color-*) references in globals.css and Dock.css', () => {
+    const combinedCss = `${globalsCss}\n${dockCss}`;
+    const referenced = new Set<string>();
+    const varRegex = /var\((--color-[a-z0-9-]+)\)/gi;
+    let match = varRegex.exec(combinedCss);
+    while (match !== null) {
+      referenced.add(match[1]);
+      match = varRegex.exec(combinedCss);
+    }
+    const unresolved = Array.from(referenced).filter((token) => !(token in themeTokens));
+    expect(unresolved).toEqual([]);
+  });
+
+  it('preserves visible :focus-visible outlines in globals.css and Dock.css', () => {
+    const focusBlock = globalsCss.match(/:focus-visible\s*\{([\s\S]*?)\}/);
+    expect(focusBlock).not.toBeNull();
+    expect(focusBlock?.[1]).toMatch(/outline\s*:\s*2px\s+solid/);
+    expect(focusBlock?.[1]).not.toMatch(/outline\s*:\s*none/);
+
+    const dockItemBlock = dockCss.match(/\.dock-item\s*\{([\s\S]*?)\}/);
+    expect(dockItemBlock).not.toBeNull();
+    expect(dockItemBlock?.[1]).not.toMatch(/outline\s*:\s*none/);
+
+    const dockFocusBlock = dockCss.match(/\.dock-item:focus-visible\s*\{([\s\S]*?)\}/);
+    expect(dockFocusBlock).not.toBeNull();
+    expect(dockFocusBlock?.[1]).toMatch(/outline\s*:\s*2px\s+solid/);
+
+    expect(dockCss).not.toContain('#060010');
+    expect(dockCss).not.toContain('#222');
+  });
+
+  it('disables motion cleanly under prefers-reduced-motion without re-enabling animations', () => {
+    const reducedMotionMatch = globalsCss.match(
+      /@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{([\s\S]*?)\n\}/
+    );
+    expect(reducedMotionMatch).not.toBeNull();
+    expect(reducedMotionMatch?.[1]).toContain('animation: none !important');
+    expect(reducedMotionMatch?.[1]).not.toContain('wrFadeMinimal');
+  });
+});

@@ -61,9 +61,15 @@ export default function OnlinePlayersCounter() {
   }
 
   return (
-    <div className="flex items-center gap-2 text-sm text-zinc-400">
-      <Users className="w-4 h-4" />
-      <span>{onlineCount === 1 ? '1 player is' : `${onlineCount} players are`} typing</span>
+    <div
+      className="flex items-center gap-1.5 text-xs sm:text-sm text-zinc-400 wr-text-secondary shrink-0"
+      aria-label={`${onlineCount} ${onlineCount === 1 ? 'player' : 'players'} typing`}
+    >
+      <Users className="w-3.5 h-3.5 sm:w-4 sm:h-4" aria-hidden="true" />
+      <span className="tabular-nums font-medium">{onlineCount}</span>
+      <span className="hidden md:inline">
+        {onlineCount === 1 ? 'player typing' : 'players typing'}
+      </span>
     </div>
   );
 }

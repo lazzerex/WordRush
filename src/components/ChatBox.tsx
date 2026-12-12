@@ -387,7 +387,26 @@ export default function ChatBox() {
     }
   };
 
-  const handleKeyPress = (e: React.KeyboardEvent) => {
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.stopPropagation();
+        setIsOpen(false);
+      }
+    };
+    window.addEventListener('keydown', handleEscape);
+    return () => {
+      window.removeEventListener('keydown', handleEscape);
+    };
+  }, [isOpen]);
+
+  const handleInputKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    e.stopPropagation();
+    if (e.key === 'Escape') {
+      setIsOpen(false);
+      return;
+    }
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
       sendMessage();
@@ -397,13 +416,15 @@ export default function ChatBox() {
   if (!isOpen) {
     return (
       <button
+        type="button"
         onClick={() => setIsOpen(true)}
-        className="fixed bottom-6 right-6 z-20 p-4 bg-yellow-500 hover:bg-yellow-400 rounded-full shadow-lg hover:scale-110 transition-all group"
+        className="fixed bottom-4 right-4 z-20 p-3.5 bg-yellow-500 hover:bg-yellow-400 rounded-full shadow-lg transition-colors duration-150"
         title="Open chat"
+        aria-label={unreadCount > 0 ? `Open live chat (${unreadCount} unread)` : 'Open live chat'}
       >
-        <MessageCircle className="w-6 h-6 text-zinc-900" />
+        <MessageCircle className="w-6 h-6 text-zinc-950" aria-hidden="true" />
         {unreadCount > 0 && (
-          <span className="absolute -top-1 -right-1 min-w-5 h-5 px-1 bg-red-500 text-white text-xs rounded-full flex items-center justify-center animate-pulse">
+          <span className="absolute -top-1 -right-1 min-w-5 h-5 px-1 bg-red-600 text-white text-xs font-semibold rounded-full flex items-center justify-center tabular-nums">
             {unreadCount > 9 ? '9+' : unreadCount}
           </span>
         )}
@@ -412,31 +433,34 @@ export default function ChatBox() {
   }
 
   return (
-    <div className="fixed bottom-6 right-6 z-20 w-96 h-[600px] bg-zinc-900 border border-zinc-700 rounded-2xl shadow-2xl flex flex-col">
-      {/* Header */}
-      <div className="flex items-center justify-between p-4 border-b border-zinc-700 bg-zinc-800/50">
+    <section
+      aria-label="Live chat"
+      className="fixed bottom-4 right-4 z-20 w-[calc(100vw-2rem)] sm:w-96 h-[min(560px,75vh)] max-h-[75vh] bg-zinc-900 border border-zinc-700 rounded-xl shadow-lg flex flex-col overflow-hidden"
+    >
+      <div className="flex items-center justify-between p-4 border-b border-zinc-700 bg-zinc-800/60">
         <div className="flex items-center gap-3">
-          <MessageCircle className="w-5 h-5 text-yellow-500" />
+          <MessageCircle className="w-5 h-5 text-yellow-500" aria-hidden="true" />
           <div>
-            <h3 className="font-semibold text-zinc-100">Live Chat</h3>
-            <p className="text-xs text-zinc-400 flex items-center gap-1">
-              <Users className="w-3 h-3" />
+            <h2 className="text-sm font-semibold text-zinc-100">Live Chat</h2>
+            <p className="text-xs text-zinc-400 flex items-center gap-1 tabular-nums">
+              <Users className="w-3 h-3" aria-hidden="true" />
               {userCount} online
             </p>
           </div>
         </div>
         <button
+          type="button"
           onClick={() => setIsOpen(false)}
-          className="p-2 hover:bg-zinc-700 rounded-lg transition"
+          aria-label="Close live chat"
+          className="p-2 hover:bg-zinc-700 rounded-lg transition-colors duration-150 text-zinc-400 hover:text-zinc-100"
         >
-          <X className="w-5 h-5 text-zinc-400" />
+          <X className="w-5 h-5" aria-hidden="true" />
         </button>
       </div>
 
-      {/* Signup incentive banner for guests (wait until auth resolved) */}
       {!authLoading && !user && (
-        <div className="p-3 bg-yellow-500/10 border-b border-yellow-500/20 text-xs text-yellow-400 flex items-start gap-2">
-          <Info className="w-4 h-4 flex-shrink-0 mt-0.5" />
+        <div className="p-3 bg-yellow-500/10 border-b border-yellow-500/20 text-xs text-yellow-300 flex items-start gap-2">
+          <Info className="w-4 h-4 flex-shrink-0 mt-0.5" aria-hidden="true" />
           <p>
             <strong>Sign up</strong> to keep your messages for 24 hours! Guest messages expire in 1
             hour.
@@ -444,8 +468,7 @@ export default function ChatBox() {
         </div>
       )}
 
-      {/* Messages area */}
-      <div className="flex-1 overflow-y-auto p-4 space-y-3">
+      <div className="flex-1 overflow-y-auto p-4 space-y-3 scrollbar-thin">
         {loading ? (
           <div className="flex items-center justify-center h-full">
             <div className="text-center">
@@ -454,11 +477,11 @@ export default function ChatBox() {
             </div>
           </div>
         ) : messages.length === 0 ? (
-          <div className="flex items-center justify-center h-full text-center text-zinc-500">
+          <div className="flex items-center justify-center h-full text-center text-zinc-400">
             <div>
-              <MessageCircle className="w-12 h-12 mx-auto mb-2 opacity-50" />
-              <p>No messages yet</p>
-              <p className="text-xs mt-1">Be the first to say hello!</p>
+              <MessageCircle className="w-10 h-10 mx-auto mb-2 opacity-50" aria-hidden="true" />
+              <p className="text-sm">No messages yet</p>
+              <p className="text-xs mt-1 text-zinc-500">Be the first to say hello!</p>
             </div>
           </div>
         ) : (
@@ -469,23 +492,23 @@ export default function ChatBox() {
             >
               <div className="flex items-center gap-2 text-xs">
                 <span
-                  className={`font-medium ${msg.is_guest ? 'text-zinc-500' : 'text-yellow-500'}`}
+                  className={`font-medium ${msg.is_guest ? 'text-zinc-400' : 'text-yellow-400'}`}
                 >
-                  {msg.is_guest && <Shield className="w-3 h-3 inline mr-1" />}
+                  {msg.is_guest && <Shield className="w-3 h-3 inline mr-1" aria-hidden="true" />}
                   {msg.username}
                 </span>
-                <span className="text-zinc-600" title={new Date(msg.created_at).toLocaleString()}>
-                  <Clock className="w-3 h-3 inline mr-0.5" />
+                <span className="text-zinc-400" title={new Date(msg.created_at).toLocaleString()}>
+                  <Clock className="w-3 h-3 inline mr-0.5" aria-hidden="true" />
                   {formatRelativeTime(msg.created_at)}
                 </span>
               </div>
               <div
-                className={`max-w-[80%] px-3 py-2 rounded-xl ${
+                className={`max-w-[85%] px-3 py-2 rounded-xl ${
                   isMyMessage(msg)
                     ? 'bg-yellow-500/20 border border-yellow-500/30 text-zinc-100'
                     : msg.is_guest
-                      ? 'bg-zinc-800 border border-zinc-700 text-zinc-300'
-                      : 'bg-zinc-800 border border-zinc-600 text-zinc-200'
+                      ? 'bg-zinc-800 border border-zinc-700 text-zinc-200'
+                      : 'bg-zinc-800 border border-zinc-600 text-zinc-100'
                 }`}
               >
                 <p className="text-sm break-words whitespace-pre-wrap">{msg.message}</p>
@@ -496,43 +519,48 @@ export default function ChatBox() {
         <div ref={messagesEndRef} />
       </div>
 
-      {/* Error display */}
       {error && (
-        <div className="px-4 py-2 bg-red-500/10 border-t border-red-500/20 text-red-400 text-xs flex items-center gap-2">
-          <AlertCircle className="w-4 h-4 flex-shrink-0" />
-          {error}
+        <div
+          role="alert"
+          className="px-4 py-2 bg-red-500/10 border-t border-red-500/20 text-red-300 text-xs flex items-center gap-2"
+        >
+          <AlertCircle className="w-4 h-4 flex-shrink-0" aria-hidden="true" />
+          <span>{error}</span>
         </div>
       )}
 
-      {/* Input area */}
-      <div className="p-4 border-t border-zinc-700 bg-zinc-800/50">
+      <div className="p-3 sm:p-4 border-t border-zinc-700 bg-zinc-800/60">
         <div className="flex gap-2">
           <input
             type="text"
+            aria-label="Chat message"
             value={inputMessage}
             onChange={(e) => setInputMessage(e.target.value)}
-            onKeyPress={handleKeyPress}
-            onKeyDown={(e) => e.stopPropagation()}
+            onKeyDown={handleInputKeyDown}
             onKeyUp={(e) => e.stopPropagation()}
             placeholder="Type a message..."
             disabled={sending}
             maxLength={500}
-            className="flex-1 px-3 py-2 bg-zinc-900 border border-zinc-700 rounded-lg text-zinc-100 text-sm placeholder-zinc-500 focus:outline-none focus:border-yellow-500/50 disabled:opacity-50"
+            className="flex-1 min-w-0 px-3 py-2 bg-zinc-900 border border-zinc-700 rounded-lg text-zinc-100 text-sm placeholder-zinc-400 focus:border-yellow-500/60 disabled:opacity-50"
           />
           <button
+            type="button"
             onClick={sendMessage}
             disabled={sending || !inputMessage.trim()}
-            className="px-4 py-2 bg-yellow-500 hover:bg-yellow-400 disabled:bg-zinc-700 disabled:cursor-not-allowed text-zinc-900 rounded-lg transition font-medium flex items-center gap-2"
+            aria-label="Send message"
+            className="px-3.5 py-2 bg-yellow-500 hover:bg-yellow-400 disabled:bg-zinc-700 disabled:text-zinc-400 disabled:cursor-not-allowed text-zinc-950 rounded-lg transition-colors duration-150 font-medium flex items-center justify-center shrink-0"
           >
             {sending ? (
-              <div className="w-4 h-4 border-2 border-zinc-900 border-t-transparent rounded-full animate-spin" />
+              <div className="w-4 h-4 border-2 border-zinc-950 border-t-transparent rounded-full animate-spin" />
             ) : (
-              <Send className="w-4 h-4" />
+              <Send className="w-4 h-4" aria-hidden="true" />
             )}
           </button>
         </div>
-        <p className="text-xs text-zinc-500 mt-2">{inputMessage.length}/500 characters</p>
+        <p className="text-xs text-zinc-400 mt-1.5 tabular-nums">
+          {inputMessage.length}/500 characters
+        </p>
       </div>
-    </div>
+    </section>
   );
 }

@@ -12,6 +12,7 @@ import {
   Coins,
   Shield,
   FileText,
+  Swords,
 } from 'lucide-react';
 import { COINS_EVENT, CoinsEventDetail } from '@/lib/ui-events';
 import AppLink from '@/components/AppLink';
@@ -96,11 +97,14 @@ export default function Navigation() {
 
   if (loading) {
     return (
-      <nav className="fixed top-0 left-0 right-0 z-50 bg-zinc-900/80 backdrop-blur-md border-b border-zinc-800">
-        <div className="max-w-7xl mx-auto px-6 py-4">
-          <div className="flex items-center justify-between">
-            <div className="h-8 w-32 bg-zinc-800 animate-pulse rounded"></div>
-            <div className="h-8 w-24 bg-zinc-800 animate-pulse rounded"></div>
+      <nav
+        aria-label="Primary navigation"
+        className="fixed top-0 left-0 right-0 z-50 bg-zinc-900/90 backdrop-blur-md border-b border-zinc-800 wr-elevated wr-border"
+      >
+        <div className="max-w-7xl mx-auto px-3 sm:px-6 py-3 sm:py-4">
+          <div className="flex items-center justify-between gap-2">
+            <div className="h-8 w-28 sm:w-32 bg-zinc-800 animate-pulse rounded-lg" />
+            <div className="h-8 w-24 bg-zinc-800 animate-pulse rounded-lg" />
           </div>
         </div>
       </nav>
@@ -108,45 +112,67 @@ export default function Navigation() {
   }
 
   return (
-    <nav className="fixed top-0 left-0 right-0 z-50 bg-zinc-900/80 backdrop-blur-md border-b border-zinc-800 wr-elevated wr-border">
-      <div className="max-w-7xl mx-auto px-6 py-4">
-        <div className="flex items-center justify-between">
-          {/* Logo & Online Counter */}
-          <div className="flex items-center gap-4">
+    <nav
+      aria-label="Primary navigation"
+      className="fixed top-0 left-0 right-0 z-50 bg-zinc-900/90 backdrop-blur-md border-b border-zinc-800 wr-elevated wr-border"
+    >
+      <div className="max-w-7xl mx-auto px-3 sm:px-6 py-3 sm:py-4">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 sm:gap-4 min-w-0">
             <AppLink
               href="/"
               loadingMessage="Loading typing test…"
-              className="flex items-center gap-2 group"
-              onClick={(e) => {
-                // If in singleplayer, trigger menu open event
-                if (typeof window !== 'undefined' && window.dispatchEvent) {
-                  window.dispatchEvent(new CustomEvent('wordrush:openMenu'));
-                }
-              }}
+              className="flex items-center gap-2 rounded-lg py-0.5 shrink-0"
             >
-              <Keyboard className="w-6 h-6 text-yellow-500 group-hover:scale-110 transition-transform" />
-              <h1 className="text-xl font-bold text-zinc-100 group-hover:text-yellow-500 transition-colors wr-text-primary">
-                WordRush
-              </h1>
+              <Keyboard
+                className="w-5 h-5 sm:w-6 sm:h-6 text-yellow-500 wr-accent"
+                aria-hidden="true"
+              />
+              <span className="text-lg sm:text-xl font-bold tracking-tight text-zinc-100 wr-text-primary">
+                Word<span className="text-yellow-500 wr-accent">Rush</span>
+              </span>
             </AppLink>
             <OnlinePlayersCounter />
           </div>
 
-          {/* Navigation Links */}
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1 sm:gap-2 shrink-0">
             {user && (
-              <div className="flex items-center gap-2 px-3 py-1.5 bg-yellow-500/10 border border-yellow-500/20 rounded-lg mr-2 wr-border">
-                <Coins className="w-4 h-4 text-yellow-500" />
-                <span className="text-sm font-bold text-yellow-500">{coins}</span>
+              <div
+                className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 bg-yellow-500/10 border border-yellow-500/20 rounded-lg sm:mr-1 wr-border"
+                aria-label={`${coins} coins`}
+              >
+                <Coins className="w-4 h-4 text-yellow-500 wr-accent" aria-hidden="true" />
+                <span className="text-xs sm:text-sm font-semibold text-yellow-500 wr-accent tabular-nums">
+                  {coins}
+                </span>
               </div>
             )}
 
             <AppLink
+              href="/multiplayer"
+              loadingMessage="Opening multiplayer…"
+              aria-current={pathname === '/multiplayer' ? 'page' : undefined}
+              className={`px-2.5 sm:px-3.5 py-2 transition-colors duration-150 font-medium text-sm flex items-center gap-2 rounded-lg hover:bg-zinc-800/60 ${
+                pathname === '/multiplayer'
+                  ? 'text-yellow-500 wr-accent bg-zinc-800/50'
+                  : 'text-zinc-400 hover:text-zinc-100 wr-text-secondary'
+              }`}
+            >
+              <Swords className="w-4 h-4" aria-hidden="true" />
+              <span className="sr-only sm:not-sr-only sm:inline">Multiplayer</span>
+            </AppLink>
+
+            <AppLink
               href="/leaderboard"
               loadingMessage="Fetching leaderboard…"
-              className="px-4 py-2 text-zinc-400 hover:text-yellow-500 transition-colors font-medium flex items-center gap-2 rounded-lg hover:bg-zinc-800/50 wr-text-secondary"
+              aria-current={pathname === '/leaderboard' ? 'page' : undefined}
+              className={`px-2.5 sm:px-3.5 py-2 transition-colors duration-150 font-medium text-sm flex items-center gap-2 rounded-lg hover:bg-zinc-800/60 ${
+                pathname === '/leaderboard'
+                  ? 'text-yellow-500 wr-accent bg-zinc-800/50'
+                  : 'text-zinc-400 hover:text-zinc-100 wr-text-secondary'
+              }`}
             >
-              <Trophy className="w-4 h-4" />
+              <Trophy className="w-4 h-4" aria-hidden="true" />
               <span className="sr-only sm:not-sr-only sm:inline">Leaderboard</span>
             </AppLink>
 
@@ -156,9 +182,10 @@ export default function Navigation() {
                   <AppLink
                     href="/admin"
                     loadingMessage="Loading admin dashboard…"
-                    className="px-4 py-2 text-yellow-400 hover:text-yellow-300 transition-colors font-medium flex items-center gap-2 rounded-lg hover:bg-yellow-500/10 border border-yellow-500/20"
+                    aria-current={pathname === '/admin' ? 'page' : undefined}
+                    className="px-2.5 sm:px-3.5 py-2 text-yellow-400 hover:text-yellow-300 transition-colors duration-150 font-medium text-sm flex items-center gap-2 rounded-lg hover:bg-yellow-500/10 border border-yellow-500/20"
                   >
-                    <Shield className="w-4 h-4" />
+                    <Shield className="w-4 h-4" aria-hidden="true" />
                     <span className="sr-only sm:not-sr-only sm:inline">Admin</span>
                   </AppLink>
                 )}
@@ -166,33 +193,36 @@ export default function Navigation() {
                   <AppLink
                     href="/api-docs"
                     loadingMessage="Loading API docs…"
-                    className="px-4 py-2 text-yellow-400 hover:text-yellow-300 transition-colors font-medium flex items-center gap-2 rounded-lg hover:bg-yellow-500/10 border border-yellow-500/20"
+                    aria-current={pathname === '/api-docs' ? 'page' : undefined}
+                    className="hidden md:flex px-3.5 py-2 text-yellow-400 hover:text-yellow-300 transition-colors duration-150 font-medium text-sm items-center gap-2 rounded-lg hover:bg-yellow-500/10 border border-yellow-500/20"
                   >
-                    <FileText className="w-4 h-4" />
-                    <span className="sr-only sm:not-sr-only sm:inline">API Docs</span>
+                    <FileText className="w-4 h-4" aria-hidden="true" />
+                    <span>API Docs</span>
                   </AppLink>
                 )}
-                <div className="hidden md:flex items-center gap-2 px-3 py-1.5 bg-zinc-800/50 rounded-lg wr-surface">
-                  <UserIcon className="w-4 h-4 text-zinc-500" />
-                  <span className="text-sm text-zinc-400 wr-text-secondary">
+                <div className="hidden lg:flex items-center gap-2 px-3 py-1.5 bg-zinc-800/50 rounded-lg wr-surface border wr-border">
+                  <UserIcon className="w-4 h-4 text-zinc-400" aria-hidden="true" />
+                  <span className="text-sm text-zinc-300 wr-text-secondary max-w-[120px] truncate">
                     {user.displayName}
                   </span>
                 </div>
                 <AppLink
                   href="/account"
                   loadingMessage="Opening account…"
-                  className="px-4 py-2 bg-zinc-800 text-zinc-200 rounded-lg hover:bg-zinc-700 transition-all font-medium flex items-center gap-2 wr-surface"
+                  aria-current={pathname === '/account' ? 'page' : undefined}
+                  className="px-2.5 sm:px-3.5 py-2 bg-zinc-800 text-zinc-200 rounded-lg hover:bg-zinc-700 transition-colors duration-150 font-medium text-sm flex items-center gap-2 wr-surface border wr-border"
                 >
-                  <UserIcon className="w-4 h-4" />
+                  <UserIcon className="w-4 h-4" aria-hidden="true" />
                   <span className="sr-only sm:not-sr-only sm:inline">Account</span>
                 </AppLink>
                 <button
+                  type="button"
                   onClick={handleSignOut}
-                  className="p-2 text-zinc-400 hover:text-red-400 transition-colors rounded-lg hover:bg-zinc-800/50 wr-text-secondary"
+                  className="p-2 text-zinc-400 hover:text-red-400 transition-colors duration-150 rounded-lg hover:bg-zinc-800/60 wr-text-secondary"
                   title="Sign Out"
                   aria-label="Sign out"
                 >
-                  <LogOut className="w-4 h-4" />
+                  <LogOut className="w-4 h-4" aria-hidden="true" />
                 </button>
               </>
             ) : (
@@ -200,17 +230,17 @@ export default function Navigation() {
                 <AppLink
                   href={`/login${pathname && pathname !== '/login' && pathname !== '/register' ? `?returnTo=${encodeURIComponent(pathname)}` : ''}`}
                   loadingMessage="Loading login…"
-                  className="px-4 py-2 text-zinc-400 hover:text-zinc-200 transition-colors font-medium flex items-center gap-2 rounded-lg hover:bg-zinc-800/50 wr-text-secondary"
+                  className="px-2.5 sm:px-3.5 py-2 text-zinc-400 hover:text-zinc-100 transition-colors duration-150 font-medium text-sm flex items-center gap-2 rounded-lg hover:bg-zinc-800/60 wr-text-secondary"
                 >
-                  <LogIn className="w-4 h-4" />
+                  <LogIn className="w-4 h-4" aria-hidden="true" />
                   <span className="sr-only sm:not-sr-only sm:inline">Login</span>
                 </AppLink>
                 <AppLink
                   href={`/register${pathname && pathname !== '/login' && pathname !== '/register' ? `?returnTo=${encodeURIComponent(pathname)}` : ''}`}
                   loadingMessage="Preparing signup…"
-                  className="px-4 py-2 bg-yellow-600 text-zinc-900 rounded-lg hover:bg-yellow-500 transition-all font-medium flex items-center gap-2 glow-yellow-sm wr-accent-bg"
+                  className="px-2.5 sm:px-3.5 py-2 bg-yellow-500 text-zinc-950 rounded-lg hover:bg-yellow-400 transition-colors duration-150 font-semibold text-sm flex items-center gap-2 wr-accent-bg"
                 >
-                  <UserPlus className="w-4 h-4" />
+                  <UserPlus className="w-4 h-4" aria-hidden="true" />
                   <span className="sr-only sm:not-sr-only sm:inline">Sign Up</span>
                 </AppLink>
               </>

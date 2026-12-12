@@ -33,8 +33,8 @@ const WordComponent: React.FC<WordProps> = ({
 
   return (
     <span
-      className={`relative inline-block whitespace-nowrap align-top transition-smooth ${
-        isPastWord ? 'opacity-60' : 'opacity-100'
+      className={`relative inline-block whitespace-nowrap align-top transition-colors duration-150 ${
+        isPastWord ? 'opacity-75' : 'opacity-100'
       } font-mono roboto-mono font-medium`}
       style={{
         width: `${displayWidthCh}ch`,
@@ -43,16 +43,15 @@ const WordComponent: React.FC<WordProps> = ({
     >
       {isCurrentWord ? (
         <>
-          {/* Current word - character by character */}
           {word.split('').map((char, charIndex) => {
             const typedChar = currentInput[charIndex];
-            let className = 'text-zinc-500 transition-colors duration-150';
+            let className = 'wr-text-tertiary transition-colors duration-150';
             let highlightClass = '';
 
             if (typedChar !== undefined) {
-              className = typedChar === char ? 'text-zinc-100' : 'text-red-400';
+              className = typedChar === char ? 'wr-text-primary' : 'text-red-400';
             } else if (charIndex === currentInput.length) {
-              highlightClass = 'bg-zinc-700/80 rounded-sm outline outline-1 outline-zinc-700/60';
+              highlightClass = 'bg-zinc-700/70 rounded-sm outline outline-1 outline-zinc-600/60';
             }
 
             return (
@@ -62,14 +61,12 @@ const WordComponent: React.FC<WordProps> = ({
             );
           })}
 
-          {/* Extra characters typed */}
           {currentInput.length > word.length && (
             <span className="text-red-400 animate-shake">{currentInput.slice(word.length)}</span>
           )}
 
-          {/* Cursor */}
           <span
-            className="pointer-events-none absolute w-[1.5px] h-[1.35em] bg-yellow-400 rounded animate-caret"
+            className="pointer-events-none absolute w-[2px] h-[1.3em] bg-yellow-400 rounded animate-caret"
             style={{
               left: `calc(${cursorPositionCh}ch)`,
               top: '50%',
@@ -78,15 +75,13 @@ const WordComponent: React.FC<WordProps> = ({
           />
         </>
       ) : isPastWord ? (
-        /* Past words */
         <span
-          className={`transition-smooth ${wordStatus === 'correct' ? 'text-green-400' : 'text-red-400'} font-medium`}
+          className={`transition-colors duration-150 ${wordStatus === 'correct' ? 'text-green-400' : 'text-red-400'} font-medium`}
         >
           {word}
         </span>
       ) : (
-        /* Future words */
-        <span className="text-zinc-500 transition-smooth font-medium">{word}</span>
+        <span className="wr-text-tertiary transition-colors duration-150 font-medium">{word}</span>
       )}
     </span>
   );

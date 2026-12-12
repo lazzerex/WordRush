@@ -19,13 +19,13 @@ export default function ErrorBoundary({
   }, [error]);
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-zinc-950 px-4">
-      <div className="w-full max-w-md text-center space-y-6">
-        <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-red-500/10 text-red-400">
-          <AlertTriangle className="w-6 h-6" />
+    <main className="min-h-screen flex items-center justify-center bg-zinc-900 px-4 wr-bg-primary wr-text-primary">
+      <div className="w-full max-w-md rounded-xl border border-zinc-700/70 bg-zinc-800/70 p-8 text-center space-y-6 wr-surface">
+        <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl bg-red-500/15 text-red-400">
+          <AlertTriangle className="w-6 h-6" aria-hidden="true" />
         </div>
         <div>
-          <h1 className="text-2xl font-bold text-zinc-50">Something went wrong</h1>
+          <h1 className="text-2xl font-bold text-zinc-100">Something went wrong</h1>
           <p className="mt-2 text-sm text-zinc-400">
             An unexpected error occurred. Try again, or head back home.
           </p>
@@ -34,18 +34,18 @@ export default function ErrorBoundary({
           <button
             type="button"
             onClick={reset}
-            className="rounded-2xl bg-yellow-500 px-4 py-2 text-sm font-semibold text-zinc-900 transition-smooth hover:bg-yellow-400"
+            className="rounded-lg bg-yellow-500 px-4 py-2 text-sm font-semibold text-zinc-950 transition-colors duration-150 hover:bg-yellow-400 wr-accent-bg"
           >
             Try again
           </button>
           <Link
             href="/"
-            className="rounded-2xl border border-zinc-700/60 bg-zinc-900/60 px-4 py-2 text-sm font-semibold text-zinc-100 transition-smooth hover:bg-zinc-800/60"
+            className="rounded-lg border border-zinc-700 bg-zinc-900/70 px-4 py-2 text-sm font-semibold text-zinc-100 transition-colors duration-150 hover:bg-zinc-800"
           >
             Go home
           </Link>
         </div>
       </div>
-    </div>
+    </main>
   );
 }

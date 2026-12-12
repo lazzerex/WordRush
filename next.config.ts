@@ -2,6 +2,7 @@ import type { NextConfig } from "next";
 import { withSentryConfig } from "@sentry/nextjs";
 
 const nextConfig: NextConfig = {
+  distDir: process.env.WORDRUSH_DIST_DIR || '.next',
   output: 'standalone', // Enable standalone output for Docker
   productionBrowserSourceMaps: false,
   // next-swagger-doc globs the API route source files at request time to build
