@@ -1,6 +1,6 @@
-import { createClient as createSupabaseClient } from '@supabase/supabase-js';
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
+import { createAdminClient } from '@/lib/supabase/admin';
 import {
   chatLimiter,
   checkRateLimit,
@@ -17,19 +17,6 @@ import {
 import { parsePositiveInt } from '@/lib/queryParams';
 import { verifyOrigin } from '@/lib/apiHandler';
 import { logger } from '@/lib/logger';
-
-function createAnonClient() {
-  return createSupabaseClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
-    {
-      auth: {
-        autoRefreshToken: false,
-        persistSession: false,
-      },
-    }
-  );
-}
 
 /**
  * @swagger
@@ -189,11 +176,12 @@ export async function POST(request: NextRequest) {
           guest_id: null,
         };
 
-    const insertResult = isGuest
-      ? await createAnonClient().from('chat_messages').insert(messageData).select().single()
-      : await supabase.from('chat_messages').insert(messageData).select().single();
-
-    const { data: newMessage, error: insertError } = insertResult;
+    const adminClient = createAdminClient();
+    const { data: newMessage, error: insertError } = await adminClient
+      .from('chat_messages')
+      .insert(messageData)
+      .select()
+      .single();
 
     if (insertError) {
       logger.error('Error inserting chat message:', insertError);

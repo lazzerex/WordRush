@@ -70,7 +70,7 @@ export class SupabaseMultiplayerService {
         this.supabase.from('multiplayer_matches').select('*').eq('id', matchId).single(),
         this.supabase
           .from('multiplayer_match_players')
-          .select('*, profiles:profiles(username)')
+          .select('*')
           .eq('match_id', matchId)
           .order('created_at', { ascending: true }),
       ]);
@@ -92,19 +92,30 @@ export class SupabaseMultiplayerService {
       return null;
     }
 
-    type PlayerRow = MultiplayerMatchPlayer & {
-      profiles?: { username?: string | null } | null;
-    };
+    const playerIds = Array.from(
+      new Set((players as MultiplayerMatchPlayer[]).map((p) => p.user_id))
+    );
+    const { data: publicProfiles } = await this.supabase
+      .from('public_profiles')
+      .select('id, username')
+      .in('id', playerIds);
 
-    const normalizedPlayers: MultiplayerMatchPlayer[] = (players as PlayerRow[]).map((player) => {
-      const fallback = `Player ${player.user_id.slice(0, 8)}`;
-      const displayName = player.display_name ?? player.profiles?.username ?? fallback;
-      const { profiles: _profiles, ...rest } = player;
-      return {
-        ...rest,
-        display_name: displayName,
-      };
-    });
+    const usernameMap = new Map<string, string>(
+      ((publicProfiles ?? []) as Array<{ id: string; username: string | null }>)
+        .filter((p): p is { id: string; username: string } => Boolean(p.username))
+        .map((p) => [p.id, p.username])
+    );
+
+    const normalizedPlayers: MultiplayerMatchPlayer[] = (players as MultiplayerMatchPlayer[]).map(
+      (player) => {
+        const fallback = `Player ${player.user_id.slice(0, 8)}`;
+        const displayName = player.display_name ?? usernameMap.get(player.user_id) ?? fallback;
+        return {
+          ...player,
+          display_name: displayName,
+        };
+      }
+    );
 
     const {
       data: { user },

@@ -3,21 +3,25 @@ import { NextRequest } from 'next/server';
 
 const mockGetUser = vi.fn();
 const mockProfileMaybeSingle = vi.fn();
-const mockAuthInsertSingle = vi.fn();
-const mockAnonInsertSingle = vi.fn();
+const mockAdminInsertSingle = vi.fn();
 const mockSelectQuery = vi.fn();
 const mockDeleteEq = vi.fn();
 const mockCheckRateLimit = vi.fn();
 
-vi.mock('@supabase/supabase-js', () => ({
-  createClient: vi.fn(() => ({
-    from: () => ({
-      insert: (data: unknown) => ({
-        select: () => ({
-          single: () => mockAnonInsertSingle(data),
-        }),
-      }),
-    }),
+vi.mock('@/lib/supabase/admin', () => ({
+  createAdminClient: vi.fn(() => ({
+    from: (table: string) => {
+      if (table === 'chat_messages') {
+        return {
+          insert: (data: unknown) => ({
+            select: () => ({
+              single: () => mockAdminInsertSingle(data),
+            }),
+          }),
+        };
+      }
+      throw new Error(`Unexpected admin table: ${table}`);
+    },
   })),
 }));
 
@@ -35,11 +39,6 @@ vi.mock('@/lib/supabase/server', () => ({
         };
       }
       return {
-        insert: (data: unknown) => ({
-          select: () => ({
-            single: () => mockAuthInsertSingle(data),
-          }),
-        }),
         select: () => ({
           or: () => ({
             order: () => ({
@@ -85,8 +84,7 @@ describe('/api/chat route', () => {
       reset: Date.now() + 60_000,
     });
     mockProfileMaybeSingle.mockResolvedValue({ data: { username: 'server_nick' } });
-    mockAuthInsertSingle.mockImplementation(async (data: unknown) => ({ data, error: null }));
-    mockAnonInsertSingle.mockImplementation(async (data: unknown) => ({ data, error: null }));
+    mockAdminInsertSingle.mockImplementation(async (data: unknown) => ({ data, error: null }));
     mockSelectQuery.mockReturnValue({ data: [{ id: '1' }, { id: '2' }], error: null });
     mockDeleteEq.mockResolvedValue({ error: null });
   });
@@ -121,7 +119,7 @@ describe('/api/chat route', () => {
     expect(badName.status).toBe(400);
   });
 
-  it('inserts valid guest message via anon client and enforces IP rate limit', async () => {
+  it('inserts valid guest message via admin client and enforces IP rate limit', async () => {
     const res = await POST(
       new NextRequest('http://localhost:3000/api/chat', {
         method: 'POST',
@@ -135,7 +133,7 @@ describe('/api/chat route', () => {
       })
     );
     expect(res.status).toBe(200);
-    expect(mockAnonInsertSingle).toHaveBeenCalledTimes(1);
+    expect(mockAdminInsertSingle).toHaveBeenCalledTimes(1);
     expect(mockCheckRateLimit).toHaveBeenCalledWith(null, 'ip:1.2.3.4', 5);
   });
 
@@ -156,6 +154,7 @@ describe('/api/chat route', () => {
       })
     );
     expect(res.status).toBe(200);
+    expect(mockAdminInsertSingle).toHaveBeenCalledTimes(1);
     const json = await res.json();
     expect(json.message.username).toBe('server_nick');
     expect(json.message.user_id).toBe('u-1');

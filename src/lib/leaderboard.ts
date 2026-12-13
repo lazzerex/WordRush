@@ -17,40 +17,7 @@ async function fetchLeaderboardBatch(
   const rangeStart = offset;
   const rangeEnd = Math.max(offset + limit - 1, offset);
 
-  // Attempt with joined profiles for richer data
-  const joinedQuery = supabase
-    .from('typing_results')
-    .select(
-      `
-        id,
-        user_id,
-        wpm,
-        accuracy,
-        created_at,
-        profiles!user_id (
-          username
-        )
-      `,
-      { count: 'exact' }
-    )
-    .eq('duration', duration)
-    .order('wpm', { ascending: false })
-    .order('accuracy', { ascending: false })
-    .order('created_at', { ascending: true })
-    .range(rangeStart, rangeEnd);
-
-  const { data, error, count } = await joinedQuery;
-
-  if (!error && data) {
-    return {
-      entries: data,
-      total: count ?? data.length,
-    };
-  }
-
-  logger.warn('Error fetching leaderboard with profile join, falling back without join:', error);
-
-  const fallbackQuery = await supabase
+  const { data, error, count } = await supabase
     .from('typing_results')
     .select('id, user_id, wpm, accuracy, created_at', { count: 'exact' })
     .eq('duration', duration)
@@ -59,14 +26,14 @@ async function fetchLeaderboardBatch(
     .order('created_at', { ascending: true })
     .range(rangeStart, rangeEnd);
 
-  if (fallbackQuery.error || !fallbackQuery.data) {
-    logger.error('Fallback leaderboard query failed:', fallbackQuery.error);
+  if (error || !data) {
+    logger.error('Leaderboard query failed:', error);
     return { entries: [], total: 0 };
   }
 
   return {
-    entries: fallbackQuery.data,
-    total: fallbackQuery.count ?? fallbackQuery.data.length,
+    entries: data,
+    total: count ?? data.length,
   };
 }
 
@@ -123,7 +90,7 @@ export async function getLeaderboardPaginated(
 
   if (missingProfileUserIds.length > 0) {
     const { data: profilesData, error: profilesError } = await supabase
-      .from('profiles')
+      .from('public_profiles')
       .select('id, username')
       .in('id', missingProfileUserIds);
 
@@ -238,21 +205,18 @@ export function subscribeToLeaderboard(
         void (async () => {
           const { data: userData } = await supabase
             .from('typing_results')
-            .select(`
-            id,
-            user_id,
-            wpm,
-            accuracy,
-            created_at,
-            profiles:user_id (
-              username
-            )
-          `)
+            .select('id, user_id, wpm, accuracy, created_at')
             .eq('id', payload.new.id)
             .single();
 
           if (userData) {
-            const username = (userData as any).profiles?.username || 'Anonymous';
+            const { data: publicProfile } = await supabase
+              .from('public_profiles')
+              .select('username')
+              .eq('id', userData.user_id)
+              .maybeSingle();
+
+            const username = publicProfile?.username || 'Anonymous';
 
             callback({
               id: userData.id,
