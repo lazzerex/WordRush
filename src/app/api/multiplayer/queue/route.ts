@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
+import { createAdminClient } from '@/lib/supabase/admin';
 import { verifyOrigin } from '@/lib/apiHandler';
 import {
   checkRateLimit,
@@ -92,7 +93,8 @@ export async function POST(request: NextRequest) {
   const minElo = elo - ELO_RANGE;
   const maxElo = elo + ELO_RANGE;
 
-  const { data, error } = await supabase.rpc('enqueue_ranked_match', {
+  const adminClient = createAdminClient();
+  const { data, error } = await adminClient.rpc('enqueue_ranked_match', {
     p_user_id: user.id,
     p_min_elo: minElo,
     p_max_elo: maxElo,
@@ -107,7 +109,7 @@ export async function POST(request: NextRequest) {
   if (data && data.length > 0 && data[0].match_id) {
     const matchId = data[0].match_id;
 
-    const { data: match, error: matchError } = await supabase
+    const { data: match, error: matchError } = await adminClient
       .from('multiplayer_matches')
       .select('id, duration, word_sequence')
       .eq('id', matchId)
@@ -179,7 +181,8 @@ export async function DELETE(request: NextRequest) {
     return createRateLimitResponse(rateLimitResult);
   }
 
-  const { error } = await supabase.from('multiplayer_queue').delete().eq('user_id', user.id);
+  const adminClient = createAdminClient();
+  const { error } = await adminClient.from('multiplayer_queue').delete().eq('user_id', user.id);
 
   if (error) {
     logger.error('Failed to cancel queue entry', error);
