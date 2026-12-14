@@ -53,6 +53,16 @@ describe('GET /api/leaderboard', () => {
       new NextRequest('http://localhost:3000/api/leaderboard?duration=30&pageSize=101')
     );
     expect(badSize.status).toBe(400);
+
+    const nanPage = await GET(
+      new NextRequest('http://localhost:3000/api/leaderboard?duration=30&page=abc')
+    );
+    expect(nanPage.status).toBe(400);
+
+    const hugePage = await GET(
+      new NextRequest('http://localhost:3000/api/leaderboard?duration=30&page=1001')
+    );
+    expect(hugePage.status).toBe(400);
   });
 
   it('serves cached entries without hitting DB when cache hits', async () => {

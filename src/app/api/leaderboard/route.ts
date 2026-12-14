@@ -90,11 +90,18 @@ export async function GET(request: NextRequest) {
     }
 
     const searchParams = request.nextUrl.searchParams;
-    const duration = parseInt(searchParams.get('duration') || '30');
-    const page = parseInt(searchParams.get('page') || '1');
-    const pageSize = parseInt(searchParams.get('pageSize') || '10');
+    const rawDuration = searchParams.get('duration') ?? '30';
+    const rawPage = searchParams.get('page') ?? '1';
+    const rawPageSize = searchParams.get('pageSize') ?? '10';
 
-    // Validate inputs
+    if (!/^\d+$/.test(rawDuration)) {
+      return NextResponse.json(
+        { error: 'Invalid duration. Must be 15, 30, 60, or 120' },
+        { status: 400 }
+      );
+    }
+    const duration = Number.parseInt(rawDuration, 10);
+
     if (![15, 30, 60, 120].includes(duration)) {
       return NextResponse.json(
         { error: 'Invalid duration. Must be 15, 30, 60, or 120' },
@@ -102,7 +109,13 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    if (page < 1 || pageSize < 1 || pageSize > 100) {
+    if (!/^\d+$/.test(rawPage) || !/^\d+$/.test(rawPageSize)) {
+      return NextResponse.json({ error: 'Invalid pagination parameters' }, { status: 400 });
+    }
+    const page = Number.parseInt(rawPage, 10);
+    const pageSize = Number.parseInt(rawPageSize, 10);
+
+    if (page < 1 || page > 1000 || pageSize < 1 || pageSize > 100) {
       return NextResponse.json({ error: 'Invalid pagination parameters' }, { status: 400 });
     }
 

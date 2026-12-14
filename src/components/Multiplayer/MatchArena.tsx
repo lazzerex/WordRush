@@ -9,7 +9,7 @@ import Modal from '@/components/ui/Modal';
 import type { PlayerUpdatePayload } from '@/services/multiplayerService';
 import { logger } from '@/lib/logger';
 
-const UPDATE_THROTTLE_MS = 400;
+const UPDATE_THROTTLE_MS = 1200;
 const BADGE_BASE = 'px-3 py-1 rounded-full text-xs font-semibold border';
 const BADGE_STYLES = {
   positive: `${BADGE_BASE} bg-green-500/15 border-green-500/30 text-green-300`,
@@ -267,16 +267,23 @@ export function MatchArena({
     setIsReady(false);
     setCurrentInput('');
 
-    try {
-      await onUpdate({
-        wordsTyped: [...wordsTypedRef.current],
-        is_finished: true,
-      });
-    } catch (err) {
-      logger.error('Failed to submit final stats', err);
+    const finalPayload = {
+      wordsTyped: [...wordsTypedRef.current],
+      is_finished: true,
+    };
+
+    let submitted = false;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        await onUpdate(finalPayload);
+        submitted = true;
+        break;
+      } catch (err) {
+        logger.error('Failed to submit final stats', err);
+      }
     }
 
-    if (!opponent || opponent?.is_finished) {
+    if (submitted && (!opponent || opponent?.is_finished)) {
       await onFinishedLocally();
     }
   }, [hasFinished, onUpdate, onFinishedLocally, opponent, totalWords]);

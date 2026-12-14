@@ -5,8 +5,8 @@ import { verifyOrigin } from '@/lib/apiHandler';
 import {
   checkRateLimit,
   createRateLimitResponse,
-  generalLimiter,
   getRateLimitIdentifier,
+  multiplayerProgressLimiter,
 } from '@/lib/ratelimit';
 import { isValidMatchId, scoreMultiplayerProgress } from '@/lib/multiplayerValidation';
 import { logger } from '@/lib/logger';
@@ -30,9 +30,9 @@ export async function POST(request: Request, { params }: { params: Promise<Progr
   }
 
   const rateLimitResult = await checkRateLimit(
-    generalLimiter,
+    multiplayerProgressLimiter,
     getRateLimitIdentifier(request, user.id),
-    60
+    120
   );
   if (!rateLimitResult.success) {
     return createRateLimitResponse(rateLimitResult);

@@ -36,14 +36,23 @@ vi.mock('@/lib/supabase/admin', () => ({
   })),
 }));
 
+vi.mock('@/lib/openapi', () => ({
+  getApiDocs: vi.fn(() => ({ openapi: '3.0.0', paths: {} })),
+}));
+
 import { GET as getStats } from './stats/route';
+import { GET as getOpenApi } from './openapi/route';
 import { DELETE as deleteUser, PATCH as patchUser } from './users/route';
 import { DELETE as deleteResult } from './results/route';
+
+const ADMIN_UUID = '11111111-1111-4111-8111-111111111111';
+const TARGET_USER_UUID = '22222222-2222-4222-8222-222222222222';
+const RESULT_UUID = '33333333-3333-4333-8333-333333333333';
 
 describe('/api/admin/* security routes', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mockRequireAdmin.mockResolvedValue({ userId: 'admin-1' });
+    mockRequireAdmin.mockResolvedValue({ userId: ADMIN_UUID });
     mockCheckRateLimit.mockResolvedValue({ success: true });
     mockLogAdminAction.mockResolvedValue(undefined);
     mockGetAdminStats.mockResolvedValue({ totalUsers: 10 });
@@ -63,27 +72,53 @@ describe('/api/admin/* security routes', () => {
     expect(res.headers.get('Cache-Control')).toBe('no-store');
   });
 
-  it('blocks CSRF, self-demotion, and self-deletion on /api/admin/users', async () => {
+  it('blocks CSRF, malformed JSON, invalid UUIDs, self-demotion, and self-deletion on /api/admin/users', async () => {
     const badOrigin = await patchUser(
       new NextRequest('http://localhost:3000/api/admin/users', {
         method: 'PATCH',
         headers: { origin: 'https://evil.example', 'content-type': 'application/json' },
-        body: JSON.stringify({ userId: 'u2', updates: { coins: 10 } }),
+        body: JSON.stringify({ userId: TARGET_USER_UUID, updates: { coins: 10 } }),
       })
     );
     expect(badOrigin.status).toBe(403);
+
+    const badJson = await patchUser(
+      new NextRequest('http://localhost:3000/api/admin/users', {
+        method: 'PATCH',
+        headers: { origin: 'http://localhost:3000', 'content-type': 'application/json' },
+        body: '{broken',
+      })
+    );
+    expect(badJson.status).toBe(400);
+
+    const badUuid = await patchUser(
+      new NextRequest('http://localhost:3000/api/admin/users', {
+        method: 'PATCH',
+        headers: { origin: 'http://localhost:3000', 'content-type': 'application/json' },
+        body: JSON.stringify({ userId: 'not-a-uuid', updates: { coins: 10 } }),
+      })
+    );
+    expect(badUuid.status).toBe(400);
 
     const selfDemote = await patchUser(
       new NextRequest('http://localhost:3000/api/admin/users', {
         method: 'PATCH',
         headers: { origin: 'http://localhost:3000', 'content-type': 'application/json' },
-        body: JSON.stringify({ userId: 'admin-1', updates: { is_admin: false } }),
+        body: JSON.stringify({ userId: ADMIN_UUID, updates: { is_admin: false } }),
       })
     );
     expect(selfDemote.status).toBe(400);
 
+    const badDeleteUuid = await deleteUser(
+      new NextRequest('http://localhost:3000/api/admin/users?userId=not-a-uuid', {
+        method: 'DELETE',
+        headers: { origin: 'http://localhost:3000' },
+      })
+    );
+    expect(badDeleteUuid.status).toBe(400);
+
     const selfDelete = await deleteUser(
-      new NextRequest('http://localhost:3000/api/admin/users?userId=admin-1', {
+      new NextRequest(`http://localhost:3000/api/admin/users?userId=${ADMIN_UUID}`, {
         method: 'DELETE',
         headers: { origin: 'http://localhost:3000' },
       })
@@ -91,13 +126,21 @@ describe('/api/admin/* security routes', () => {
     expect(selfDelete.status).toBe(400);
   });
 
-  it('invalidates leaderboard cache when deleting a result', async () => {
+  it('validates resultId UUID and invalidates leaderboard cache when deleting a result', async () => {
+    const badResultId = await deleteResult(
+      new NextRequest('http://localhost:3000/api/admin/results?resultId=not-a-uuid', {
+        method: 'DELETE',
+        headers: { origin: 'http://localhost:3000' },
+      })
+    );
+    expect(badResultId.status).toBe(400);
+
     mockAdminFrom.mockReturnValue({
       delete: () => ({
         eq: () => ({
           select: () => ({
             maybeSingle: async () => ({
-              data: { id: 'r1', user_id: 'u1', duration: 30 },
+              data: { id: RESULT_UUID, user_id: TARGET_USER_UUID, duration: 30 },
               error: null,
             }),
           }),
@@ -106,13 +149,29 @@ describe('/api/admin/* security routes', () => {
     });
 
     const res = await deleteResult(
-      new NextRequest('http://localhost:3000/api/admin/results?resultId=r1', {
+      new NextRequest(`http://localhost:3000/api/admin/results?resultId=${RESULT_UUID}`, {
         method: 'DELETE',
         headers: { origin: 'http://localhost:3000' },
       })
     );
     expect(res.status).toBe(200);
     expect(res.headers.get('Cache-Control')).toBe('no-store');
-    expect(mockRemoveFromCache).toHaveBeenCalledWith({ id: 'r1', user_id: 'u1', duration: 30 });
+    expect(mockRemoveFromCache).toHaveBeenCalledWith({
+      id: RESULT_UUID,
+      user_id: TARGET_USER_UUID,
+      duration: 30,
+    });
+  });
+
+  it('sets no-store and hides internal errors on GET /api/admin/openapi', async () => {
+    const ok = await getOpenApi(new NextRequest('http://localhost:3000/api/admin/openapi'));
+    expect(ok.status).toBe(200);
+    expect(ok.headers.get('Cache-Control')).toBe('no-store');
+
+    mockRequireAdmin.mockRejectedValueOnce(new Error('sensitive db stack'));
+    const err = await getOpenApi(new NextRequest('http://localhost:3000/api/admin/openapi'));
+    expect(err.status).toBe(500);
+    expect(err.headers.get('Cache-Control')).toBe('no-store');
+    expect(await err.json()).toEqual({ error: 'Failed to load OpenAPI specification' });
   });
 });

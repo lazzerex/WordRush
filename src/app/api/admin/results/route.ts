@@ -4,6 +4,7 @@ import { verifyOrigin } from '@/lib/apiHandler';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { checkRateLimit, getRateLimitIdentifier, adminLimiter } from '@/lib/ratelimit';
 import { parsePositiveInt } from '@/lib/queryParams';
+import { isValidUuid } from '@/lib/chat';
 import { removeFromLeaderboardCache } from '@/services/leaderboardCacheService';
 import { logger } from '@/lib/logger';
 
@@ -221,8 +222,8 @@ export async function DELETE(request: NextRequest) {
     const searchParams = request.nextUrl.searchParams;
     const resultId = searchParams.get('resultId');
 
-    if (!resultId) {
-      return NextResponse.json({ error: 'Result ID is required' }, { status: 400 });
+    if (!isValidUuid(resultId)) {
+      return NextResponse.json({ error: 'Valid result ID is required' }, { status: 400 });
     }
 
     const adminClient = createAdminClient();

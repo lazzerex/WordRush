@@ -15,13 +15,25 @@ export async function GET(request: NextRequest) {
     if (!rateLimitResult.success) {
       return NextResponse.json(
         { error: rateLimitResult.error || 'Rate limit exceeded' },
-        { status: 429 }
+        { status: 429, headers: { 'Cache-Control': 'no-store' } }
       );
     }
-  } catch (error: any) {
+  } catch (error: unknown) {
     logger.error('Error authorizing OpenAPI spec request', error);
-    return NextResponse.json({ error: error.message }, { status: 403 });
+    const message = error instanceof Error ? error.message : '';
+    if (message.includes('Unauthorized') || message.includes('Forbidden')) {
+      return NextResponse.json(
+        { error: 'Forbidden' },
+        { status: 403, headers: { 'Cache-Control': 'no-store' } }
+      );
+    }
+    return NextResponse.json(
+      { error: 'Failed to load OpenAPI specification' },
+      { status: 500, headers: { 'Cache-Control': 'no-store' } }
+    );
   }
 
-  return NextResponse.json(getApiDocs());
+  return NextResponse.json(getApiDocs(), {
+    headers: { 'Cache-Control': 'no-store' },
+  });
 }

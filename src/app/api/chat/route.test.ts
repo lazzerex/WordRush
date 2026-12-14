@@ -89,6 +89,25 @@ describe('/api/chat route', () => {
     mockDeleteEq.mockResolvedValue({ error: null });
   });
 
+  it('rejects cross-origin POST requests with 403', async () => {
+    const res = await POST(
+      new NextRequest('http://localhost:3000/api/chat', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          origin: 'https://evil.example',
+        },
+        body: JSON.stringify({
+          message: 'hi',
+          isGuest: true,
+          guestId: VALID_UUID,
+          username: 'guest_1234',
+        }),
+      })
+    );
+    expect(res.status).toBe(403);
+  });
+
   it('rejects invalid guest UUID and username on POST', async () => {
     const badUuid = await POST(
       new NextRequest('http://localhost:3000/api/chat', {

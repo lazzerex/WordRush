@@ -103,7 +103,7 @@ export async function POST(request: Request, { params }: { params: Promise<Aband
     return NextResponse.json({ status: 'already_completed' });
   }
 
-  if (match.state === 'in-progress') {
+  const settleForfeit = async () => {
     const { data: forfeitResults, error: forfeitError } = await adminClient.rpc(
       'forfeit_ranked_match',
       {
@@ -118,19 +118,36 @@ export async function POST(request: Request, { params }: { params: Promise<Aband
     }
 
     return NextResponse.json({ status: 'forfeited', results: forfeitResults ?? [] });
+  };
+
+  if (match.state === 'in-progress') {
+    return settleForfeit();
   }
 
-  // Mark match as completed so findActiveAssignment won't resurface it.
-  // Use .neq filter so this is a no-op if the match is already completed.
-  const { error: updateError } = await adminClient
+  const { data: updatedRows, error: updateError } = await adminClient
     .from('multiplayer_matches')
     .update({ state: 'completed', completed_at: new Date().toISOString() })
     .eq('id', matchId)
-    .neq('state', 'completed');
+    .in('state', ['waiting', 'pending', 'countdown'])
+    .select('id');
 
   if (updateError) {
     logger.error('Failed to abandon match', updateError);
     return NextResponse.json({ error: 'Could not abandon match' }, { status: 500 });
+  }
+
+  if (!updatedRows || updatedRows.length === 0) {
+    const { data: latestMatch } = await adminClient
+      .from('multiplayer_matches')
+      .select('state')
+      .eq('id', matchId)
+      .maybeSingle();
+
+    if (latestMatch?.state === 'in-progress') {
+      return settleForfeit();
+    }
+
+    return NextResponse.json({ status: 'already_completed' });
   }
 
   return NextResponse.json({ status: 'abandoned' });

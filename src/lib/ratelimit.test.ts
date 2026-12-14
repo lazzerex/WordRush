@@ -75,17 +75,34 @@ describe('getRateLimitIdentifier', () => {
     expect(getRateLimitIdentifier(req, 'user-1')).toBe('user:user-1');
   });
 
-  it('extracts trimmed first x-forwarded-for IP and falls back to x-real-ip or unknown', () => {
+  it('prefers verified edge headers over x-forwarded-for and falls back to unknown', () => {
+    const vercel = new Request('http://localhost/api/test', {
+      headers: {
+        'x-vercel-forwarded-for': ' 198.51.100.9 , 10.0.0.1 ',
+        'x-forwarded-for': '203.0.113.1',
+      },
+    });
+    const cloudflare = new Request('http://localhost/api/test', {
+      headers: {
+        'cf-connecting-ip': ' 198.51.100.7 ',
+        'x-forwarded-for': '203.0.113.1',
+      },
+    });
+    const realIp = new Request('http://localhost/api/test', {
+      headers: {
+        'x-real-ip': ' 192.0.2.5 ',
+        'x-forwarded-for': '203.0.113.1',
+      },
+    });
     const forwarded = new Request('http://localhost/api/test', {
       headers: { 'x-forwarded-for': ' 198.51.100.2 , 10.0.0.1 ' },
     });
-    const realIp = new Request('http://localhost/api/test', {
-      headers: { 'x-real-ip': ' 192.0.2.5 ' },
-    });
     const unknown = new Request('http://localhost/api/test');
 
-    expect(getRateLimitIdentifier(forwarded)).toBe('ip:198.51.100.2');
+    expect(getRateLimitIdentifier(vercel)).toBe('ip:198.51.100.9');
+    expect(getRateLimitIdentifier(cloudflare)).toBe('ip:198.51.100.7');
     expect(getRateLimitIdentifier(realIp)).toBe('ip:192.0.2.5');
+    expect(getRateLimitIdentifier(forwarded)).toBe('ip:198.51.100.2');
     expect(getRateLimitIdentifier(unknown)).toBe('ip:unknown');
   });
 });
@@ -119,6 +136,7 @@ describe('createRateLimitResponse', () => {
     const mod = await import('./ratelimit');
     expect(mod.testSubmissionLimiter).not.toBeNull();
     expect(mod.adminLimiter).not.toBeNull();
+    expect(mod.multiplayerProgressLimiter).not.toBeNull();
     vi.doUnmock('./redis');
     vi.resetModules();
   });
