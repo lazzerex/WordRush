@@ -95,4 +95,14 @@ describe('POST /api/typing-session', () => {
     expect(json.wordList).toHaveLength(180);
     expect(mockCreateTypingSession).not.toHaveBeenCalled();
   });
+
+  it('caches word pool per language across subsequent session requests', async () => {
+    const first = await POST(makeRequest({ duration: 15, language: 'vi' }));
+    expect(first.status).toBe(200);
+    expect(mockOrder).toHaveBeenCalledTimes(1);
+
+    const second = await POST(makeRequest({ duration: 30, language: 'vi' }));
+    expect(second.status).toBe(200);
+    expect(mockOrder).toHaveBeenCalledTimes(1);
+  });
 });

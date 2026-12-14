@@ -23,6 +23,8 @@ describe('getApiDocs OpenAPI contract', () => {
     const paths = spec.paths ?? {};
     const pathKeys = Object.keys(paths);
     expect(pathKeys.length).toBeGreaterThanOrEqual(15);
+    expect(paths).toHaveProperty('/api/typing-session');
+    expect(paths).toHaveProperty('/api/multiplayer/matches/{matchId}/progress');
 
     const seenOperationIds = new Set<string>();
     const validMethods = new Set(['get', 'post', 'put', 'patch', 'delete', 'options', 'head']);

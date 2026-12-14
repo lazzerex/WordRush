@@ -1,4 +1,5 @@
 import { randomInt } from 'node:crypto';
+import { LRUCache } from 'lru-cache';
 import { NextRequest, NextResponse } from 'next/server';
 import { DURATION_OPTIONS } from '@/constants/testConfig';
 import { verifyOrigin } from '@/lib/apiHandler';
@@ -15,11 +16,68 @@ import { createClient } from '@/lib/supabase/server';
 import { generateRuntimeUuid } from '@/lib/uuid';
 
 const LANGUAGE_REGEX = /^[a-z]{2,8}$/i;
+const WORD_POOL_CACHE_TTL_MS = 5 * 60 * 1000;
+const wordPoolCache = new LRUCache<string, string[]>({
+  max: 16,
+  ttl: WORD_POOL_CACHE_TTL_MS,
+});
 
 function getSessionWordCount(duration: number): number {
   return Math.max(180, duration * 6);
 }
 
+/**
+ * @swagger
+ * /api/typing-session:
+ *   post:
+ *     summary: Issue a server-generated typing test session and word list
+ *     tags: [Results]
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [duration]
+ *             properties:
+ *               duration:
+ *                 type: integer
+ *                 enum: [15, 30, 60, 120]
+ *               language:
+ *                 type: string
+ *                 default: en
+ *               theme:
+ *                 type: string
+ *     responses:
+ *       200:
+ *         description: Session initialized
+ *         content:
+ *           application/json:
+ *             schema:
+ *               type: object
+ *               properties:
+ *                 sessionId:
+ *                   type: string
+ *                   format: uuid
+ *                 wordList:
+ *                   type: array
+ *                   items:
+ *                     type: string
+ *                 duration:
+ *                   type: integer
+ *                 language:
+ *                   type: string
+ *                 serverStartTime:
+ *                   type: number
+ *       400:
+ *         description: Invalid duration, language, or request body
+ *       403:
+ *         description: Origin check failed
+ *       429:
+ *         description: Rate limit exceeded
+ *       503:
+ *         description: Word pool empty or session store unavailable
+ */
 export async function POST(request: NextRequest) {
   if (!verifyOrigin(request)) {
     return NextResponse.json({ error: 'Origin check failed' }, { status: 403 });
@@ -67,23 +125,28 @@ export async function POST(request: NextRequest) {
     const rawTheme = typeof body.theme === 'string' ? body.theme.trim() : '';
     const theme = rawTheme.length > 0 && rawTheme.length <= 64 ? rawTheme : 'monkeytype-inspired';
 
-    const { data, error } = await supabase
-      .from('word_pool')
-      .select('word')
-      .eq('language', language)
-      .order('word', { ascending: true });
+    let pool = wordPoolCache.get(language);
+    if (!pool) {
+      const { data, error } = await supabase
+        .from('word_pool')
+        .select('word')
+        .eq('language', language)
+        .order('word', { ascending: true });
 
-    if (error) {
-      logger.error('[typing-session API] Error fetching word pool:', error);
-      return NextResponse.json({ error: 'Failed to load word pool' }, { status: 500 });
-    }
+      if (error) {
+        logger.error('[typing-session API] Error fetching word pool:', error);
+        return NextResponse.json({ error: 'Failed to load word pool' }, { status: 500 });
+      }
 
-    const pool = (data ?? [])
-      .map((entry) => entry.word)
-      .filter((word): word is string => Boolean(word && word.trim().length > 0));
+      pool = (data ?? [])
+        .map((entry) => entry.word)
+        .filter((word): word is string => Boolean(word && word.trim().length > 0));
 
-    if (pool.length === 0) {
-      return NextResponse.json({ error: 'Word pool is empty' }, { status: 503 });
+      if (pool.length === 0) {
+        return NextResponse.json({ error: 'Word pool is empty' }, { status: 503 });
+      }
+
+      wordPoolCache.set(language, pool);
     }
 
     const wordCount = getSessionWordCount(duration);

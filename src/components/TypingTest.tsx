@@ -290,8 +290,8 @@ const TypingTest: React.FC = () => {
           return;
         }
 
-        if (response.status === 400 && result.error?.includes('already submitted')) {
-          logger.warn('[TestID] Duplicate submission detected:', testId);
+        if (response.status === 409) {
+          logger.warn('[TestID] Duplicate submission conflict detected:', testId);
         }
 
         logger.warn('Could not save result:', result.error);
