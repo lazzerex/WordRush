@@ -65,6 +65,10 @@ import { logger } from '@/lib/logger';
  */
 export async function POST(request: NextRequest) {
   try {
+    if (!verifyOrigin(request)) {
+      return NextResponse.json({ error: 'Origin check failed' }, { status: 403 });
+    }
+
     let body: Record<string, unknown>;
     try {
       body = await request.json();

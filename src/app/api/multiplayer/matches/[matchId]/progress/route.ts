@@ -5,8 +5,8 @@ import { verifyOrigin } from '@/lib/apiHandler';
 import {
   checkRateLimit,
   createRateLimitResponse,
-  generalLimiter,
   getRateLimitIdentifier,
+  multiplayerProgressLimiter,
 } from '@/lib/ratelimit';
 import { isValidMatchId, scoreMultiplayerProgress } from '@/lib/multiplayerValidation';
 import { logger } from '@/lib/logger';
@@ -15,6 +15,54 @@ interface ProgressParams {
   matchId: string;
 }
 
+/**
+ * @swagger
+ * /api/multiplayer/matches/{matchId}/progress:
+ *   post:
+ *     summary: Update ready state or submit server-scored typing progress for a ranked match
+ *     tags: [Multiplayer]
+ *     security:
+ *       - supabaseSession: []
+ *     parameters:
+ *       - in: path
+ *         name: matchId
+ *         required: true
+ *         schema:
+ *           type: string
+ *           format: uuid
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               is_ready:
+ *                 type: boolean
+ *               wordsTyped:
+ *                 type: array
+ *                 items:
+ *                   type: string
+ *               is_finished:
+ *                 type: boolean
+ *     responses:
+ *       200:
+ *         description: Ready state or scored progress updated
+ *       400:
+ *         description: Invalid match ID or progress payload
+ *       401:
+ *         description: Not authenticated
+ *       403:
+ *         description: Origin check failed or caller is not a match participant
+ *       404:
+ *         description: Match not found
+ *       409:
+ *         description: Invalid match state for requested update
+ *       429:
+ *         description: Rate limit exceeded
+ *       500:
+ *         description: Internal server error
+ */
 export async function POST(request: Request, { params }: { params: Promise<ProgressParams> }) {
   if (!verifyOrigin(request)) {
     return NextResponse.json({ error: 'Origin check failed' }, { status: 403 });
@@ -30,9 +78,9 @@ export async function POST(request: Request, { params }: { params: Promise<Progr
   }
 
   const rateLimitResult = await checkRateLimit(
-    generalLimiter,
+    multiplayerProgressLimiter,
     getRateLimitIdentifier(request, user.id),
-    60
+    120
   );
   if (!rateLimitResult.success) {
     return createRateLimitResponse(rateLimitResult);

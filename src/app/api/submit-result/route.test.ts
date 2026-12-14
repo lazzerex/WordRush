@@ -294,4 +294,24 @@ describe('POST /api/submit-result', () => {
     const retryRes = await POST(makeRequest(payload));
     expect(retryRes.status).toBe(200);
   });
+
+  it('rejects submissions whose keystroke span exceeds duration even with a forged startTime', async () => {
+    activeSession.startTime = Date.now() - 45_000;
+    const wordsTyped = ['alpha', 'beta'];
+    const keystrokes = [
+      { timestamp: activeSession.startTime + 100, key: 'a', wordIndex: 0, isCorrect: true },
+      { timestamp: activeSession.startTime + 40_000, key: ' ', wordIndex: 0, isCorrect: true },
+    ];
+    const res = await POST(
+      makeRequest({
+        sessionId: SESSION_ID,
+        keystrokes,
+        wordsTyped,
+        expectedWords,
+        duration: 15,
+        startTime: activeSession.startTime + 35_000,
+      })
+    );
+    expect(res.status).toBe(400);
+  });
 });

@@ -19,6 +19,7 @@ vi.mock('@/lib/supabase/admin', () => ({
 
 vi.mock('@/lib/ratelimit', () => ({
   generalLimiter: null,
+  multiplayerProgressLimiter: null,
   getRateLimitIdentifier: () => 'user:p1',
   checkRateLimit: vi.fn(async () => ({ success: true })),
   createRateLimitResponse: vi.fn(),
@@ -340,8 +341,10 @@ describe('multiplayer match route guards', () => {
     expect(mockAdminRpc).toHaveBeenCalledWith('finalize_ranked_match', { p_match_id: MATCH_ID });
   });
 
-  it('abandon settles ELO forfeit for in-progress matches and cancels waiting matches', async () => {
-    const updateNeq = vi.fn(async () => ({ error: null }));
+  it('abandon settles ELO forfeit for in-progress matches, cancels waiting matches, and catches TOCTOU flips', async () => {
+    const updateIn = vi.fn(() => ({
+      select: async () => ({ data: [{ id: MATCH_ID }], error: null }),
+    }));
     mockAdminRpc.mockResolvedValue({
       data: [
         { player_id: 'player-1', result: 'loss', elo_change: -16 },
@@ -350,18 +353,32 @@ describe('multiplayer match route guards', () => {
       error: null,
     });
 
-    const setupAbandonMocks = (state: string) => {
+    const setupAbandonMocks = (
+      initialState: string,
+      options?: { updatedRows?: Array<{ id: string }>; latestState?: string }
+    ) => {
+      let selectCalls = 0;
       mockAdminFrom.mockImplementation((table: string) => {
         if (table === 'multiplayer_matches') {
           return {
             select: () => ({
               eq: () => ({
-                maybeSingle: async () => ({ data: { id: MATCH_ID, state }, error: null }),
+                maybeSingle: async () => {
+                  selectCalls += 1;
+                  const state =
+                    selectCalls > 1 && options?.latestState ? options.latestState : initialState;
+                  return { data: { id: MATCH_ID, state }, error: null };
+                },
               }),
             }),
             update: () => ({
               eq: () => ({
-                neq: updateNeq,
+                in: () => ({
+                  select: async () => ({
+                    data: options?.updatedRows ?? [{ id: MATCH_ID }],
+                    error: null,
+                  }),
+                }),
               }),
             }),
           };
@@ -392,6 +409,34 @@ describe('multiplayer match route guards', () => {
     });
 
     setupAbandonMocks('waiting');
+    mockAdminFrom.mockImplementationOnce((table: string) => {
+      if (table === 'multiplayer_matches') {
+        return {
+          select: () => ({
+            eq: () => ({
+              maybeSingle: async () => ({ data: { id: MATCH_ID, state: 'waiting' }, error: null }),
+            }),
+          }),
+        };
+      }
+      return {};
+    });
+    mockAdminFrom.mockImplementationOnce(() => ({
+      select: () => ({
+        eq: () => ({
+          eq: () => ({
+            maybeSingle: async () => ({ data: { match_id: MATCH_ID }, error: null }),
+          }),
+        }),
+      }),
+    }));
+    mockAdminFrom.mockImplementationOnce(() => ({
+      update: () => ({
+        eq: () => ({
+          in: updateIn,
+        }),
+      }),
+    }));
     const cancelled = await abandonMatch(
       makeRequest(`/api/multiplayer/matches/${MATCH_ID}/abandon`),
       { params: Promise.resolve({ matchId: MATCH_ID }) }
@@ -399,6 +444,19 @@ describe('multiplayer match route guards', () => {
     expect(cancelled.status).toBe(200);
     const cancelledJson = await cancelled.json();
     expect(cancelledJson.status).toBe('abandoned');
-    expect(updateNeq).toHaveBeenCalledTimes(1);
+    expect(updateIn).toHaveBeenCalledWith('state', ['waiting', 'pending', 'countdown']);
+
+    mockAdminRpc.mockClear();
+    setupAbandonMocks('countdown', { updatedRows: [], latestState: 'in-progress' });
+    const toctouForfeit = await abandonMatch(
+      makeRequest(`/api/multiplayer/matches/${MATCH_ID}/abandon`),
+      { params: Promise.resolve({ matchId: MATCH_ID }) }
+    );
+    expect(toctouForfeit.status).toBe(200);
+    expect((await toctouForfeit.json()).status).toBe('forfeited');
+    expect(mockAdminRpc).toHaveBeenCalledWith('forfeit_ranked_match', {
+      p_match_id: MATCH_ID,
+      p_forfeiting_user_id: 'player-1',
+    });
   });
 });

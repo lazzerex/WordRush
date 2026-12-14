@@ -4,6 +4,7 @@ import { verifyOrigin } from '@/lib/apiHandler';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { checkRateLimit, getRateLimitIdentifier, adminLimiter } from '@/lib/ratelimit';
 import { parsePositiveInt, sanitizeSearchFilter } from '@/lib/queryParams';
+import { isValidUuid } from '@/lib/chat';
 import { logger } from '@/lib/logger';
 
 /**
@@ -198,11 +199,23 @@ export async function PATCH(request: NextRequest) {
       );
     }
 
-    const body = await request.json();
-    const { userId, updates } = body;
+    let body: Record<string, unknown>;
+    try {
+      const parsed = await request.json();
+      if (!parsed || typeof parsed !== 'object') {
+        return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
+      }
+      body = parsed as Record<string, unknown>;
+    } catch {
+      return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
+    }
+    const { userId, updates } = body as {
+      userId?: unknown;
+      updates?: { is_admin?: unknown; coins?: unknown };
+    };
 
-    if (!userId || typeof userId !== 'string') {
-      return NextResponse.json({ error: 'User ID is required' }, { status: 400 });
+    if (!isValidUuid(userId)) {
+      return NextResponse.json({ error: 'Valid user ID is required' }, { status: 400 });
     }
 
     if (!updates || typeof updates !== 'object') {
@@ -330,8 +343,8 @@ export async function DELETE(request: NextRequest) {
     const searchParams = request.nextUrl.searchParams;
     const userId = searchParams.get('userId');
 
-    if (!userId) {
-      return NextResponse.json({ error: 'User ID is required' }, { status: 400 });
+    if (!isValidUuid(userId)) {
+      return NextResponse.json({ error: 'Valid user ID is required' }, { status: 400 });
     }
 
     // Prevent admin from deleting themselves

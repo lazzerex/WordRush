@@ -124,6 +124,15 @@ export const adminLimiter = isRedisConfigured()
     })
   : null;
 
+export const multiplayerProgressLimiter = isRedisConfigured()
+  ? new Ratelimit({
+      redis,
+      limiter: Ratelimit.slidingWindow(120, '60 s'),
+      analytics: true,
+      prefix: 'ratelimit:multiplayer-progress',
+    })
+  : null;
+
 /**
  * Helper to check rate limit and return standardized response
  */
@@ -195,9 +204,12 @@ export function getRateLimitIdentifier(request: Request, userId?: string): strin
     return `user:${userId}`;
   }
 
-  const forwarded = request.headers.get('x-forwarded-for');
-  const realIp = request.headers.get('x-real-ip');
-  const ip = forwarded?.split(',')[0]?.trim() || realIp?.trim() || 'unknown';
+  const ipHeader =
+    request.headers.get('x-vercel-forwarded-for') ||
+    request.headers.get('cf-connecting-ip') ||
+    request.headers.get('x-real-ip') ||
+    request.headers.get('x-forwarded-for');
+  const ip = ipHeader?.split(',')[0]?.trim() || 'unknown';
 
   return `ip:${ip}`;
 }

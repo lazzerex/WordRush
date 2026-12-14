@@ -120,12 +120,16 @@ async function completeIdempotencyKey(
  *         application/json:
  *           schema:
  *             type: object
- *             required: [testId, keystrokes, wordsTyped, expectedWords, duration, startTime]
+ *             required: [sessionId, keystrokes, wordsTyped, duration, startTime]
  *             properties:
+ *               sessionId:
+ *                 type: string
+ *                 format: uuid
+ *                 description: Server-issued UUID v4 from /api/typing-session used for session lookup and idempotency.
  *               testId:
  *                 type: string
  *                 format: uuid
- *                 description: UUID v4, used for replay protection - a duplicate testId is rejected.
+ *                 description: Legacy alias for sessionId.
  *               keystrokes:
  *                 type: array
  *                 items:
@@ -193,9 +197,11 @@ async function completeIdempotencyKey(
  *                         longestStreak:
  *                           type: integer
  *       400:
- *         description: Missing/invalid fields, duplicate testId, or failed anti-cheat validation (implausible timing/WPM/keystroke pattern)
+ *         description: Missing/invalid fields, expired session, or failed anti-cheat validation (implausible timing/WPM/keystroke pattern)
  *       401:
  *         description: Not authenticated
+ *       409:
+ *         description: Idempotency conflict - sessionId reused with a different payload
  *       429:
  *         description: Too many submissions (20/min per user)
  *       500:
@@ -334,17 +340,19 @@ export async function POST(request: NextRequest) {
     }
 
     const sortedKeystrokes = [...keystrokes].sort((a, b) => a.timestamp - b.timestamp);
-    const firstKeystroke = sortedKeystrokes[0]?.timestamp || startTime;
-    const lastKeystroke = sortedKeystrokes[sortedKeystrokes.length - 1]?.timestamp || startTime;
+    const firstKeystroke = sortedKeystrokes[0]?.timestamp || serverStartTime;
+    const lastKeystroke =
+      sortedKeystrokes[sortedKeystrokes.length - 1]?.timestamp || serverStartTime;
+    const effectiveStartTime = Math.max(serverStartTime, Math.min(startTime, firstKeystroke));
 
     const expectedDurationMs = duration * 1000;
     const BASE_TOLERANCE = 20000; // 20 seconds base tolerance
     const SCALE_TOLERANCE = 0.2; // 20% of test duration
     const toleranceMs = Math.max(BASE_TOLERANCE, Math.round(expectedDurationMs * SCALE_TOLERANCE));
-    const actualDurationFromKeystrokes = lastKeystroke - startTime;
+    const actualDurationFromKeystrokes = lastKeystroke - effectiveStartTime;
 
     // Log timing info for debugging
-    logger.info('[Timing] Start time:', new Date(startTime).toISOString());
+    logger.info('[Timing] Start time:', new Date(effectiveStartTime).toISOString());
     logger.info('[Timing] First keystroke:', new Date(firstKeystroke).toISOString());
     logger.info('[Timing] Last keystroke:', new Date(lastKeystroke).toISOString());
     logger.info('[Timing] Expected duration:', expectedDurationMs, 'ms');
@@ -366,8 +374,8 @@ export async function POST(request: NextRequest) {
     ) {
       logger.error('[Timing] First keystroke too early:', {
         firstKeystroke: new Date(firstKeystroke).toISOString(),
-        startTime: new Date(startTime).toISOString(),
-        difference: startTime - firstKeystroke,
+        startTime: new Date(effectiveStartTime).toISOString(),
+        difference: effectiveStartTime - firstKeystroke,
       });
       return NextResponse.json(
         { error: 'Invalid keystroke timestamps - test started too early' },
@@ -382,12 +390,15 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    if (keystrokes.length > 0 && lastKeystroke > startTime + expectedDurationMs + toleranceMs) {
+    if (
+      keystrokes.length > 0 &&
+      lastKeystroke > effectiveStartTime + expectedDurationMs + toleranceMs
+    ) {
       logger.error('[Timing] Last keystroke too late:', {
         lastKeystroke: new Date(lastKeystroke).toISOString(),
-        expectedEnd: new Date(startTime + expectedDurationMs).toISOString(),
-        allowedEnd: new Date(startTime + expectedDurationMs + toleranceMs).toISOString(),
-        exceeded: lastKeystroke - (startTime + expectedDurationMs + toleranceMs),
+        expectedEnd: new Date(effectiveStartTime + expectedDurationMs).toISOString(),
+        allowedEnd: new Date(effectiveStartTime + expectedDurationMs + toleranceMs).toISOString(),
+        exceeded: lastKeystroke - (effectiveStartTime + expectedDurationMs + toleranceMs),
       });
       return NextResponse.json(
         { error: 'Invalid keystroke timestamps - test took too long' },

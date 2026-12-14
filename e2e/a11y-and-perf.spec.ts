@@ -51,7 +51,7 @@ async function stubBackendRoutes(page: Page) {
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify({ count: 3 }),
+      body: JSON.stringify({ success: true, data: { activeUsers: 3 } }),
     });
   });
 

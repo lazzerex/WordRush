@@ -8,6 +8,7 @@ import {
   getRateLimitIdentifier,
 } from '@/lib/ratelimit';
 import { isValidUuid } from '@/lib/chat';
+import { verifyOrigin } from '@/lib/apiHandler';
 import { logger } from '@/lib/logger';
 
 /**
@@ -96,6 +97,10 @@ export async function GET(request: NextRequest) {
  */
 export async function POST(request: NextRequest) {
   try {
+    if (!verifyOrigin(request)) {
+      return NextResponse.json({ error: 'Origin check failed' }, { status: 403 });
+    }
+
     const supabase = await createClient();
     const {
       data: { user },
