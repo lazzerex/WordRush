@@ -21,6 +21,7 @@ interface TestResultsProps {
   duration: number;
   wpmHistory?: WpmBucket[];
   coinsEarned?: number | null;
+  isGuest?: boolean;
   isSaving?: boolean;
   saveFailed?: boolean;
   onRetrySave?: () => void;
@@ -38,6 +39,7 @@ export const TestResults: React.FC<TestResultsProps> = ({
   duration,
   wpmHistory,
   coinsEarned,
+  isGuest,
   isSaving,
   saveFailed,
   onRetrySave,
@@ -452,6 +454,18 @@ export const TestResults: React.FC<TestResultsProps> = ({
                     Retry
                   </button>
                 )}
+              </div>
+            )}
+            {!isSaving && !saveFailed && isGuest && (
+              <div className="flex flex-wrap items-center justify-center gap-2 rounded-xl border border-zinc-700 bg-zinc-900/60 px-3 py-2 text-xs text-zinc-300">
+                <span>Sign in to save this score and appear on the leaderboard.</span>
+                <AppLink
+                  href="/login?returnTo=/"
+                  loadingMessage="Loading login…"
+                  className="font-semibold text-yellow-400 hover:text-yellow-300 transition-colors duration-150"
+                >
+                  Sign in
+                </AppLink>
               </div>
             )}
 
