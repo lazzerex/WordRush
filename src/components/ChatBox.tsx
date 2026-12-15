@@ -11,6 +11,7 @@ import {
   type GuestData,
 } from '@/lib/chat';
 import { logger } from '@/lib/logger';
+import TurnstileWidget from '@/components/TurnstileWidget';
 import { MessageCircle, Send, Users, Info, X, Clock, Shield, AlertCircle } from 'lucide-react';
 
 const UNREAD_STORAGE_KEY = 'wordrush_chat_last_read';
@@ -38,6 +39,9 @@ export default function ChatBox() {
   const [guestData, setGuestData] = useState<GuestData | null>(null);
   const [userCount, setUserCount] = useState(0);
   const [authLoading, setAuthLoading] = useState(true);
+  const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
+  const [turnstileResetKey, setTurnstileResetKey] = useState(0);
+  const turnstileEnabled = Boolean(process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY?.trim());
   const [lastReadAt, setLastReadAt] = useState<string>(() => {
     if (typeof window === 'undefined') return new Date().toISOString();
     return localStorage.getItem(UNREAD_STORAGE_KEY) || new Date().toISOString();
@@ -325,6 +329,7 @@ export default function ChatBox() {
 
     setSending(true);
     setError(null);
+    let attemptedGuestTurnstile = false;
 
     try {
       // Use the user/guest state already tracked by the mount-time load and
@@ -334,6 +339,12 @@ export default function ChatBox() {
       const currentUser = user;
       const isGuest = !currentUser;
       const guest = isGuest ? guestData || getOrCreateGuestId() : null;
+
+      if (isGuest && turnstileEnabled && !turnstileToken) {
+        setError('Please complete the verification challenge before sending.');
+        setTimeout(() => setError(null), 3000);
+        return;
+      }
 
       const derivedUsername =
         username ||
@@ -348,6 +359,10 @@ export default function ChatBox() {
         return;
       }
 
+      if (isGuest && turnstileEnabled) {
+        attemptedGuestTurnstile = true;
+      }
+
       const response = await fetch('/api/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -356,6 +371,7 @@ export default function ChatBox() {
           username: derivedUsername,
           isGuest,
           guestId: guest?.id,
+          ...(isGuest && turnstileToken ? { turnstileToken } : {}),
         }),
       });
 
@@ -391,6 +407,10 @@ export default function ChatBox() {
       setError(err.message || 'Failed to send message');
       setTimeout(() => setError(null), 3000);
     } finally {
+      if (attemptedGuestTurnstile) {
+        setTurnstileToken(null);
+        setTurnstileResetKey((prev) => prev + 1);
+      }
       setSending(false);
     }
   };
@@ -538,6 +558,20 @@ export default function ChatBox() {
       )}
 
       <div className="p-3 sm:p-4 border-t border-zinc-700 bg-zinc-800/60">
+        {!authLoading && !user && turnstileEnabled && (
+          <div className="mb-2.5 flex justify-center">
+            <TurnstileWidget
+              size="compact"
+              resetKey={turnstileResetKey}
+              onVerify={(token) => setTurnstileToken(token)}
+              onExpire={() => setTurnstileToken(null)}
+              onError={() => {
+                setTurnstileToken(null);
+                setError('Verification challenge failed to load. Please retry.');
+              }}
+            />
+          </div>
+        )}
         <div className="flex gap-2">
           <input
             type="text"

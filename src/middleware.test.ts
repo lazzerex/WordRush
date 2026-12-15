@@ -25,6 +25,7 @@ describe('middleware security and routing', () => {
     process.env.NEXT_PUBLIC_SUPABASE_URL = 'https://example.supabase.co';
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY = 'anon-key';
     process.env.UPSTASH_REDIS_REST_URL = 'https://redis.upstash.io';
+    delete process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY;
     mockGetUser.mockResolvedValue({ data: { user: null }, error: null });
     mockProfileSingle.mockResolvedValue({ data: { is_admin: false } });
   });
@@ -35,6 +36,16 @@ describe('middleware security and routing', () => {
     expect(csp).toContain("script-src 'self' 'nonce-");
     expect(csp).toContain("frame-ancestors 'none'");
     expect(csp).not.toContain('redis.upstash.io');
+    expect(csp).not.toContain('challenges.cloudflare.com');
+  });
+
+  it('allowlists Cloudflare Turnstile in CSP when site key is configured', async () => {
+    process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY = '0x4AAAAAA-test-key';
+    const res = await middleware(new NextRequest('http://localhost:3000/'));
+    const csp = res.headers.get('Content-Security-Policy') || '';
+    expect(csp).toMatch(/script-src [^;]*https:\/\/challenges\.cloudflare\.com/);
+    expect(csp).toMatch(/frame-src 'self' https:\/\/challenges\.cloudflare\.com/);
+    expect(csp).toMatch(/connect-src [^;]*https:\/\/challenges\.cloudflare\.com/);
   });
 
   it('redirects unauthenticated requests on protected routes to /login with returnTo', async () => {

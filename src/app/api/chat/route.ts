@@ -16,6 +16,7 @@ import {
 } from '@/lib/chat';
 import { parsePositiveInt } from '@/lib/queryParams';
 import { verifyOrigin } from '@/lib/apiHandler';
+import { verifyTurnstileToken } from '@/lib/turnstile';
 import { logger } from '@/lib/logger';
 
 /**
@@ -42,6 +43,9 @@ import { logger } from '@/lib/logger';
  *               guestId:
  *                 type: string
  *                 description: Required when isGuest is true.
+ *               turnstileToken:
+ *                 type: string
+ *                 description: Optional Cloudflare Turnstile verification token for guests when enabled.
  *     responses:
  *       200:
  *         description: Message stored
@@ -75,7 +79,7 @@ export async function POST(request: NextRequest) {
     } catch {
       return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
     }
-    const { message, guestId, username } = body ?? {};
+    const { message, guestId, username, turnstileToken } = body ?? {};
     const isGuest = Boolean(body?.isGuest);
 
     if (typeof message !== 'string') {
@@ -137,6 +141,14 @@ export async function POST(request: NextRequest) {
           headers: { 'Retry-After': String(retryAfter) },
         }
       );
+    }
+
+    if (isGuest) {
+      const remoteIp = rateLimitKey.startsWith('ip:') ? rateLimitKey.slice(3) : undefined;
+      const turnstileResult = await verifyTurnstileToken(turnstileToken, remoteIp);
+      if (!turnstileResult.success) {
+        return NextResponse.json({ error: turnstileResult.error }, { status: 400 });
+      }
     }
 
     const sanitizedMessage = sanitizeMessage(message);

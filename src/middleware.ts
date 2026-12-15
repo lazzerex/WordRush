@@ -13,13 +13,18 @@ function sentryIngestOrigin(): string {
 }
 
 function buildCsp(nonce: string) {
+  const turnstileEnabled = Boolean(process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY?.trim());
+  const turnstileOrigin = turnstileEnabled ? 'https://challenges.cloudflare.com' : '';
+  const frameSrcDirective = turnstileEnabled ? `frame-src 'self' ${turnstileOrigin};` : '';
+
   return `
     default-src 'self';
-    script-src 'self' 'nonce-${nonce}' 'strict-dynamic';
+    script-src 'self' 'nonce-${nonce}' 'strict-dynamic' ${turnstileOrigin};
     style-src 'self' 'unsafe-inline';
     img-src 'self' data: blob: https:;
     font-src 'self' data:;
-    connect-src 'self' ${process.env.NEXT_PUBLIC_SUPABASE_URL || ''} ${(process.env.NEXT_PUBLIC_SUPABASE_URL || '').replace('https://', 'wss://')} ${sentryIngestOrigin()};
+    connect-src 'self' ${process.env.NEXT_PUBLIC_SUPABASE_URL || ''} ${(process.env.NEXT_PUBLIC_SUPABASE_URL || '').replace('https://', 'wss://')} ${sentryIngestOrigin()} ${turnstileOrigin};
+    ${frameSrcDirective}
     object-src 'none';
     base-uri 'self';
     form-action 'self';
@@ -27,6 +32,7 @@ function buildCsp(nonce: string) {
     upgrade-insecure-requests;
   `
     .replace(/\s{2,}/g, ' ')
+    .replace(/\s+;/g, ';')
     .trim();
 }
 
