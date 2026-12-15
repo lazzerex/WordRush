@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useReducer, useRef } from 'react';
 import { usePathname } from 'next/navigation';
 import {
   Trophy,
@@ -20,44 +20,110 @@ import AppLink from '@/components/AppLink';
 import OnlinePlayersCounter from '@/components/OnlinePlayersCounter';
 import { useSupabase } from '@/components/SupabaseProvider';
 
-type UserInfo = {
+export type UserInfo = {
   id: string;
   email: string | null;
   displayName: string;
 };
 
+export type NavAuthState = {
+  user: UserInfo | null;
+  coins: number;
+  isAdmin: boolean;
+  hasResolvedInitialAuth: boolean;
+};
+
+export type NavAuthAction =
+  | {
+      type: 'PROFILE_LOADED';
+      user: UserInfo | null;
+      coins: number;
+      isAdmin: boolean;
+    }
+  | { type: 'PROFILE_ERROR'; background: boolean }
+  | { type: 'SIGNED_OUT' }
+  | { type: 'COINS_UPDATED'; coins: number };
+
+export const INITIAL_NAV_AUTH_STATE: NavAuthState = {
+  user: null,
+  coins: 0,
+  isAdmin: false,
+  hasResolvedInitialAuth: false,
+};
+
+export function navigationAuthReducer(state: NavAuthState, action: NavAuthAction): NavAuthState {
+  switch (action.type) {
+    case 'PROFILE_LOADED':
+      return {
+        user: action.user,
+        coins: action.coins,
+        isAdmin: action.isAdmin,
+        hasResolvedInitialAuth: true,
+      };
+    case 'PROFILE_ERROR':
+      if (action.background && state.hasResolvedInitialAuth) {
+        return state;
+      }
+      return {
+        user: null,
+        coins: 0,
+        isAdmin: false,
+        hasResolvedInitialAuth: true,
+      };
+    case 'SIGNED_OUT':
+      return {
+        user: null,
+        coins: 0,
+        isAdmin: false,
+        hasResolvedInitialAuth: true,
+      };
+    case 'COINS_UPDATED':
+      return {
+        ...state,
+        coins: action.coins,
+      };
+  }
+}
+
 export default function Navigation() {
-  const [user, setUser] = useState<UserInfo | null>(null);
-  const [coins, setCoins] = useState<number>(0);
-  const [isAdmin, setIsAdmin] = useState(false);
-  const [loading, setLoading] = useState(true);
+  const [{ user, coins, isAdmin, hasResolvedInitialAuth }, dispatch] = useReducer(
+    navigationAuthReducer,
+    INITIAL_NAV_AUTH_STATE
+  );
+  const requestIdRef = useRef(0);
   const pathname = usePathname();
   const { supabase } = useSupabase();
 
-  const loadUserProfile = useCallback(async () => {
+  const loadUserProfile = useCallback(async (background = false) => {
+    const requestId = ++requestIdRef.current;
     try {
-      setLoading(true);
       const response = await fetch('/api/me');
       if (!response.ok) {
         throw new Error('Failed to load user');
       }
 
       const data = await response.json();
-      setUser(data.user);
-      setCoins(data.coins ?? 0);
-      setIsAdmin(data.isAdmin ?? false);
+      if (requestId !== requestIdRef.current) {
+        return;
+      }
+
+      dispatch({
+        type: 'PROFILE_LOADED',
+        user: data.user ?? null,
+        coins: data.coins ?? 0,
+        isAdmin: data.isAdmin ?? false,
+      });
     } catch (error) {
+      if (requestId !== requestIdRef.current) {
+        return;
+      }
       logger.error('[Navigation] Failed to load user profile', error);
-      setUser(null);
-      setCoins(0);
-      setIsAdmin(false);
-    } finally {
-      setLoading(false);
+      dispatch({ type: 'PROFILE_ERROR', background });
     }
   }, []);
 
   useEffect(() => {
-    void loadUserProfile();
+    void loadUserProfile(false);
   }, [loadUserProfile]);
 
   useEffect(() => {
@@ -65,8 +131,13 @@ export default function Navigation() {
 
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange(() => {
-      void loadUserProfile();
+    } = supabase.auth.onAuthStateChange((event) => {
+      if (event === 'SIGNED_OUT') {
+        requestIdRef.current += 1;
+        dispatch({ type: 'SIGNED_OUT' });
+        return;
+      }
+      void loadUserProfile(true);
     });
 
     return () => subscription.unsubscribe();
@@ -80,7 +151,7 @@ export default function Navigation() {
     const handleCoinsUpdate = (event: Event) => {
       const detail = (event as CustomEvent<CoinsEventDetail>).detail;
       if (detail && typeof detail.coins === 'number') {
-        setCoins(detail.coins);
+        dispatch({ type: 'COINS_UPDATED', coins: detail.coins });
       }
     };
 
@@ -92,11 +163,12 @@ export default function Navigation() {
 
   const handleSignOut = async () => {
     if (!supabase) return;
+    requestIdRef.current += 1;
     await supabase.auth.signOut();
-    await loadUserProfile();
+    dispatch({ type: 'SIGNED_OUT' });
   };
 
-  if (loading) {
+  if (!hasResolvedInitialAuth) {
     return (
       <nav
         aria-label="Primary navigation"
