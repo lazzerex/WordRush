@@ -12,6 +12,7 @@ describe('logger', () => {
   afterEach(() => {
     vi.restoreAllMocks();
     vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
   });
 
   it('logs a structured JSON line on the server for each level', () => {
@@ -60,6 +61,19 @@ describe('logger', () => {
     logger.debug('kept');
 
     expect(console.debug).toHaveBeenCalledTimes(1);
+  });
+
+  it('defaults to warn level in browser production when LOG_LEVEL is unset', () => {
+    vi.stubGlobal('window', {});
+    vi.stubEnv('LOG_LEVEL', undefined);
+    vi.stubEnv('NODE_ENV', 'production');
+    logger.debug('dropped debug');
+    logger.info('dropped info');
+    logger.warn('kept warn', { token: 'secret' });
+
+    expect(console.debug).not.toHaveBeenCalled();
+    expect(console.info).not.toHaveBeenCalled();
+    expect(console.warn).toHaveBeenCalledWith('[warn] kept warn', { token: '[REDACTED]' });
   });
 
   it('redacts sensitive keys recursively in structured log output', () => {

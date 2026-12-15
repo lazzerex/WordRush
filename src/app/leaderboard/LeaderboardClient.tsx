@@ -306,37 +306,46 @@ export default function LeaderboardClient() {
   useEffect(() => {
     if (!supabase || !isInitialized) return () => {};
 
-    const channel = supabase
-      .channel(`leaderboard:${selectedDuration}`)
-      .on(
-        'postgres_changes',
-        {
-          event: 'INSERT',
-          schema: 'public',
-          table: 'typing_results',
-          filter: `duration=eq.${selectedDuration}`,
-        },
-        () => {
-          if (isNearTopRef.current) {
-            void runRealtimeRefresh();
-          } else {
-            setHasNewScores(true);
+    let cancelled = false;
+    let channel: ReturnType<typeof supabase.channel> | null = null;
+    const timer = window.setTimeout(() => {
+      if (cancelled) return;
+      channel = supabase
+        .channel(`leaderboard:${selectedDuration}`)
+        .on(
+          'postgres_changes',
+          {
+            event: 'INSERT',
+            schema: 'public',
+            table: 'typing_results',
+            filter: `duration=eq.${selectedDuration}`,
+          },
+          () => {
+            if (isNearTopRef.current) {
+              void runRealtimeRefresh();
+            } else {
+              setHasNewScores(true);
+            }
           }
-        }
-      )
-      .subscribe((status) => {
-        if (status === 'SUBSCRIBED') {
-          setLiveUpdatesEnabled(true);
-        } else if (status === 'CLOSED' || status === 'CHANNEL_ERROR') {
-          setLiveUpdatesEnabled(false);
-        } else if (status === 'TIMED_OUT') {
-          setLiveUpdatesEnabled(false);
-        }
-      });
+        )
+        .subscribe((status) => {
+          if (status === 'SUBSCRIBED') {
+            setLiveUpdatesEnabled(true);
+          } else if (status === 'CLOSED' || status === 'CHANNEL_ERROR') {
+            setLiveUpdatesEnabled(false);
+          } else if (status === 'TIMED_OUT') {
+            setLiveUpdatesEnabled(false);
+          }
+        });
+    }, 0);
 
     return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
       realtimePendingRef.current = false;
-      void supabase.removeChannel(channel);
+      if (channel) {
+        void supabase.removeChannel(channel);
+      }
       setLiveUpdatesEnabled(false);
     };
   }, [selectedDuration, runRealtimeRefresh, supabase, isInitialized]);

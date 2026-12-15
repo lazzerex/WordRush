@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
-import type { RealtimeChannel, SupabaseClient } from '@supabase/supabase-js';
+import type { RealtimeChannel } from '@supabase/supabase-js';
 import { useSupabase } from '@/components/SupabaseProvider';
 import {
   getOrCreateGuestId,
@@ -10,7 +10,6 @@ import {
   type ChatMessage,
   type GuestData,
 } from '@/lib/chat';
-import { createClient as createBrowserSupabase } from '@/lib/supabase/client';
 import { logger } from '@/lib/logger';
 import { MessageCircle, Send, Users, Info, X, Clock, Shield, AlertCircle } from 'lucide-react';
 
@@ -46,17 +45,7 @@ export default function ChatBox() {
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const channelRef = useRef<RealtimeChannel | null>(null);
-  const fallbackClientRef = useRef<SupabaseClient | null>(null);
   const { supabase, isInitialized } = useSupabase();
-
-  // Fallback to a single browser client instance if provider failed to initialize
-  const getSupabaseClient = useCallback(() => {
-    if (supabase) return supabase;
-    if (!fallbackClientRef.current) {
-      fallbackClientRef.current = createBrowserSupabase();
-    }
-    return fallbackClientRef.current;
-  }, [supabase]);
 
   const scrollToBottom = useCallback(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -81,18 +70,17 @@ export default function ChatBox() {
 
   // Get user info and load username
   useEffect(() => {
-    if (!isInitialized) return;
+    if (!supabase || !isInitialized) return;
 
     const loadUserData = async () => {
       setAuthLoading(true);
       try {
         // Try session first (fast, local), then fall back to getUser (network) to avoid stale guest state.
-        const client = getSupabaseClient();
-        const sessionResult = await withAuthTimeout(client.auth.getSession());
+        const sessionResult = await withAuthTimeout(supabase.auth.getSession());
         let currentUser = sessionResult?.data.session?.user ?? null;
 
         if (!currentUser) {
-          const userResult = await withAuthTimeout(client.auth.getUser());
+          const userResult = await withAuthTimeout(supabase.auth.getUser());
           currentUser = userResult?.data.user ?? null;
         }
 
@@ -100,7 +88,7 @@ export default function ChatBox() {
 
         if (currentUser) {
           // Load username from profiles table
-          const { data: profile } = await client
+          const { data: profile } = await supabase
             .from('profiles')
             .select('username')
             .eq('id', currentUser.id)
@@ -127,16 +115,15 @@ export default function ChatBox() {
     void loadUserData();
 
     // Listen for auth state changes
-    const client = getSupabaseClient();
     const {
       data: { subscription },
-    } = client.auth.onAuthStateChange(async (event, session) => {
+    } = supabase.auth.onAuthStateChange(async (event, session) => {
       setAuthLoading(true);
       if (event === 'SIGNED_IN' && session?.user) {
         setUser(session.user);
 
         // Load username from profiles
-        const { data: profile } = await client
+        const { data: profile } = await supabase
           .from('profiles')
           .select('username')
           .eq('id', session.user.id)
@@ -161,7 +148,7 @@ export default function ChatBox() {
     return () => {
       subscription.unsubscribe();
     };
-  }, [supabase, isInitialized, getSupabaseClient]);
+  }, [supabase, isInitialized]);
 
   // Load message history once on mount (not gated on open) so unread count
   // can be computed even before the chat is first opened
@@ -172,85 +159,103 @@ export default function ChatBox() {
   // Message stream: stays subscribed regardless of open state so unread
   // messages are tracked while the widget is closed
   useEffect(() => {
-    if (!isInitialized) return;
+    if (!supabase || !isInitialized) return;
 
-    const client = getSupabaseClient();
-
-    const channel = client
-      .channel('chat_messages_stream')
-      .on(
-        'postgres_changes',
-        {
-          event: 'INSERT',
-          schema: 'public',
-          table: 'chat_messages',
-        },
-        (payload) => {
-          const newMessage = payload.new as ChatMessage;
-          setMessages((prev) => {
-            if (prev.some((m) => m.id === newMessage.id)) {
-              return prev;
-            }
-            return [...prev, newMessage];
-          });
-          scrollToBottom();
-        }
-      )
-      .on(
-        'postgres_changes',
-        {
-          event: 'DELETE',
-          schema: 'public',
-          table: 'chat_messages',
-        },
-        (payload) => {
-          setMessages((prev) => prev.filter((m) => m.id !== payload.old.id));
-        }
-      )
-      .subscribe();
+    let cancelled = false;
+    let channel: RealtimeChannel | null = null;
+    const timer = window.setTimeout(() => {
+      if (cancelled) return;
+      channel = supabase
+        .channel('chat_messages_stream')
+        .on(
+          'postgres_changes',
+          {
+            event: 'INSERT',
+            schema: 'public',
+            table: 'chat_messages',
+          },
+          (payload) => {
+            const newMessage = payload.new as ChatMessage;
+            setMessages((prev) => {
+              if (prev.some((m) => m.id === newMessage.id)) {
+                return prev;
+              }
+              return [...prev, newMessage];
+            });
+            scrollToBottom();
+          }
+        )
+        .on(
+          'postgres_changes',
+          {
+            event: 'DELETE',
+            schema: 'public',
+            table: 'chat_messages',
+          },
+          (payload) => {
+            setMessages((prev) => prev.filter((m) => m.id !== payload.old.id));
+          }
+        )
+        .subscribe();
+    }, 0);
 
     return () => {
-      void channel.unsubscribe();
+      cancelled = true;
+      window.clearTimeout(timer);
+      if (channel) {
+        void supabase.removeChannel(channel);
+      }
     };
-  }, [isInitialized, supabase, getSupabaseClient, scrollToBottom]);
+  }, [isInitialized, supabase, scrollToBottom]);
 
   // Presence: only tracked while the widget is actually open
   useEffect(() => {
-    if (!isOpen || !isInitialized) return;
+    if (!isOpen || !supabase || !isInitialized) return;
 
-    const client = getSupabaseClient();
+    let cancelled = false;
+    let channel: RealtimeChannel | null = null;
+    const timer = window.setTimeout(() => {
+      if (cancelled) return;
+      const presenceChannel = supabase
+        .channel('chat_presence')
+        .on('presence', { event: 'sync' }, () => {
+          const state = presenceChannel.presenceState();
+          setUserCount(Object.keys(state).length);
+        })
+        .on('presence', { event: 'join' }, () => {
+          // Handle user join
+        })
+        .on('presence', { event: 'leave' }, () => {
+          // Handle user leave
+        })
+        .subscribe((status) => {
+          if (status === 'SUBSCRIBED') {
+            const guest = !user ? getOrCreateGuestId() : null;
+            const presenceData = {
+              user_id: user?.id || null,
+              guest_id: guest?.id || null,
+              username: username || user?.user_metadata?.username || guest?.displayName || 'Guest',
+              online_at: new Date().toISOString(),
+            };
+            void presenceChannel.track(presenceData);
+          }
+        });
 
-    const channel = client
-      .channel('chat_presence')
-      .on('presence', { event: 'sync' }, () => {
-        const state = channel.presenceState();
-        setUserCount(Object.keys(state).length);
-      })
-      .on('presence', { event: 'join' }, () => {
-        // Handle user join
-      })
-      .on('presence', { event: 'leave' }, () => {
-        // Handle user leave
-      })
-      .subscribe((status) => {
-        if (status === 'SUBSCRIBED') {
-          const guest = !user ? getOrCreateGuestId() : null;
-          const presenceData = {
-            user_id: user?.id || null,
-            guest_id: guest?.id || null,
-            username: username || user?.user_metadata?.username || guest?.displayName || 'Guest',
-            online_at: new Date().toISOString(),
-          };
-          void channel.track(presenceData);
-        }
-      });
-
-    channelRef.current = channel;
+      channel = presenceChannel;
+      channelRef.current = presenceChannel;
+    }, 0);
 
     return () => {
-      void channel.unsubscribe();
+      cancelled = true;
+      window.clearTimeout(timer);
+      if (channel) {
+        void supabase.removeChannel(channel);
+        if (channelRef.current === channel) {
+          channelRef.current = null;
+        }
+      }
     };
-  }, [isOpen, user, supabase, isInitialized, getSupabaseClient, username]);
+  }, [isOpen, user, supabase, isInitialized, username]);
 
   // Mark messages as read when the widget closes (or unmounts while open)
   useEffect(() => {
