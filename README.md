@@ -1,4 +1,5 @@
-# WordRush 
+# WordRush
+
 <p align="center">
    <img width="255" height="255" alt="wordrush" src="https://github.com/user-attachments/assets/880b8bf3-0c84-44a4-8b87-84850fd6c236" />
 </p>
@@ -10,6 +11,7 @@
   <img src="https://img.shields.io/badge/Tailwind%20CSS%204-38B2AC?style=flat&logo=tailwind-css&logoColor=white"/>
   <img src="https://img.shields.io/badge/Supabase-3ECF8E?style=flat&logo=supabase&logoColor=white"/>
   <img src="https://img.shields.io/badge/Redis-DC382D?style=flat&logo=redis&logoColor=white"/>
+  <img src="https://img.shields.io/badge/Cloudflare%20Turnstile-F38020?style=flat&logo=cloudflare&logoColor=white"/>
   <img src="https://img.shields.io/badge/Vercel-000000?style=flat&logo=vercel&logoColor=white"/>
   <img src="https://img.shields.io/badge/Vitest-6E9F18?style=flat&logo=vitest&logoColor=white"/>
   <img src="https://img.shields.io/badge/Playwright-2EAD33?style=flat&logo=playwright&logoColor=white"/>
@@ -28,7 +30,7 @@
 </p>
 
 <p align="center">
-  <strong>A modern, feature-rich typing test application with real-time leaderboards, gamification, and multiplayer duels</strong>
+  <strong>Typing speed workbench with real-time leaderboards, ranked 1v1 duels, live chat, and server-side score verification.</strong>
 </p>
 
 **Live Demo:** [wordrush-io.vercel.app](https://wordrush-io.vercel.app/)
@@ -43,316 +45,273 @@
 
 <img width="1440" height="836" alt="image" src="https://github.com/user-attachments/assets/1b261163-8804-453f-a8d2-a0cdd64370e5" />
 
-
 ## Features
 
 ### Core Typing Experience
-- **Multiple Durations** - Test your speed at 15s, 30s, 60s, or 120s
-- **Real-time Stats** - Live WPM and accuracy tracking
-- **Word Highlighting** - Clear visual feedback for correct/incorrect typing
-- **Instant Reset** - Quick restart without page reload
-- **Multi-language Support** - English and Vietnamese (Beta)
+- **Direct Workbench Entry** - Drops straight into the typing test on `/` with a quick link to 1v1 multiplayer
+- **Multiple Durations** - 15s, 30s, 60s, and 120s tests
+- **Real-time Stats & Progression Chart** - Live WPM, accuracy, and per-second WPM progression built from recorded keystrokes
+- **Guest Mode Without Noise** - Unauthenticated runs display local stats and a sign-in prompt without triggering `401` API errors
+- **Multi-language Word Pools** - English (`en`) and Vietnamese Beta (`vi`) with 5-minute server-side LRU pool caching
 
 ### Competitive Features
-- **Global Leaderboard** - Compete with players worldwide
-- **Live Updates** - Supabase Realtime-driven updates (page 1 auto-refresh, manual refresh on other pages)
-- **Multiplayer Duels** - Real-time simultaneous 1v1 matches with ELO ratings
-- **Countdown System** - 3-second countdown when both players ready
-- **Statistics Dashboard** - Track your progress over time with charts
-- **Daily Streaks** - Maintain consecutive day activity tracking
-- **Results + Mini Leaderboard** - Post-test split view with a live top-6 preview and full leaderboard link
+- **Global Leaderboard** - Per-duration rankings served from non-PII `public_profiles` with cache-first reads
+- **Live Updates** - Supabase Realtime updates on `/leaderboard` (page 1 auto-refreshes; other pages refresh manually)
+- **Ranked 1v1 Multiplayer** - Simultaneous head-to-head 30s matches with ELO matchmaking, 3-second countdown, and server-authoritative scoring/forfeit settlement
+- **Account Dashboard & Heatmap** - Historical stats, activity heatmap, and daily streak tracking
+- **Results + Mini Leaderboard** - Post-test split view with a live top-7 preview and link to `/leaderboard`
 
-### Gamification System
-- **WRCoins** - Earn currency based on WPM and duration (`coins ≈ round(wpm * duration / 7)`)
-- **Theme Shop** - Purchase beautiful themes with earned coins
-- **Customization** - 7+ themes including Cyberpunk, Sunset, and Light Mode
-- **Active Users Counter** - See how many players are online
+### Gamification & Customization
+- **WRCoins** - Earned from verified runs (`coins ≈ round(wpm * duration / 7)`)
+- **Theme Shop & Customization** - 7 seeded themes (Default Dark, Midnight Blue, Sunset Orange, Forest Green, Light Mode, Cyberpunk, and more) with atomic server-side purchases (`POST /api/shop/purchase`) and ownership-checked activation (`POST /api/customize/theme`)
+- **Active Players Counter** - Redis-backed online presence count with per-IP guest caps
 
-### Live Chat System
-- **Real-time Messaging** - Instant chat with Supabase Realtime
-- **Guest Support** - Chat without signing up (messages expire in 1 hour)
-- **Authenticated Chat** - Sign in to keep messages for 24 hours
-- **Content Moderation** - Profanity filter and spam detection
-- **Rate Limiting** - 5 messages per minute to prevent abuse
-- **Live User Count** - See how many people are online
+### Live Chat
+- **Real-time Messaging** - Supabase Realtime `postgres_changes` + presence on a shared browser client
+- **Guest & Authenticated Expiry** - Guest messages expire after 1 hour; signed-in user messages expire after 24 hours (enforced at query time and cleaned by scheduled cron)
+- **Abuse Controls** - Profanity/spam validation, server-derived authenticated usernames, 5 messages/min rate limit, and optional Cloudflare Turnstile verification for guests
 
-### Admin Management
-- **Admin Dashboard** - Comprehensive system monitoring and user management
-- **User Moderation** - Promote/demote admins, manage user accounts
-- **Result Oversight** - Review and remove suspicious typing results
-- **Audit Logging** - Complete trail of all admin actions for accountability
-- **Statistics Panel** - Real-time metrics on users, tests, and activity
+### Admin & API Docs
+- **Admin Dashboard (`/admin`)** - SQL-aggregated metrics, user role/coin management, suspicious result removal with Redis cache invalidation, and redacted audit logs
+- **OpenAPI Spec (`/api-docs`, `/api/admin/openapi`)** - Admin-gated Swagger UI and OpenAPI 3.0 JSON
 
-### Security & Performance
-- **Server-Issued Typing Sessions** - Server generates `sessionId`, `wordList`, and start time with SHA-256 idempotency payload fingerprinting
-- **Server-Authoritative Multiplayer** - Match state transitions, live typing scoring, and ELO forfeit settlement run through validated server endpoints and Postgres RPCs
-- **Rate Limiting** - Sliding-window Upstash Redis rate limiting with automatic in-memory LRU fallback
-- **Redis Caching** - Leaderboard sorted-set caching with bounded entry TTLs and automatic DB fallback
-- **Optimized Performance** - Fast page loads with Next.js 16 (Turbopack) and SSR initial data hydration on account, shop, and customize pages
-- **Cache Consistency** - Automatic recovery from cache inconsistencies
+### Security & Stability
+- **Bot Protection (Cloudflare Turnstile)** - Zero-dependency Turnstile widget (`src/components/TurnstileWidget.tsx`) and server `siteverify` verifier (`src/lib/turnstile.ts`) wired into guest `POST /api/chat` and `/login` + `/register` via Supabase Auth `captchaToken` (gracefully disabled when env vars are unset)
+- **Server-Issued Typing Sessions** - `POST /api/typing-session` issues `sessionId`, `wordList`, and `serverStartTime`; `POST /api/submit-result` anchors timing bounds to `serverStartTime` and enforces SHA-256 idempotency fingerprinting (`409` on mismatch)
+- **Server-Authoritative Multiplayer** - Match transitions, progress scoring, finalization, and TOCTOU-safe forfeit settlement run through validated API routes and Postgres RPCs (`enqueue_ranked_match`, `finalize_ranked_match`, `forfeit_ranked_match`)
+- **Hardened RLS & Grants** - `public.profiles` `SELECT` restricted to `auth.uid() = id`, cross-user reads routed through `public.public_profiles`, direct PostgREST writes revoked on `chat_messages`, `multiplayer_queue`, and ranked profile columns
+- **Transport & Request Hardening** - Production `Strict-Transport-Security` (HSTS), per-request CSP nonces with conditional Turnstile allowlist, `verifyOrigin` CSRF checks on cookie-authenticated mutations, and Upstash Redis sliding-window rate limits with in-memory LRU fallback and verified edge IP headers
+- **Auth Hydration & Console Hygiene** - Stale-while-revalidate `Navigation` avoids skeleton flicker on tab focus/token refresh, `/multiplayer` clears ranked state immediately on sign-out, Realtime uses a shared browser client with `removeChannel()`, and browser production logs default to `warn`
 
 ## Tech Stack
 
 | Category | Technology |
 |----------|------------|
 | **Frontend** | Next.js 16.5.x (App Router, Turbopack), React 19, TypeScript (`strict` + `noUncheckedIndexedAccess`) |
-| **Styling** | Tailwind CSS 4.x |
+| **Styling** | Tailwind CSS 4.x, self-hosted `Inter` and `Roboto Mono` (`next/font/local`) |
 | **Database** | Supabase (PostgreSQL + versioned SQL migrations in `supabase/migrations/`) |
-| **Authentication** | Supabase Auth (Email/Password, Google OAuth) |
-| **Real-time** | Supabase Realtime (PostgreSQL pub/sub) |
-| **Caching** | Upstash Redis (sorted sets, hashes, typing sessions, idempotency, rate limiting) |
-| **Charts** | Recharts |
-| **Icons** | Lucide React |
-| **Testing** | Vitest + V8 coverage thresholds (unit, API route, middleware, SSR a11y, OpenAPI contract) & Playwright + `@axe-core/playwright` (Chromium WCAG 2.1 AA & 4× CPU typing perf budgets) |
-| **Formatting** | Biome |
-| **Linting** | ESLint 9 flat config (`eslint . --max-warnings 0`, `eslint-config-next`) |
+| **Authentication** | Supabase Auth (Email/Password, Google OAuth, Turnstile `captchaToken`) |
+| **Bot Protection** | Cloudflare Turnstile (zero-dependency widget, server `siteverify`, conditional CSP allowlist) |
+| **Real-time** | Supabase Realtime (PostgreSQL `postgres_changes` + Presence) |
+| **Caching & Rate Limits** | Upstash Redis (sorted sets, hashes, typing sessions, idempotency, sliding-window rate limits) + `lru-cache` fallback |
+| **Charts & Icons** | Recharts, Lucide React |
+| **Testing** | Vitest + V8 tiered coverage thresholds & Playwright Chromium + `@axe-core/playwright` |
+| **Formatting & Linting** | Biome (`format:check`), ESLint 9 flat config (`--max-warnings 0`, `eslint-config-next`) |
 | **Error Tracking** | Sentry (`@sentry/nextjs` v11) |
-| **Deployment** | Vercel |
+| **Deployment** | Vercel (or Docker Compose with Nginx) |
 
-### Architecture Highlights
+### Architecture Notes
 
-- **Instant Real-time Updates**: PostgreSQL LISTEN/NOTIFY via Supabase Realtime
-- **High-Performance Caching**: Redis sorted sets with pipeline batching (90% DB load reduction)
-- **Intelligent Rate Limiting**: Sliding window algorithm protects against spam and abuse
-- **Advanced Anti-Cheat**: Multi-layer keystroke validation with lenient natural typing support
-- **Server-Side Validation**: Keystroke tracking and WPM recalculation prevent cheating
-- **Row Level Security**: Database-level policies enforce data access controls
-- **Cache Consistency Checks**: Cache-read integrity checks with DB fallback + refresh on cache misses
-- **Admin System**: Comprehensive management tools with audit logging
-- **Live Chat**: Real-time messaging with guest support and automatic expiry
+- **Live Leaderboard Transport**: Supabase Realtime delivers live inserts; Redis handles caching, rate limits, sessions, idempotency, streaks, and active users.
+- **Cache Recovery**: Leaderboard cache reads validate integrity and fall back to PostgreSQL on misses. If Redis keys are edited manually, delete the duration sorted-set key (for example `leaderboard:30`) to trigger repopulation.
+- **Database Schema**: Tracked in `supabase/migrations/` (5 migrations covering baseline schema, security hardening, server-side shop purchase, server-authoritative multiplayer, and profiles/chat/queue RLS hardening) plus `supabase/seed.sql`.
 
-### Leaderboard Notes
-
-- Live leaderboard transport is **Supabase Realtime** (not Redis Pub/Sub).
-- Redis is used for cache/rate-limit/session/idempotency.
-- Current UI behavior: page 1 auto-refreshes on new inserts; other pages can be manually refreshed.
-- If Redis keys are manually edited/deleted, cache can become inconsistent; clear the duration key (for example `leaderboard:30`) to force DB repopulation.
-
-**Detailed Documentation:** See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md), [`docs/REDIS.md`](docs/REDIS.md), and [`docs/ELO_SYSTEM.md`](docs/ELO_SYSTEM.md) for in-depth technical details.
+**Detailed Documentation:** [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md), [`docs/REDIS.md`](docs/REDIS.md), and [`docs/ELO_SYSTEM.md`](docs/ELO_SYSTEM.md).
 
 ### Code Quality & CI
 
-- **Unit, Route & Contract Tests** - Vitest suite (`28` files / `160` tests) covering anti-cheat/session validation, multiplayer route guards, chat/shop/admin/leaderboard routes, middleware CSP/auth redirects, WCAG contrast tokens, SSR accessibility, and OpenAPI schema integrity, backed by tiered V8 coverage thresholds (`npm run test:coverage`)
-- **Browser A11y & Performance Budgets** - Playwright Chromium suite (`npm run test:e2e`) enforcing `@axe-core/playwright` WCAG 2.1 AA, zero mobile/desktop horizontal overflow (`375px` & `1280px`), zero hydration/runtime errors, and CDP 4× CPU typing frame latency + LCP/CLS budgets
-- **Formatting & Linting** - Biome enforces formatting (`npm run format:check`); ESLint 9 flat config enforces `--max-warnings 0`, `no-floating-promises`, and `no-misused-promises` (`npm run lint`)
-- **Type Safety** - `npm run typecheck` runs `next typegen && tsc --noEmit` with `strict` and `noUncheckedIndexedAccess`
-- **Pre-push Gate** - Husky runs format check, lint, typecheck, and tests before every push
-- **CI Pipeline** - GitHub Actions (SHA-pinned actions, `permissions: contents: read`) runs format check, lint, typecheck, tests, build, and `npm audit --audit-level=critical` on every push/PR to `main`
+- **Vitest Suite (`36` files / `195` tests)** - Covers anti-cheat/session validation, multiplayer route guards, Turnstile verification, chat/shop/admin/leaderboard/active-users routes, middleware CSP/auth redirects, navigation/ranked-stats auth state reducers, WCAG contrast tokens, SSR accessibility, and OpenAPI schema integrity, with tiered V8 coverage thresholds (`npm run test:coverage`)
+- **Playwright Suite (`npm run test:e2e`)** - Chromium specs enforcing `@axe-core/playwright` WCAG 2.1 AA, zero horizontal overflow (`375px` and `1280px`), zero hydration/runtime errors, and CDP 4x CPU typing latency + LCP/CLS budgets
+- **Formatting & Linting** - Biome (`npm run format:check`) and ESLint 9 flat config scoped to `src`, `e2e`, and root configs with `--max-warnings 0`, `no-floating-promises`, and `no-misused-promises` (`npm run lint`)
+- **Type Safety** - `npm run typecheck` runs `next typegen && tsc --noEmit`
+- **Pre-push & CI Gates** - Husky runs format check, lint, typecheck, and tests before push; GitHub Actions (SHA-pinned actions, `permissions: contents: read`) runs format check, lint, typecheck, tests, build, and `npm audit --audit-level=critical` on pushes and PRs to `main`
 
 ### Error Tracking (Sentry)
 
-- **Full-stack coverage** - `src/instrumentation.ts` initializes Sentry for the Node.js and edge runtimes (API routes, middleware); `src/instrumentation-client.ts` initializes it in the browser.
-- **Error Boundaries** - `src/app/error.tsx` and `src/app/global-error.tsx` catch unhandled render errors, show a fallback UI, and report to Sentry via `Sentry.captureException`.
-- **Leveled Logging Integration** - server-side errors also go through the structured `logger` (see below), so they land in both Sentry and console/log-aggregator output.
-- **CSP-aware** - the Sentry ingest origin is parsed from the DSN and allow-listed in the per-request CSP `connect-src` (`src/middleware.ts`), so browser error reporting isn't blocked.
-- **Optional** - the app runs fine with no DSN configured; Sentry simply stays disabled. Source map upload at build time also requires `SENTRY_ORG` / `SENTRY_PROJECT` / `SENTRY_AUTH_TOKEN`, otherwise builds still succeed with unminified-but-unmapped stack traces.
+- `src/instrumentation.ts` initializes Sentry on Node.js and edge runtimes; `src/instrumentation-client.ts` initializes it in the browser.
+- `src/app/error.tsx` and `src/app/global-error.tsx` catch unhandled render errors and report via `Sentry.captureException`.
+- `src/middleware.ts` parses the Sentry ingest origin from `NEXT_PUBLIC_SENTRY_DSN` and allowlists it in CSP `connect-src`.
+- Build-time source map upload uses `SENTRY_ORG`, `SENTRY_PROJECT`, and `SENTRY_AUTH_TOKEN` in `next.config.ts`.
+- Optional: leave Sentry env vars unset to run with Sentry disabled; builds still succeed without source map upload credentials.
 
 ## Quick Start
 
 ### Prerequisites
-- **Node.js 22+** - [Download here](https://nodejs.org/)
-- **Supabase Account** - [Sign up free](https://supabase.com/)
-- **Upstash Account** (optional) - [Sign up free](https://upstash.com/)
+- **Node.js 22+** - [nodejs.org](https://nodejs.org/)
+- **Supabase Account** - [supabase.com](https://supabase.com/)
+- **Upstash Redis Account** (optional) - [upstash.com](https://upstash.com/)
+- **Cloudflare Turnstile Widget** (optional) - [dash.cloudflare.com](https://dash.cloudflare.com/)
 
 ### Installation
 
-1. **Clone the repository:**
+1. **Clone and install:**
    ```bash
    git clone https://github.com/lazzerex/WordRush.git
    cd WordRush
-   npm install
+   npm ci
    ```
 
 2. **Set up Supabase:**
-   - Create a new project at [supabase.com/dashboard](https://supabase.com/dashboard)
-   - Go to **Project Settings → API** and copy your credentials
-   - Enable Email authentication: **Authentication → Providers → Email**
+   - Create a project at [supabase.com/dashboard](https://supabase.com/dashboard)
+   - Copy URL, anon key, and service role key from **Project Settings -> API**
+   - Enable Email authentication in **Authentication -> Providers -> Email**
+   - Apply the SQL migrations in `supabase/migrations/` in chronological order, then `supabase/seed.sql`
 
 3. **Configure environment variables:**
    ```bash
    cp .env.example .env.local
    ```
-   
+
    Edit `.env.local`:
-   ```bash
+   ```env
    # Required
    NEXT_PUBLIC_SUPABASE_URL=https://your-project.supabase.co
    NEXT_PUBLIC_SUPABASE_ANON_KEY=your-anon-key
    SUPABASE_SERVICE_ROLE_KEY=your-service-role-key
    NEXT_PUBLIC_SITE_URL=http://localhost:3000
-   
-   # Optional (for caching, rate limiting, streaks)
+
+   # Optional: Redis caching, distributed rate limiting, streaks, active users
    UPSTASH_REDIS_REST_URL=https://your-redis.upstash.io
    UPSTASH_REDIS_REST_TOKEN=your-redis-token
 
-   # Optional (for error tracking - see Error Tracking section below)
+   # Optional: Chat cleanup cron (/api/chat/cleanup)
+   CRON_SECRET=your-cron-secret
+
+   # Optional: Cloudflare Turnstile bot protection (/login, /register, guest /api/chat)
+   NEXT_PUBLIC_TURNSTILE_SITE_KEY=your-turnstile-site-key
+   TURNSTILE_SECRET_KEY=your-turnstile-secret-key
+
+   # Optional: Sentry error tracking, source map upload & logging
    NEXT_PUBLIC_SENTRY_DSN=your-sentry-dsn
+   SENTRY_ORG=your-sentry-org-slug
+   SENTRY_PROJECT=your-sentry-project-slug
+   SENTRY_AUTH_TOKEN=your-sentry-auth-token
+   LOG_LEVEL=info
    ```
 
-4. **Start development server:**
+4. **Start the development server:**
    ```bash
    npm run dev
    ```
-   
-   Open [http://localhost:3000](http://localhost:3000)
+   Open [http://localhost:3000](http://localhost:3000).
 
 ### Optional: Redis Setup
 
-For enhanced performance and features:
-
-1. Create free Redis database at [console.upstash.com](https://console.upstash.com)
-2. Copy REST URL and token to `.env.local`
-3. Restart dev server
+1. Create a Redis database at [console.upstash.com](https://console.upstash.com)
+2. Set `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` in `.env.local`
+3. Restart the dev server
 
 **Without Redis:**
-- Leaderboard works via direct DB queries
+- Leaderboard falls back to direct PostgreSQL queries
 - Rate limiting, typing sessions, and submit idempotency fall back to per-instance in-memory LRU caches
-- No cross-instance active users counter or daily streaks
+- Cross-instance active user counts and daily streaks are unavailable
+
+### Optional: Cloudflare Turnstile Setup
+
+1. Create a **Managed** Turnstile widget in Cloudflare Dashboard with your production domain and `localhost` as allowed hostnames.
+2. Set `NEXT_PUBLIC_TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY` in `.env.local` and Vercel, then deploy so the client renders the widget and `src/middleware.ts` allowlists `https://challenges.cloudflare.com` in CSP.
+3. After the deployment is live, enable **Captcha protection -> Cloudflare Turnstile** in Supabase Dashboard (**Authentication -> Attack Protection**) with the same secret key so Supabase enforces `captchaToken` on `/login` and `/register`.
+
+**Without Turnstile:**
+- The widget renders nothing, CSP excludes `challenges.cloudflare.com`, and `verifyTurnstileToken` no-ops so local development and CI run without keys.
 
 ## Project Structure
 
-```
+```text
 WordRush/
 ├── src/
-│   ├── app/                  # Next.js App Router & pages
-│   │   ├── api/              # API routes (active-users, leaderboard, multiplayer, redis-health, submit-result, user, etc.)
-│   │   ├── account/          # User dashboard
-│   │   ├── customize/        # Theme customization
+│   ├── app/                  # Next.js App Router pages and route handlers
+│   │   ├── api/              # 25 API route handlers
+│   │   ├── account/          # User dashboard and activity heatmap
+│   │   ├── admin/            # Admin dashboard
+│   │   ├── api-docs/         # Admin-gated Swagger UI
+│   │   ├── customize/        # Theme activation
 │   │   ├── leaderboard/      # Global rankings
-│   │   ├── multiplayer/      # Multiplayer mode
+│   │   ├── login/            # Email/Google sign-in (+ Turnstile)
+│   │   ├── multiplayer/      # Ranked 1v1 matchmaking and arena
+│   │   ├── register/         # Registration (+ Turnstile)
+│   │   ├── results/          # Personal result history
 │   │   ├── shop/             # Theme shop
-│   │   ├── results/          # Test results
-│   │   ├── login/            # Login page
-│   │   ├── register/         # Registration page
-│   │   ├── layout.tsx        # App layout
-│   │   ├── globals.css       # Global styles
-│   │   └── page.tsx          # Main typing test
-│   ├── components/           # Shared React components
-│   │   ├── TypingTest/       # Typing test UI (Dock, WordsDisplay, etc.)
-│   │   ├── Multiplayer/      # Multiplayer UI components
-│   │   ├── Navigation.tsx    # Top navigation bar
-│   │   ├── StatsChart.tsx    # Progress charts
-│   │   ├── ActivityHeatmap.tsx # User activity heatmap
-│   │   └── ...               # Other UI components
-│   ├── constants/            # Static config (testConfig, etc.)
-│   ├── hooks/                # Custom React hooks (useMultiplayerMatch, useRankedProfileStats, useAnimatedNumber)
-│   ├── lib/                  # Core server/client logic (apiHandler, session, submitResultValidation, multiplayerValidation, ratelimit, logger, leaderboard, supabase)
-│   ├── services/             # Business logic (leaderboardCacheService, multiplayerService, typingResultsService, wordPoolService)
-│   └── types/                # TypeScript types
-├── e2e/                      # Playwright Chromium a11y & typing performance specs
-├── supabase/                 # Tracked SQL migrations and seed data
-├── docs/                     # Documentation
-│   ├── ARCHITECTURE.md       # System architecture
-│   ├── ELO_SYSTEM.md         # ELO rating details
-│   └── REDIS.md              # Redis features guide
-├── public/                   # Static assets (favicon, images)
-├── scripts/                  # Utility scripts (cache-manager)
-├── README.md                 # Project overview
-└── ...
+│   │   └── page.tsx          # Direct typing test workbench
+│   ├── components/           # Shared React components (Navigation, ChatBox, TurnstileWidget, TypingTest/*, Multiplayer/*)
+│   ├── constants/            # Static config (testConfig)
+│   ├── hooks/                # Custom hooks (useMultiplayerMatch, useRankedProfileStats, useAnimatedNumber)
+│   ├── lib/                  # Core server/client logic (apiHandler, turnstile, session, submitResultValidation, multiplayerValidation, ratelimit, logger, leaderboard, supabase)
+│   ├── services/             # Data/realtime services (leaderboardCacheService, multiplayerService, typingResultsService, wordPoolService)
+│   ├── types/                # TypeScript definitions
+│   └── middleware.ts         # CSP nonce header, conditional Turnstile allowlist, auth route guards
+├── e2e/                      # Playwright Chromium WCAG 2.1 AA and typing perf specs
+├── supabase/                 # Tracked SQL migrations and seed.sql
+├── docs/                     # ARCHITECTURE.md, ELO_SYSTEM.md, REDIS.md
+├── public/                   # Static assets
+└── scripts/                  # Cache management utility
 ```
 
-## Current API Endpoint Map
+## API Endpoint Map
 
-This is the current API surface in this repository (`src/app/api/**/route.ts`):
+All 25 route files under `src/app/api/**/route.ts`:
 
 | Endpoint | Method(s) | Auth | Purpose |
 |----------|-----------|------|---------|
 | `/api/me` | `GET` | Optional | Returns current user summary, coins, and admin flag |
 | `/api/typing-session` | `POST` | Optional | Issues server-generated `sessionId`, `wordList`, duration, and `serverStartTime` |
-| `/api/submit-result` | `POST` | Required | Validates keystrokes against server session, enforces idempotency fingerprinting, saves result, awards coins, updates streak/cache |
-| `/api/leaderboard` | `GET` | Public | Returns paginated leaderboard with cache-first strategy (no PII) |
+| `/api/submit-result` | `POST` | Required | Validates keystrokes against server session and `serverStartTime`, enforces idempotency fingerprinting, saves result, awards coins, updates streak/cache |
+| `/api/leaderboard` | `GET` | Public | Returns paginated leaderboard with cache-first reads (`public_profiles`, no PII) |
 | `/api/word-pool` | `GET` | Public | Returns cached word pool by language |
 | `/api/active-users` | `GET` | Public | Returns active users count |
-| `/api/active-users` | `POST` | Guest/Auth | Marks current user/guest active (per-IP capped for guests) |
+| `/api/active-users` | `POST` | Guest/Auth | Marks current user/guest active (CSRF-checked, per-IP capped for guests) |
 | `/api/user/streak` | `GET` | Required | Returns current streak data |
 | `/api/shop/purchase` | `POST` | Required | Atomic server-side theme purchase via `purchase_theme` RPC |
 | `/api/customize/theme` | `POST` | Required | Verifies theme ownership before activating theme |
 | `/api/chat` | `GET` | Public | Returns non-expired chat messages |
-| `/api/chat` | `POST` | Guest/Auth | Sends chat message with server-derived username, moderation, and rate limiting |
+| `/api/chat` | `POST` | Guest/Auth | Sends chat message with server-derived username, moderation, rate limiting, and guest Turnstile check |
 | `/api/chat` | `DELETE` | Required | Deletes own authenticated message |
 | `/api/chat/cleanup` | `GET`, `POST` | Cron secret | Cleans expired chat messages (`timingSafeEqual`) |
-| `/api/multiplayer/queue` | `POST`, `DELETE` | Required | Queue/cancel ranked matchmaking |
-| `/api/multiplayer/matches/[matchId]/start-countdown` | `POST` | Participant | Moves match to `countdown` when both players ready |
+| `/api/multiplayer/queue` | `POST`, `DELETE` | Required | Queue/cancel ranked matchmaking via service-role RPC |
+| `/api/multiplayer/matches/[matchId]/start-countdown` | `POST` | Participant | Moves match to `countdown` when both players are ready |
 | `/api/multiplayer/matches/[matchId]/start-game` | `POST` | Participant | Enforces countdown duration and moves match to `in-progress` |
-| `/api/multiplayer/matches/[matchId]/progress` | `POST` | Participant | Server-authoritative ready toggle and live/final typing scoring |
+| `/api/multiplayer/matches/[matchId]/progress` | `POST` | Participant | Server-authoritative ready toggle and live/final typing scoring (120 req/60s limit) |
 | `/api/multiplayer/matches/[matchId]/finalize` | `POST` | Participant | Finalizes completed ranked match and settles ELO atomically |
 | `/api/multiplayer/matches/[matchId]/abandon` | `POST` | Participant | Cancels pre-game match or settles ELO forfeit for in-progress match |
 | `/api/admin/stats` | `GET` | Admin | SQL-aggregated admin dashboard overview metrics |
 | `/api/admin/users` | `GET`, `PATCH`, `DELETE` | Admin | User list, admin/coin updates, user deletion |
 | `/api/admin/results` | `GET`, `DELETE` | Admin | Typing result moderation with Redis cache invalidation |
-| `/api/admin/logs` | `GET` | Admin | Sanitized admin audit trail |
-| `/api/admin/openapi` | `GET` | Admin | OpenAPI 3.0 specification JSON |
+| `/api/admin/logs` | `GET` | Admin | Redacted admin audit trail |
+| `/api/admin/openapi` | `GET` | Admin | OpenAPI 3.0 specification JSON (`Cache-Control: no-store`) |
 | `/api/redis-health` | `GET` | Admin | Redis diagnostics endpoint |
 | `/api/health/live` | `GET` | Public | Zero-dependency liveness probe |
 | `/api/health/ready` | `GET` | Public | Bounded 2s readiness probe for Supabase + Redis |
 
-## Current Runtime Architecture Map
+## Runtime Architecture
 
 ```text
-Browser (Next.js App Router UI)
+Browser (Next.js 16 App Router UI + TurnstileWidget)
    |
+   |---> Next.js Middleware (per-request CSP nonce, Turnstile CSP allowlist, route guards)
    |---> Next.js Route Handlers (/api/*)
                |
-               |---> Supabase Auth (session checks)
-               |---> Supabase Postgres (profiles, typing_results, chat, multiplayer)
-               |---> Supabase Realtime (leaderboard/chat/multiplayer live updates)
-               |---> Upstash Redis (rate limit, leaderboard cache, streaks, idempotency, active users)
-               |
-               '---> Admin RPCs + DB functions (audit logs, validated insert, elo finalization, cleanup)
+               |---> Cloudflare Turnstile (siteverify for guest chat; Supabase Auth captchaToken)
+               |---> Supabase Auth (session checks, email/password, Google OAuth)
+               |---> Supabase Postgres (profiles, public_profiles, typing_results, chat, multiplayer)
+               |---> Supabase Realtime (shared client: leaderboard, chat, multiplayer)
+               |---> Upstash Redis (rate limits, leaderboard cache, streaks, sessions, idempotency, active users)
+               |---> Sentry (client/server error tracking and build-time source maps)
+               '---> Postgres RPCs (purchase_theme, enqueue/finalize/forfeit_ranked_match, get_admin_dashboard_stats)
 
 Deployment options:
 - Vercel (recommended)
-- Docker Compose: Next.js app + Nginx reverse proxy
+- Docker Compose: Next.js standalone app + Nginx reverse proxy
 ```
 
-## Security Features
+## Anti-Cheat & Security Summary
 
-WordRush implements layered security to ensure fair competition:
+1. **Server-Issued Sessions** - `POST /api/typing-session` generates the authoritative word list and `serverStartTime`.
+2. **Keystroke & Timing Validation** - Server recalculates WPM and accuracy from raw keystrokes, checks `serverStartTime` bounds, allows natural pauses (up to 3 pauses over 10s), and rejects out-of-range scores (WPM > 300, invalid accuracy or duration).
+3. **Idempotency & Replay Protection** - SHA-256 payload fingerprinting replays identical retries and rejects tampered resubmissions with `409`.
+4. **Row Level Security & RPC Isolation** - Direct client inserts into `typing_results`, `chat_messages`, `multiplayer_queue`, and `user_themes` are blocked; ranked profile columns and admin RPCs are restricted to server-side `service_role` calls.
+5. **Rate Limiting, CSRF & Turnstile** - Sliding-window rate limits with LRU fallback, `verifyOrigin` CSRF checks, production HSTS, and Cloudflare Turnstile on auth and guest chat.
 
-### Multi-Layer Protection
-
-1. **Authentication Required** - Supabase Auth (email/password, OAuth)
-2. **Keystroke Tracking** - Every keystroke timestamped and validated
-3. **Lenient Timing Validation** - Server verifies test duration with generous tolerance for natural typing
-4. **Smart Pause Detection** - Allows thinking breaks (up to 10s, max 3 per test)
-5. **Server-Side Recalculation** - WPM/accuracy computed from raw keystrokes
-6. **Sanity Checks** - WPM ≤ 300, accuracy 0-100%, valid durations only
-7. **Row Level Security** - PostgreSQL RLS blocks direct client inserts
-8. **Rate Limiting** - Sliding window algorithm prevents spam (20 submissions/min)
-9. **Flexible Validation** - Supports broad natural range (0.1 to 100 keystrokes/sec) with anti-abuse checks
-
-### Data Flow
-
-```
-User Types → Keystrokes Tracked → API Validates → Server Recalculates → Database
-                                        ↓
-                                  Rate Limit Check
-                                  Timing Verification
-                                  Sanity Checks
-```
-
-### Protected Against
-
-- Console manipulation  
-- Direct database insertion  
-- Timing manipulation  
-- Impossible scores (>300 WPM)  
-- Fake keystroke data  
-- API spam/abuse  
-- Robotic typing patterns
-
-While maintaining natural typing experience with support for:
-- Thinking pauses and breaks (up to 3 long pauses >10s)
-- Varied typing speeds (slow to fast)
-- Natural rhythm variations
-- Correction delays  
-
-### Testing Security & Quality
-
-Run the automated test, coverage, and browser accessibility/performance suites:
+Run automated checks locally:
 ```bash
-npm test
+npm run format:check
+npm run lint
+npm run typecheck
 npm run test:coverage
+npm run build
+```
+
+For browser accessibility and performance budgets (point `.env.local` at a non-production environment before running):
+```bash
 npm run test:e2e
 ```
 
@@ -360,44 +319,32 @@ npm run test:e2e
 
 ### Vercel (Recommended)
 
-1. **Push to GitHub:**
-   ```bash
-   git add .
-   git commit -m "Deploy to production"
-   git push origin main
-   ```
+1. **Import to Vercel:**
+   - Connect the repository at [vercel.com](https://vercel.com)
+   - Set environment variables:
+     ```env
+     NEXT_PUBLIC_SUPABASE_URL=https://your-project.supabase.co
+     NEXT_PUBLIC_SUPABASE_ANON_KEY=your-anon-key
+     SUPABASE_SERVICE_ROLE_KEY=your-service-role-key
+     NEXT_PUBLIC_SITE_URL=https://your-app.vercel.app
+     UPSTASH_REDIS_REST_URL=https://your-redis.upstash.io
+     UPSTASH_REDIS_REST_TOKEN=your-redis-token
+     CRON_SECRET=your-cron-secret
+     NEXT_PUBLIC_TURNSTILE_SITE_KEY=your-turnstile-site-key
+     TURNSTILE_SECRET_KEY=your-turnstile-secret-key
+     NEXT_PUBLIC_SENTRY_DSN=your-sentry-dsn
+     SENTRY_ORG=your-sentry-org-slug
+     SENTRY_PROJECT=your-sentry-project-slug
+     SENTRY_AUTH_TOKEN=your-sentry-auth-token
+     ```
+   - Deploy
 
-2. **Import to Vercel:**
-   - Go to [vercel.com](https://vercel.com) and sign in
-   - Click "New Project" and import your repository
-   - Configure environment variables (see below)
-   - Click "Deploy"
+2. **Configure Supabase Auth URLs & Captcha:**
+   - **Authentication -> URL Configuration**: set **Site URL** to `https://your-app.vercel.app` and add `https://your-app.vercel.app/auth/callback` to **Redirect URLs**
+   - **Authentication -> Attack Protection**: after the Vercel build with `NEXT_PUBLIC_TURNSTILE_SITE_KEY` is live, enable Cloudflare Turnstile with the matching `TURNSTILE_SECRET_KEY`
 
-3. **Environment Variables:**
-   ```
-   NEXT_PUBLIC_SUPABASE_URL=https://your-project.supabase.co
-   NEXT_PUBLIC_SUPABASE_ANON_KEY=your-anon-key
-   SUPABASE_SERVICE_ROLE_KEY=your-service-role-key
-   NEXT_PUBLIC_SITE_URL=https://your-app.vercel.app
-   UPSTASH_REDIS_REST_URL=https://your-redis.upstash.io
-   UPSTASH_REDIS_REST_TOKEN=your-redis-token
-   ```
-
-4. **Update Supabase Auth URLs:**
-   - Go to Supabase Dashboard → Authentication → URL Configuration
-   - **Site URL**: `https://your-app.vercel.app`
-   - **Redirect URLs**: Add `https://your-app.vercel.app/auth/callback`
-
-5. **Enable Realtime:**
-   - Go to Supabase Dashboard → Database → Replication
-   - Enable replication for `typing_results` and `multiplayer_match_players` tables
-
-### Other Platforms
-
-Compatible with any Next.js 16 hosting:
-- **Netlify**: Add build command `npm run build`
-- **Railway**: Auto-deploy from GitHub
-- **AWS Amplify**: Use SSR configuration
+3. **Enable Realtime Replication:**
+   - **Database -> Replication**: enable replication for `typing_results`, `profiles`, `chat_messages`, `multiplayer_matches`, and `multiplayer_match_players`
 
 ## Available Scripts
 
@@ -410,179 +357,96 @@ Compatible with any Next.js 16 hosting:
 | `npm run typecheck` | Run `next typegen && tsc --noEmit` |
 | `npm test` | Run Vitest unit, route, middleware, and contract tests |
 | `npm run test:coverage` | Run Vitest with V8 tiered coverage thresholds |
-| `npm run test:e2e` | Run Playwright Chromium WCAG 2.1 AA and 4× CPU typing perf specs |
+| `npm run test:e2e` | Run Playwright Chromium WCAG 2.1 AA and 4x CPU typing perf specs |
 | `npm run test:watch` | Run Vitest in watch mode |
 | `npm run format` | Format codebase with Biome |
 | `npm run format:check` | Check formatting without writing |
 
 ## Troubleshooting
 
-### Common Issues
-
 <details>
 <summary><b>"new row violates row-level security policy"</b></summary>
 
-This is expected! It means security is working correctly.
-- Users cannot insert directly to the database
-- All submissions must go through the secure API
-- Run migrations if this blocks legitimate submissions
+Direct browser writes to protected tables (`typing_results`, `chat_messages`, `multiplayer_queue`, `user_themes`) are intentionally blocked by RLS. All writes must go through the `/api/*` endpoints, and all files in `supabase/migrations/` must be applied in order.
+</details>
+
+<details>
+<summary><b>Turnstile verification fails on /login, /register, or guest chat</b></summary>
+
+1. Verify `NEXT_PUBLIC_TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY` belong to the same Cloudflare Turnstile widget and that the current hostname (`localhost` or `wordrush-io.vercel.app`) is listed on that widget.
+2. Confirm `https://challenges.cloudflare.com` appears in the `Content-Security-Policy` response header (`script-src`, `frame-src`, `connect-src`).
+3. Confirm Supabase Dashboard (**Authentication -> Attack Protection**) uses the exact same Turnstile secret key.
 </details>
 
 <details>
 <summary><b>Scores not saving</b></summary>
 
-1. Check browser console for errors
-2. Verify user is authenticated (logged in)
-3. Confirm migrations were run in Supabase
-4. Check Supabase logs for detailed error messages
+1. Guests see local results only; sign in to save runs to the database and leaderboard.
+2. Confirm all migrations in `supabase/migrations/` are applied.
+3. Check server logs for `/api/submit-result` validation or RPC errors.
 </details>
 
 <details>
 <summary><b>Rate limit error (429)</b></summary>
 
-You've exceeded the rate limit:
-- **Test submissions**: 20 per minute per user
-- **Leaderboard API**: 30 per minute per IP
-- Wait 60 seconds and try again
-</details>
-
-<details>
-<summary><b>Leaderboard not updating</b></summary>
-
-1. Check Redis connection (if enabled)
-2. Verify Realtime is enabled in Supabase
-3. Check browser console for WebSocket errors
-4. Ensure `typing_results` table has replication enabled
-5. Note: auto-refresh currently focuses on page 1; use manual refresh on other pages
+- **Test submissions**: 20/min per user
+- **Leaderboard API**: 30/min per IP
+- **Chat messages**: 5/min per user or guest IP
+- **Multiplayer progress**: 120/min per user
+- Wait for the `Retry-After` interval and retry.
 </details>
 
 <details>
 <summary><b>Leaderboard rank looks wrong after manual Redis key deletion</b></summary>
 
-1. Delete the duration sorted-set key (for example `leaderboard:30`), not only `entry:*` hashes
-2. Hit `/api/leaderboard?duration=30&page=1` once to repopulate from DB
-3. Repeat for other durations (`15`, `60`, `120`) if needed
+1. Delete the duration sorted-set key (for example `leaderboard:30`), not only `entry:*` hashes.
+2. Call `/api/leaderboard?duration=30&page=1` once to repopulate from PostgreSQL.
+3. Repeat for `15`, `60`, and `120` if needed.
 </details>
-
-<details>
-<summary><b>Coins not awarded</b></summary>
-
-1. Verify you're logged in
-2. Verify the `add_coins` RPC function exists in Supabase
-3. Check server logs for RPC errors
-</details>
-
-<details>
-<summary><b>Theme not applying</b></summary>
-
-1. Clear browser cache and refresh
-2. Check you've purchased the theme
-3. Verify `user_settings` and `user_themes` tables exist
-4. Inspect CSS variables in browser DevTools
-</details>
-
-### Getting Help
-
-If issues persist:
-1. Review [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for system details
-2. Check Supabase logs for detailed error messages
-3. Open an issue on GitHub with:
-   - Error message
-   - Browser console logs
-   - Steps to reproduce
 
 ## Documentation
 
 | Document | Description |
 |----------|-------------|
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | System architecture, data flow, and design decisions |
-| [`docs/REDIS.md`](docs/REDIS.md) | Complete Redis features guide with examples |
-| [`docs/ELO_SYSTEM.md`](docs/ELO_SYSTEM.md) | ELO rating system implementation |
+| [`docs/REDIS.md`](docs/REDIS.md) | Redis caching, rate limits, sessions, and streak keys |
+| [`docs/ELO_SYSTEM.md`](docs/ELO_SYSTEM.md) | Ranked ELO rating calculation |
+| [`CONTRIBUTING.md`](CONTRIBUTING.md) | Local setup, verification checks, and PR workflow |
+| [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md) | Community standards and reporting |
+| [`SECURITY.md`](SECURITY.md) | Supported versions and private vulnerability reporting |
 | `supabase/migrations/` | Tracked PostgreSQL schema, RLS policies, constraints, and RPCs |
-
-### External Resources
-
-- [Supabase Documentation](https://supabase.com/docs) - Database and auth reference
-- [Next.js 16 Docs](https://nextjs.org/docs) - Framework documentation
-- [Upstash Redis Docs](https://docs.upstash.com/redis) - Redis client reference
-- [Tailwind CSS](https://tailwindcss.com/docs) - Styling reference
 
 ## Roadmap
 
-### Completed
-- Core typing test with multiple durations
-- User authentication and accounts
-- Global leaderboard with live updates
-- Advanced server-side score validation with lenient keystroke checking
-- WRCoins reward system
-- Theme shop and customization
-- Multiplayer simultaneous duels with countdown
-- Real-time match synchronization
-- Rate limiting and spam protection
-- Daily streak tracking
-- Statistics dashboard with charts
-- Active users counter
-- Cache consistency detection and recovery
+### Shipped
+- Direct typing workbench (15s/30s/60s/120s, English and Vietnamese Beta) with server-issued sessions and keystroke anti-cheat
+- Global leaderboard with Redis caching, `public_profiles` PII isolation, and Supabase Realtime updates
+- Ranked 1v1 multiplayer with ELO matchmaking, server-authoritative progress/finalization, and forfeit settlement
+- WRCoins economy, 7 seeded themes, and server-side theme purchase/activation
+- Real-time global chat with guest/auth expiry, rate limiting, and moderation
+- Admin dashboard, audit logging, OpenAPI docs, health probes, and Sentry integration
+- Production HSTS, per-request CSP nonces, Cloudflare Turnstile bot protection, stale-while-revalidate navbar, and shared Realtime client hygiene
 
-### In Progress
-- Achievement system
-- Mobile responsive improvements
-- Performance optimizations
+### Next Up
+- Realtime leaderboard pagination/reconnect polish, multiplayer result/forfeit/live-opponent-word-status fixes, and chat optimistic send + delete UI
+- Persistent navigation shell, route loading skeletons, and typing startup optimization
+- Vietnamese glyph support in self-hosted fonts, theme contrast sync, and interaction polish
 
 ### Planned
-- Daily login rewards
-- Custom word lists
-- Practice mode with categories (code, quotes, common words)
-- Social features (friends, challenges)
-- Mobile app (React Native)
-- Tournament mode (multi-player brackets)
-- Leaderboard filtering (by country, time period)
-- Profile customization (avatars, badges)
-- Spectator mode for multiplayer matches
+- Configurable test modes (punctuation, numbers, word count, custom text)
+- Dedicated settings page (caret style, sound, font size)
+- Account personal bests, historical trend charts, and password reset / self-service account deletion
 
 ## Contributing
 
-Contributions are welcome! Here's how to get started:
-
-1. **Fork the repository**
-2. **Create a feature branch**: `git checkout -b feature/amazing-feature`
-3. **Make your changes** and test thoroughly
-4. **Commit your changes**: `git commit -m 'Add amazing feature'`
-5. **Push to the branch**: `git push origin feature/amazing-feature`
-6. **Open a Pull Request**
-
-### Development Guidelines
-
-- Follow existing code style and conventions
-- Write meaningful commit messages
-- Update documentation for new features
-- Test security implications of changes
-- Ensure all TypeScript types are properly defined
+See [`CONTRIBUTING.md`](CONTRIBUTING.md) for local setup, verification commands, and commit conventions, and review the [`Code of Conduct`](CODE_OF_CONDUCT.md).
 
 ## License
 
-This project is open source and available under the [MIT License](LICENSE).
+[MIT License](LICENSE).
 
-## Support & Community
+## Support
 
 - **Issues**: [GitHub Issues](https://github.com/lazzerex/WordRush/issues)
 - **Discussions**: [GitHub Discussions](https://github.com/lazzerex/WordRush/discussions)
 - **Live Demo**: [wordrush-io.vercel.app](https://wordrush-io.vercel.app/)
-
-## Acknowledgments
-
-Built with amazing open-source technologies:
-
-- [Next.js](https://nextjs.org) - React framework
-- [Supabase](https://supabase.com) - Backend infrastructure
-- [Upstash](https://upstash.com) - Serverless Redis
-- [Tailwind CSS](https://tailwindcss.com) - Styling
-- [Lucide](https://lucide.dev) - Icons
-- [Recharts](https://recharts.org) - Charts
-- [Vercel](https://vercel.com) - Hosting
-
----
-
-**Made by [@lazzerex](https://github.com/lazzerex)**
-
-*If you find this project helpful, consider giving it a star on GitHub!*
