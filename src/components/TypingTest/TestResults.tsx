@@ -3,12 +3,16 @@
  * Displays test completion screen with stats and actions
  */
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { useRef } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { RotateCcw, Coins, Eye, Trophy, ChevronRight, Globe } from 'lucide-react';
 import StatsChart from '../StatsChart';
 import AppLink from '../AppLink';
-import { getUserRank } from '@/lib/leaderboard';
+import {
+  buildMiniLeaderboardDisplay,
+  classifyLeaderboardRowDeltas,
+  getResultRank,
+  type LeaderboardRowDelta,
+} from '@/lib/leaderboard';
 import { logger } from '@/lib/logger';
 import type { LeaderboardEntry } from '@/types/leaderboard';
 import type { WpmBucket } from './types';
@@ -49,27 +53,18 @@ export const TestResults: React.FC<TestResultsProps> = ({
   onReset,
 }) => {
   const PREVIEW_SIZE = 7;
-  const CONTEXT_BATCH_SIZE = 21;
   const MIN_REFRESH_INTERVAL_MS = 3500;
   const LIVE_REFRESH_INTERVAL_MS = 5000;
   const UPDATE_HINT_TTL_MS = 2200;
   const ROW_TRANSITION_MS = 180;
 
-  type WindowContext = 'Top' | 'Around You';
-  type RowDeltaType = 'insert' | 'move' | 'steady';
-
-  interface RowDelta {
-    type: RowDeltaType;
-    previousRank?: number;
-  }
-
   const [showLeaderboard, setShowLeaderboard] = useState(true);
   const [loadingLeaderboard, setLoadingLeaderboard] = useState(true);
   const [refreshingLeaderboard, setRefreshingLeaderboard] = useState(false);
   const [previewEntries, setPreviewEntries] = useState<LeaderboardEntry[]>([]);
-  const [windowContext, setWindowContext] = useState<WindowContext>('Top');
+  const [pinnedEntry, setPinnedEntry] = useState<LeaderboardEntry | null>(null);
   const [updateHint, setUpdateHint] = useState<'updating' | 'new' | null>(null);
-  const [rowDeltas, setRowDeltas] = useState<Record<string, RowDelta>>({});
+  const [rowDeltas, setRowDeltas] = useState<Record<string, LeaderboardRowDelta>>({});
   const [removedRowsCount, setRemovedRowsCount] = useState(0);
   const [prefersReducedMotion, setPrefersReducedMotion] = useState(false);
 
@@ -79,6 +74,8 @@ export const TestResults: React.FC<TestResultsProps> = ({
   const updateHintTimerRef = useRef<number | null>(null);
   const lastRefreshAtRef = useRef(0);
   const previewEntriesRef = useRef<LeaderboardEntry[]>([]);
+  const hasSettledInitialRef = useRef(false);
+  const settledDurationRef = useRef<number | null>(null);
 
   useEffect(() => {
     if (typeof window === 'undefined' || !window.matchMedia) {
@@ -112,98 +109,6 @@ export const TestResults: React.FC<TestResultsProps> = ({
     }, UPDATE_HINT_TTL_MS);
   }, [UPDATE_HINT_TTL_MS, clearUpdateHintTimer]);
 
-  const computeRowDeltas = useCallback(
-    (previousRows: LeaderboardEntry[], nextRows: LeaderboardEntry[]) => {
-      const previousById = new Map<string, { rank: number }>();
-      const nextIds = new Set(nextRows.map((entry) => entry.id));
-      const deltas: Record<string, RowDelta> = {};
-
-      let insertedCount = 0;
-      let movedCount = 0;
-      let removedCount = 0;
-
-      previousRows.forEach((entry, index) => {
-        const effectiveRank = entry.rank ?? index + 1;
-        previousById.set(entry.id, { rank: effectiveRank });
-
-        if (!nextIds.has(entry.id)) {
-          removedCount += 1;
-        }
-      });
-
-      nextRows.forEach((entry, index) => {
-        const previous = previousById.get(entry.id);
-        const nextRank = entry.rank ?? index + 1;
-
-        if (!previous) {
-          deltas[entry.id] = { type: 'insert' };
-          insertedCount += 1;
-          return;
-        }
-
-        if (previous.rank !== nextRank) {
-          deltas[entry.id] = { type: 'move', previousRank: previous.rank };
-          movedCount += 1;
-          return;
-        }
-
-        deltas[entry.id] = { type: 'steady', previousRank: previous.rank };
-      });
-
-      return { deltas, insertedCount, movedCount, removedCount };
-    },
-    []
-  );
-
-  const fetchLeaderboardWindow = useCallback(
-    async (rank: number, total: number): Promise<LeaderboardEntry[]> => {
-      const maxWindowStart = Math.max(1, total - PREVIEW_SIZE + 1);
-      const targetStart = Math.max(
-        1,
-        Math.min(rank - Math.floor(PREVIEW_SIZE / 2), maxWindowStart)
-      );
-      const targetEnd = targetStart + PREVIEW_SIZE - 1;
-
-      const contextStart = Math.max(1, targetStart - PREVIEW_SIZE);
-      const contextPage = Math.floor((contextStart - 1) / CONTEXT_BATCH_SIZE) + 1;
-
-      const response = await fetch(
-        `/api/leaderboard?duration=${duration}&page=${contextPage}&pageSize=${CONTEXT_BATCH_SIZE}`
-      );
-      const payload = await response.json();
-
-      if (!response.ok || !payload?.success) {
-        return [];
-      }
-
-      const contextEntries: LeaderboardEntry[] = payload.data.entries || [];
-      const byRank = contextEntries
-        .filter((entry) => typeof entry.rank === 'number')
-        .sort((a, b) => (a.rank || 0) - (b.rank || 0));
-
-      const focusedWindow = byRank.filter((entry) => {
-        const rankValue = entry.rank || 0;
-        return rankValue >= targetStart && rankValue <= targetEnd;
-      });
-
-      if (focusedWindow.length >= PREVIEW_SIZE) {
-        return focusedWindow.slice(0, PREVIEW_SIZE);
-      }
-
-      if (byRank.length === 0) {
-        return [];
-      }
-
-      const fallbackStartIndex = Math.max(
-        0,
-        byRank.findIndex((entry) => (entry.rank || 0) >= targetStart)
-      );
-
-      return byRank.slice(fallbackStartIndex, fallbackStartIndex + PREVIEW_SIZE);
-    },
-    [CONTEXT_BATCH_SIZE, PREVIEW_SIZE, duration]
-  );
-
   const loadMiniLeaderboard = useCallback(async () => {
     if (inFlightRef.current) {
       pendingRefreshRef.current = true;
@@ -212,7 +117,8 @@ export const TestResults: React.FC<TestResultsProps> = ({
 
     inFlightRef.current = true;
 
-    const hasExistingRows = previewEntriesRef.current.length > 0;
+    const isWindowSwitch = !hasSettledInitialRef.current || settledDurationRef.current !== duration;
+    const hasExistingRows = !isWindowSwitch && previewEntriesRef.current.length > 0;
     if (hasExistingRows) {
       setRefreshingLeaderboard(true);
       setUpdateHint('updating');
@@ -229,62 +135,59 @@ export const TestResults: React.FC<TestResultsProps> = ({
       if (!topResponse.ok || !topPayload?.success) {
         if (!hasExistingRows) {
           setPreviewEntries([]);
+          setPinnedEntry(null);
         }
         return;
       }
 
       const topEntries: LeaderboardEntry[] = topPayload.data.entries || [];
-      const total: number = Number(topPayload.data.total || 0);
+      const latestInTop =
+        !!latestResultId && topEntries.slice(0, PREVIEW_SIZE).some((e) => e.id === latestResultId);
 
-      let nextContext: WindowContext = 'Top';
-      let nextEntries: LeaderboardEntry[] = topEntries.slice(0, PREVIEW_SIZE);
-      let latestRank: number | undefined;
-
-      if (latestResultUserId) {
-        const userRank = await getUserRank(latestResultUserId, duration);
-        latestRank = userRank?.rank;
+      let latestRunRank: number | undefined;
+      if (latestResultId && !latestInTop) {
+        const resultRank = await getResultRank(latestResultId, duration);
+        latestRunRank = resultRank?.rank;
       }
 
-      if (latestRank && latestRank > PREVIEW_SIZE && total > PREVIEW_SIZE) {
-        const contextualRows = await fetchLeaderboardWindow(latestRank, total);
-        if (contextualRows.length > 0) {
-          nextContext = 'Around You';
-          nextEntries = contextualRows.slice(0, PREVIEW_SIZE);
+      const latestCandidate: LeaderboardEntry | null = latestResultId
+        ? {
+            id: latestResultId,
+            user_id: latestResultUserId || 'current-user',
+            username: 'You',
+            wpm,
+            accuracy,
+            created_at: latestResultCreatedAt || new Date().toISOString(),
+            rank: latestRunRank,
+          }
+        : null;
+
+      const { rows: nextEntries, pinnedEntry: nextPinnedEntry } = buildMiniLeaderboardDisplay(
+        topEntries,
+        {
+          previewSize: PREVIEW_SIZE,
+          latestResult: latestCandidate,
         }
-      }
-
-      const latestAlreadyShown =
-        !!latestResultId && nextEntries.some((entry) => entry.id === latestResultId);
-      if (!latestAlreadyShown && latestResultId) {
-        const syntheticCurrentEntry: LeaderboardEntry = {
-          id: latestResultId,
-          user_id: latestResultUserId || 'current-user',
-          username: 'You',
-          wpm,
-          accuracy,
-          created_at: latestResultCreatedAt || new Date().toISOString(),
-          rank: latestRank,
-        };
-
-        nextEntries = [
-          ...nextEntries.slice(0, Math.max(0, PREVIEW_SIZE - 1)),
-          syntheticCurrentEntry,
-        ];
-      }
-
-      const previousRows = previewEntriesRef.current;
-      const { deltas, insertedCount, movedCount, removedCount } = computeRowDeltas(
-        previousRows,
-        nextEntries
       );
-      const hasDeltaChanges = insertedCount + movedCount + removedCount > 0;
 
-      setWindowContext(nextContext);
+      const previousRows = isWindowSwitch ? [] : previewEntriesRef.current;
+      const { deltas, removedCount, changed } = classifyLeaderboardRowDeltas(
+        previousRows,
+        nextEntries,
+        {
+          isInitialLoad: isWindowSwitch,
+          ignoreInsertIds: latestResultId ? [latestResultId] : [],
+        }
+      );
+
+      hasSettledInitialRef.current = true;
+      settledDurationRef.current = duration;
       setPreviewEntries(nextEntries);
+      setPinnedEntry(nextPinnedEntry);
       setRowDeltas(deltas);
       setRemovedRowsCount(removedCount);
 
-      if (hasExistingRows && hasDeltaChanges) {
+      if (hasExistingRows && changed) {
         setUpdateHint('new');
         queueUpdateHintClear();
       } else {
@@ -295,6 +198,7 @@ export const TestResults: React.FC<TestResultsProps> = ({
       logger.error('Failed to load mini leaderboard:', error);
       if (!hasExistingRows) {
         setPreviewEntries([]);
+        setPinnedEntry(null);
       }
       clearUpdateHintTimer();
       setUpdateHint(null);
@@ -326,8 +230,6 @@ export const TestResults: React.FC<TestResultsProps> = ({
     latestResultUserId,
     wpm,
     accuracy,
-    computeRowDeltas,
-    fetchLeaderboardWindow,
     queueUpdateHintClear,
     clearUpdateHintTimer,
   ]);
@@ -513,7 +415,7 @@ export const TestResults: React.FC<TestResultsProps> = ({
                   <p className="text-xs font-medium text-zinc-400">Live leaderboard</p>
                   <h3 className="text-lg font-semibold text-zinc-100 flex items-center gap-2 tabular-nums">
                     <Trophy className="w-4 h-4 text-yellow-400" aria-hidden="true" />
-                    {windowContext} {PREVIEW_SIZE} for {duration}s
+                    Top {PREVIEW_SIZE} for {duration}s
                   </h3>
                 </div>
                 <div className="flex items-center gap-2">
@@ -613,6 +515,32 @@ export const TestResults: React.FC<TestResultsProps> = ({
                       </div>
                     );
                   })
+                )}
+
+                {pinnedEntry && (
+                  <div className="border-t border-zinc-800 pt-2 mt-2">
+                    <div
+                      key={pinnedEntry.id}
+                      className="flex items-center justify-between rounded-xl border border-yellow-500/60 bg-yellow-500/10 px-3 py-2.5"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2 text-sm">
+                          <span className="font-semibold tabular-nums text-yellow-300">
+                            #{pinnedEntry.rank ?? '-'}
+                          </span>
+                          <span className="truncate text-yellow-200">You</span>
+                        </div>
+                        <p className="text-xs text-zinc-400">Your latest run</p>
+                      </div>
+
+                      <div className="text-right tabular-nums">
+                        <div className="text-sm font-semibold text-yellow-300">
+                          {pinnedEntry.wpm} WPM
+                        </div>
+                        <p className="text-xs text-zinc-400">{pinnedEntry.accuracy}% acc</p>
+                      </div>
+                    </div>
+                  </div>
                 )}
               </div>
             </div>
