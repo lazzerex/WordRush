@@ -2,6 +2,7 @@
 
 import { useEffect, useReducer } from 'react';
 import { useSupabase } from '@/components/SupabaseProvider';
+import { getRealtimeReconnectDelayMs } from '@/lib/leaderboard';
 import { logger } from '@/lib/logger';
 
 export interface RankedProfileStats {
@@ -24,9 +25,10 @@ export type RankedStatsAction =
   | { type: 'GUEST' }
   | { type: 'SIGNED_OUT' }
   | { type: 'SESSION_ERROR' }
-  | { type: 'STATS_LOADING' }
+  | { type: 'STATS_LOADING'; background?: boolean }
   | { type: 'STATS_LOADED'; stats: RankedProfileStats }
   | { type: 'STATS_ERROR'; error: string }
+  | { type: 'CLEAR_ERROR' }
   | { type: 'REALTIME_UPDATE'; stats: RankedProfileStats };
 
 export const INITIAL_RANKED_STATS_STATE: RankedStatsState = {
@@ -76,6 +78,9 @@ export function rankedStatsReducer(
         error: 'Could not resolve your session.',
       };
     case 'STATS_LOADING':
+      if (action.background && state.stats !== null) {
+        return state;
+      }
       return {
         ...state,
         isLoading: true,
@@ -93,10 +98,16 @@ export function rankedStatsReducer(
         isLoading: false,
         error: action.error,
       };
+    case 'CLEAR_ERROR':
+      return {
+        ...state,
+        error: null,
+      };
     case 'REALTIME_UPDATE':
       return {
         ...state,
         stats: action.stats,
+        error: null,
       };
   }
 }
@@ -156,9 +167,30 @@ export function useRankedProfileStats(refreshTrigger?: number): RankedStatsState
     const userId = state.userId;
     let active = true;
     let channelRef: ReturnType<typeof supabase.channel> | null = null;
+    let reconnectTimer: number | null = null;
+    let reconnectAttempt = 0;
+    let channelSeq = 0;
+    let isSubscribed = false;
+    let hasConnectedOnce = false;
 
-    const loadStats = async () => {
-      dispatch({ type: 'STATS_LOADING' });
+    const clearReconnectTimer = () => {
+      if (reconnectTimer !== null) {
+        window.clearTimeout(reconnectTimer);
+        reconnectTimer = null;
+      }
+    };
+
+    const detachChannel = () => {
+      if (channelRef) {
+        const toRemove = channelRef;
+        channelRef = null;
+        void supabase.removeChannel(toRemove);
+      }
+      isSubscribed = false;
+    };
+
+    const loadStats = async (background = false) => {
+      dispatch({ type: 'STATS_LOADING', background });
       const { data, error: profileError } = await supabase
         .from('profiles')
         .select('elo_rating, wins, losses, draws, matches_played')
@@ -171,52 +203,105 @@ export function useRankedProfileStats(refreshTrigger?: number): RankedStatsState
 
       if (profileError) {
         logger.error('Failed to load ranked stats', profileError);
-        dispatch({ type: 'STATS_ERROR', error: 'Unable to load ranked stats right now.' });
+        if (!background) {
+          dispatch({ type: 'STATS_ERROR', error: 'Unable to load ranked stats right now.' });
+        }
       } else {
         logger.debug('Loaded ranked stats', data);
         dispatch({ type: 'STATS_LOADED', stats: data as RankedProfileStats });
       }
     };
 
-    void loadStats();
+    const scheduleReconnect = () => {
+      if (!active || reconnectTimer !== null) return;
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
 
-    channelRef = supabase
-      .channel(`profile-stats-${userId}`)
-      .on(
-        'postgres_changes',
-        {
-          event: 'UPDATE',
-          schema: 'public',
-          table: 'profiles',
-          filter: `id=eq.${userId}`,
-        },
-        (payload) => {
-          logger.debug('Profile updated via realtime', payload.new);
-          const newData = payload.new as Partial<RankedProfileStats>;
-          dispatch({
-            type: 'REALTIME_UPDATE',
-            stats: {
-              elo_rating: newData.elo_rating ?? null,
-              wins: newData.wins ?? null,
-              losses: newData.losses ?? null,
-              draws: newData.draws ?? null,
-              matches_played: newData.matches_played ?? null,
-            },
-          });
+      const delay = getRealtimeReconnectDelayMs(reconnectAttempt);
+      reconnectAttempt += 1;
+      reconnectTimer = window.setTimeout(() => {
+        reconnectTimer = null;
+        if (active) {
+          connectChannel();
         }
-      )
-      .subscribe((status) => {
-        logger.debug('Realtime subscription status', status);
-        if (status === 'CHANNEL_ERROR') {
-          dispatch({ type: 'STATS_ERROR', error: 'Realtime updates unavailable.' });
-        }
-      });
+      }, delay);
+    };
+
+    const connectChannel = () => {
+      if (!active) return;
+      clearReconnectTimer();
+      detachChannel();
+
+      const nextChannel = supabase
+        .channel(`profile-stats-${userId}-${++channelSeq}`)
+        .on(
+          'postgres_changes',
+          {
+            event: 'UPDATE',
+            schema: 'public',
+            table: 'profiles',
+            filter: `id=eq.${userId}`,
+          },
+          (payload) => {
+            logger.debug('Profile updated via realtime', payload.new);
+            const newData = payload.new as Partial<RankedProfileStats>;
+            dispatch({
+              type: 'REALTIME_UPDATE',
+              stats: {
+                elo_rating: newData.elo_rating ?? null,
+                wins: newData.wins ?? null,
+                losses: newData.losses ?? null,
+                draws: newData.draws ?? null,
+                matches_played: newData.matches_played ?? null,
+              },
+            });
+          }
+        )
+        .subscribe((status) => {
+          if (!active || channelRef !== nextChannel) return;
+          logger.debug('Realtime subscription status', status);
+          if (status === 'SUBSCRIBED') {
+            isSubscribed = true;
+            reconnectAttempt = 0;
+            clearReconnectTimer();
+            dispatch({ type: 'CLEAR_ERROR' });
+            if (hasConnectedOnce) {
+              void loadStats(true);
+            }
+            hasConnectedOnce = true;
+          } else if (status === 'CLOSED' || status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+            isSubscribed = false;
+            detachChannel();
+            scheduleReconnect();
+          }
+        });
+
+      channelRef = nextChannel;
+    };
+
+    const handleResume = () => {
+      if (!active) return;
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+      if (!isSubscribed) {
+        reconnectAttempt = 0;
+        connectChannel();
+      }
+      void loadStats(true);
+    };
+
+    void loadStats(false);
+    connectChannel();
+
+    document.addEventListener('visibilitychange', handleResume);
+    window.addEventListener('online', handleResume);
 
     return () => {
       active = false;
-      if (channelRef) {
-        void supabase.removeChannel(channelRef);
-      }
+      clearReconnectTimer();
+      document.removeEventListener('visibilitychange', handleResume);
+      window.removeEventListener('online', handleResume);
+      detachChannel();
     };
   }, [state.userId, supabase, refreshTrigger, isInitialized]);
 

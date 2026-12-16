@@ -94,4 +94,24 @@ describe('rankedStatsReducer', () => {
     expect(updated.stats?.elo_rating).toBe(1145);
     expect(updated.stats?.wins).toBe(8);
   });
+
+  it('clears transient realtime errors without clearing stats on CLEAR_ERROR', () => {
+    const resolved = rankedStatsReducer(INITIAL_RANKED_STATS_STATE, {
+      type: 'USER_RESOLVED',
+      userId: 'u-1',
+    });
+    const loaded = rankedStatsReducer(resolved, {
+      type: 'STATS_LOADED',
+      stats: SAMPLE_STATS,
+    });
+    const errored = rankedStatsReducer(loaded, {
+      type: 'STATS_ERROR',
+      error: 'Realtime updates unavailable.',
+    });
+
+    const cleared = rankedStatsReducer(errored, { type: 'CLEAR_ERROR' });
+    expect(cleared.error).toBeNull();
+    expect(cleared.stats).toEqual(SAMPLE_STATS);
+    expect(cleared.userId).toBe('u-1');
+  });
 });
