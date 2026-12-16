@@ -8,6 +8,7 @@ import { UserPlus, CheckCircle2, ArrowLeft, Eye, EyeOff } from 'lucide-react';
 import { broadcastLoadingEvent } from '@/lib/ui-events';
 import { getSafeRedirectPath } from '@/lib/redirect';
 import { useSupabase } from '@/components/SupabaseProvider';
+import TurnstileWidget from '@/components/TurnstileWidget';
 import { logger } from '@/lib/logger';
 
 function RegisterPageContent() {
@@ -21,6 +22,9 @@ function RegisterPageContent() {
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
+  const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
+  const [turnstileResetKey, setTurnstileResetKey] = useState(0);
+  const turnstileEnabled = Boolean(process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY?.trim());
   const router = useRouter();
   const searchParams = useSearchParams();
   const returnTo = getSafeRedirectPath(searchParams.get('returnTo'), '/account');
@@ -32,6 +36,7 @@ function RegisterPageContent() {
     setOauthLoading(false);
     setError(null);
     let registrationSucceeded = false;
+    let attemptedTurnstile = false;
 
     if (password !== confirmPassword) {
       setError('Passwords do not match');
@@ -45,8 +50,17 @@ function RegisterPageContent() {
       return;
     }
 
+    if (turnstileEnabled && !turnstileToken) {
+      setError('Please complete the verification challenge before signing up.');
+      setLoading(false);
+      return;
+    }
+
     try {
       if (!supabase) throw new Error('Supabase not ready');
+      if (turnstileEnabled) {
+        attemptedTurnstile = true;
+      }
       const { error: signUpError } = await supabase.auth.signUp({
         email,
         password,
@@ -54,6 +68,7 @@ function RegisterPageContent() {
           data: {
             username: username || email.split('@')[0],
           },
+          ...(turnstileToken ? { captchaToken: turnstileToken } : {}),
         },
       });
 
@@ -64,6 +79,10 @@ function RegisterPageContent() {
       broadcastLoadingEvent({ active: true, message: 'Preparing your profile…' });
       router.push(returnTo);
     } catch (error: any) {
+      if (attemptedTurnstile) {
+        setTurnstileToken(null);
+        setTurnstileResetKey((prev) => prev + 1);
+      }
       setError(error.message || 'An error occurred during registration');
       broadcastLoadingEvent({ active: false });
     } finally {
@@ -282,6 +301,23 @@ function RegisterPageContent() {
                   </button>
                 </div>
               </div>
+
+              {turnstileEnabled && (
+                <div className="flex justify-center">
+                  <TurnstileWidget
+                    resetKey={turnstileResetKey}
+                    onVerify={(token) => {
+                      setTurnstileToken(token);
+                      setError(null);
+                    }}
+                    onExpire={() => setTurnstileToken(null)}
+                    onError={() => {
+                      setTurnstileToken(null);
+                      setError('Verification challenge failed to load. Please retry.');
+                    }}
+                  />
+                </div>
+              )}
 
               <button
                 type="submit"

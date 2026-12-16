@@ -7,6 +7,7 @@ const mockAdminInsertSingle = vi.fn();
 const mockSelectQuery = vi.fn();
 const mockDeleteEq = vi.fn();
 const mockCheckRateLimit = vi.fn();
+const mockVerifyTurnstileToken = vi.fn();
 
 vi.mock('@/lib/supabase/admin', () => ({
   createAdminClient: vi.fn(() => ({
@@ -69,6 +70,10 @@ vi.mock('@/lib/ratelimit', () => ({
   checkRateLimit: (...args: unknown[]) => mockCheckRateLimit(...args),
 }));
 
+vi.mock('@/lib/turnstile', () => ({
+  verifyTurnstileToken: (...args: unknown[]) => mockVerifyTurnstileToken(...args),
+}));
+
 import { DELETE, GET, POST } from './route';
 
 const VALID_UUID = '550e8400-e29b-41d4-a716-446655440000';
@@ -87,6 +92,7 @@ describe('/api/chat route', () => {
     mockAdminInsertSingle.mockImplementation(async (data: unknown) => ({ data, error: null }));
     mockSelectQuery.mockReturnValue({ data: [{ id: '1' }, { id: '2' }], error: null });
     mockDeleteEq.mockResolvedValue({ error: null });
+    mockVerifyTurnstileToken.mockResolvedValue({ success: true, skipped: true });
   });
 
   it('rejects cross-origin POST requests with 403', async () => {
@@ -154,6 +160,31 @@ describe('/api/chat route', () => {
     expect(res.status).toBe(200);
     expect(mockAdminInsertSingle).toHaveBeenCalledTimes(1);
     expect(mockCheckRateLimit).toHaveBeenCalledWith(null, 'ip:1.2.3.4', 5);
+    expect(mockVerifyTurnstileToken).toHaveBeenCalledWith(undefined, '1.2.3.4');
+  });
+
+  it('rejects guest POST with 400 when Turnstile verification fails', async () => {
+    mockVerifyTurnstileToken.mockResolvedValue({
+      success: false,
+      error: 'Verification challenge is required',
+    });
+
+    const res = await POST(
+      new NextRequest('http://localhost:3000/api/chat', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          message: 'hello bot',
+          isGuest: true,
+          guestId: VALID_UUID,
+          username: 'guest_1234',
+          turnstileToken: 'bad-token',
+        }),
+      })
+    );
+    expect(res.status).toBe(400);
+    expect(mockVerifyTurnstileToken).toHaveBeenCalledWith('bad-token', '1.2.3.4');
+    expect(mockAdminInsertSingle).not.toHaveBeenCalled();
   });
 
   it('derives authenticated username server-side and ignores client spoofed username', async () => {
@@ -177,6 +208,7 @@ describe('/api/chat route', () => {
     const json = await res.json();
     expect(json.message.username).toBe('server_nick');
     expect(json.message.user_id).toBe('u-1');
+    expect(mockVerifyTurnstileToken).not.toHaveBeenCalled();
   });
 
   it('returns 429 with Retry-After when chat rate limit triggers', async () => {

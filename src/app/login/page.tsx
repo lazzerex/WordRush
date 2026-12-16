@@ -8,6 +8,7 @@ import { LogIn, ArrowLeft, Eye, EyeOff } from 'lucide-react';
 import { broadcastLoadingEvent } from '@/lib/ui-events';
 import { getSafeRedirectPath } from '@/lib/redirect';
 import { useSupabase } from '@/components/SupabaseProvider';
+import TurnstileWidget from '@/components/TurnstileWidget';
 import { logger } from '@/lib/logger';
 
 function LoginPageContent() {
@@ -17,6 +18,9 @@ function LoginPageContent() {
   const [oauthLoading, setOauthLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
+  const [turnstileResetKey, setTurnstileResetKey] = useState(0);
+  const turnstileEnabled = Boolean(process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY?.trim());
   const router = useRouter();
   const searchParams = useSearchParams();
   const returnTo = getSafeRedirectPath(searchParams.get('returnTo'), '/account');
@@ -33,12 +37,23 @@ function LoginPageContent() {
     setError(null);
     setOauthLoading(false);
     let triggeredGlobalLoading = false;
+    let attemptedTurnstile = false;
+
+    if (turnstileEnabled && !turnstileToken) {
+      setError('Please complete the verification challenge before signing in.');
+      setLoading(false);
+      return;
+    }
 
     try {
       if (!supabase) throw new Error('Supabase not ready');
+      if (turnstileEnabled) {
+        attemptedTurnstile = true;
+      }
       const { error } = await supabase.auth.signInWithPassword({
         email,
         password,
+        options: turnstileToken ? { captchaToken: turnstileToken } : undefined,
       });
 
       if (error) throw error;
@@ -48,6 +63,10 @@ function LoginPageContent() {
       router.push(returnTo);
       router.refresh();
     } catch (error: any) {
+      if (attemptedTurnstile) {
+        setTurnstileToken(null);
+        setTurnstileResetKey((prev) => prev + 1);
+      }
       if (triggeredGlobalLoading) {
         broadcastLoadingEvent({ active: false });
       }
@@ -186,6 +205,23 @@ function LoginPageContent() {
                   </button>
                 </div>
               </div>
+
+              {turnstileEnabled && (
+                <div className="flex justify-center">
+                  <TurnstileWidget
+                    resetKey={turnstileResetKey}
+                    onVerify={(token) => {
+                      setTurnstileToken(token);
+                      setError(null);
+                    }}
+                    onExpire={() => setTurnstileToken(null)}
+                    onError={() => {
+                      setTurnstileToken(null);
+                      setError('Verification challenge failed to load. Please retry.');
+                    }}
+                  />
+                </div>
+              )}
 
               <button
                 type="submit"

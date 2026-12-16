@@ -1,4 +1,4 @@
-import { createClient } from '@/lib/supabase/client';
+import type { SupabaseClient } from '@supabase/supabase-js';
 import type { MultiplayerMatch, MultiplayerMatchPlayer } from '@/types/database';
 import { logger } from '@/lib/logger';
 
@@ -30,7 +30,11 @@ type MatchUpdateCallback = (payload: MultiplayerMatchPlayer) => void;
 type Cleanup = () => void;
 
 export class SupabaseMultiplayerService {
-  private supabase = createClient();
+  private supabase: SupabaseClient;
+
+  constructor(supabase: SupabaseClient) {
+    this.supabase = supabase;
+  }
 
   async queueForRankedMatch(): Promise<QueueStatus> {
     const response = await fetch('/api/multiplayer/queue', {
@@ -75,7 +79,7 @@ export class SupabaseMultiplayerService {
           .order('created_at', { ascending: true }),
       ]);
 
-    logger.info('fetchMatch debug:', { matchId, match, matchError, players, playerError });
+    logger.debug('fetchMatch debug:', { matchId, match, matchError, players, playerError });
 
     if (matchError) {
       logger.error('Failed to load match', matchError);
@@ -277,11 +281,13 @@ export class SupabaseMultiplayerService {
   }
 }
 
+let cachedClient: SupabaseClient | null = null;
 let serviceInstance: SupabaseMultiplayerService | null = null;
 
-export function createMultiplayerService(): SupabaseMultiplayerService {
-  if (!serviceInstance) {
-    serviceInstance = new SupabaseMultiplayerService();
+export function createMultiplayerService(supabase: SupabaseClient): SupabaseMultiplayerService {
+  if (!serviceInstance || cachedClient !== supabase) {
+    cachedClient = supabase;
+    serviceInstance = new SupabaseMultiplayerService(supabase);
   }
   return serviceInstance;
 }

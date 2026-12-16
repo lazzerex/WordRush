@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useSupabase } from '@/components/SupabaseProvider';
 import {
   createMultiplayerService,
   type MatchBundle,
@@ -30,7 +31,11 @@ function abandonMatch(matchId: string) {
 }
 
 export function useMultiplayerMatch(): UseMultiplayerMatchResult {
-  const service = useMemo<SupabaseMultiplayerService>(() => createMultiplayerService(), []);
+  const { supabase } = useSupabase();
+  const service = useMemo<SupabaseMultiplayerService>(
+    () => createMultiplayerService(supabase),
+    [supabase]
+  );
   const [phase, setPhase] = useState<QueuePhase>('idle');
   const [match, setMatch] = useState<MultiplayerMatch | null>(null);
   const [me, setMe] = useState<MultiplayerMatchPlayer | null>(null);

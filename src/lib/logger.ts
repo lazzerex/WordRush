@@ -8,7 +8,10 @@ const SENSITIVE_KEY_PATTERN =
 function activeLevel(): LogLevel {
   const configured = process.env.LOG_LEVEL as LogLevel | undefined;
   if (configured && configured in LEVEL_WEIGHT) return configured;
-  return process.env.NODE_ENV === 'production' ? 'info' : 'debug';
+  if (process.env.NODE_ENV === 'production') {
+    return typeof window === 'undefined' ? 'info' : 'warn';
+  }
+  return 'debug';
 }
 
 export function redactSensitiveData(value: unknown, seen = new WeakSet<object>()): unknown {

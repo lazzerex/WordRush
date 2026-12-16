@@ -24,7 +24,7 @@ const TypingTest: React.FC = () => {
   const router = useRouter();
   const testIdRef = useRef<string | null>(null);
 
-  const { isInitialized } = useSupabase();
+  const { supabase, isInitialized } = useSupabase();
 
   // State management
   const [selectedLanguage, setSelectedLanguage] = useState<string>('en');
@@ -47,6 +47,7 @@ const TypingTest: React.FC = () => {
   const [coinsEarned, setCoinsEarned] = useState<number | null>(null);
   const [isSavingResult, setIsSavingResult] = useState<boolean>(false);
   const [saveFailed, setSaveFailed] = useState<boolean>(false);
+  const [isGuestResult, setIsGuestResult] = useState<boolean>(false);
   const [latestResultMeta, setLatestResultMeta] = useState<{
     id: string;
     userId: string;
@@ -94,6 +95,7 @@ const TypingTest: React.FC = () => {
     setCoinsEarned(null);
     setIsSavingResult(false);
     setSaveFailed(false);
+    setIsGuestResult(false);
     setLatestResultMeta(null);
     resultSavedRef.current = false;
     keystrokesRef.current = [];
@@ -116,6 +118,7 @@ const TypingTest: React.FC = () => {
     setCoinsEarned(null);
     setIsSavingResult(false);
     setSaveFailed(false);
+    setIsGuestResult(false);
     setLatestResultMeta(null);
     resultSavedRef.current = false;
     keystrokesRef.current = [];
@@ -229,6 +232,25 @@ const TypingTest: React.FC = () => {
       return;
     }
 
+    if (!supabase) {
+      setIsGuestResult(true);
+      return;
+    }
+
+    try {
+      const {
+        data: { session },
+      } = await supabase.auth.getSession();
+      if (!session?.user) {
+        setIsGuestResult(true);
+        return;
+      }
+    } catch {
+      setIsGuestResult(true);
+      return;
+    }
+
+    setIsGuestResult(false);
     setIsSavingResult(true);
     setSaveFailed(false);
 
@@ -287,6 +309,7 @@ const TypingTest: React.FC = () => {
       if (!response.ok) {
         // Handle unauthorized (not logged in) silently - this is expected behavior
         if (response.status === 401) {
+          setIsGuestResult(true);
           return;
         }
 
@@ -598,6 +621,7 @@ const TypingTest: React.FC = () => {
           duration={selectedDuration}
           wpmHistory={wpmHistory}
           coinsEarned={coinsEarned}
+          isGuest={isGuestResult}
           isSaving={isSavingResult}
           saveFailed={saveFailed}
           onRetrySave={handleRetrySave}
