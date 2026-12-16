@@ -6,11 +6,14 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/Next.js%2016-black?style=flat&logo=next.js&logoColor=white"/>
+  <img src="https://img.shields.io/badge/Node.js%2022-339933?style=flat&logo=nodedotjs&logoColor=white"/>
   <img src="https://img.shields.io/badge/React%2019-61DAFB?style=flat&logo=react&logoColor=black"/>
   <img src="https://img.shields.io/badge/TypeScript-3178C6?style=flat&logo=typescript&logoColor=white"/>
   <img src="https://img.shields.io/badge/Tailwind%20CSS%204-38B2AC?style=flat&logo=tailwind-css&logoColor=white"/>
   <img src="https://img.shields.io/badge/Supabase-3ECF8E?style=flat&logo=supabase&logoColor=white"/>
+  <img src="https://img.shields.io/badge/PostgreSQL-4169E1?style=flat&logo=postgresql&logoColor=white"/>
   <img src="https://img.shields.io/badge/Redis-DC382D?style=flat&logo=redis&logoColor=white"/>
+  <img src="https://img.shields.io/badge/Upstash-00E9A3?style=flat&logo=upstash&logoColor=black"/>
   <img src="https://img.shields.io/badge/Cloudflare%20Turnstile-F38020?style=flat&logo=cloudflare&logoColor=white"/>
   <img src="https://img.shields.io/badge/Vercel-000000?style=flat&logo=vercel&logoColor=white"/>
   <img src="https://img.shields.io/badge/Vitest-6E9F18?style=flat&logo=vitest&logoColor=white"/>
@@ -18,6 +21,10 @@
   <img src="https://img.shields.io/badge/Biome-60A5FA?style=flat&logo=biome&logoColor=white"/>
   <img src="https://img.shields.io/badge/Sentry-362D59?style=flat&logo=sentry&logoColor=white"/>
   <img src="https://img.shields.io/badge/Husky-42B983?style=flat&logo=husky&logoColor=white"/>
+  <img src="https://img.shields.io/badge/Docker-2496ED?style=flat&logo=docker&logoColor=white"/>
+  <img src="https://img.shields.io/badge/Nginx-009639?style=flat&logo=nginx&logoColor=white"/>
+  <img src="https://img.shields.io/badge/Swagger%20%2F%20OpenAPI-85EA2D?style=flat&logo=swagger&logoColor=black"/>
+   
 </p>
 <p align="center">
   <img src="https://img.shields.io/github/stars/lazzerex/WordRush?style=flat&logo=github"/>
@@ -25,8 +32,10 @@
   <img src="https://img.shields.io/github/contributors/lazzerex/WordRush?style=flat"/>
   <img src="https://img.shields.io/github/issues-pr-raw/lazzerex/WordRush?label=pull%20requests&style=flat&color=yellow"/>
   <img src="https://img.shields.io/github/issues/lazzerex/WordRush?label=issues&style=flat&color=red"/>
+  <img src="https://img.shields.io/github/actions/workflow/status/lazzerex/WordRush/ci.yml?branch=main&label=CI&style=flat&logo=githubactions&logoColor=white"/>
   <img src="https://img.shields.io/badge/Live%20Demo-online-brightgreen?style=flat&logo=vercel"/>
   <img src="https://img.shields.io/badge/Real--time-enabled-blue?style=flat&logo=supabase"/>
+  <img src="https://img.shields.io/github/license/lazzerex/WordRush?style=flat&color=blue"/>
 </p>
 
 <p align="center">
@@ -35,15 +44,8 @@
 
 **Live Demo:** [wordrush-io.vercel.app](https://wordrush-io.vercel.app/)
 
-<img width="1897" height="871" alt="image" src="https://github.com/user-attachments/assets/d8700093-c28f-4b52-be3a-03a7a6c97cf5" />
+<img width="1703" height="911" alt="image" src="https://github.com/user-attachments/assets/26f767f7-4713-4432-a121-5196cc1f0998" />
 
-<img width="1767" height="830" alt="image" src="https://github.com/user-attachments/assets/9ac4537f-616b-4e90-848e-deced8205752" />
-
-<img width="1737" height="822" alt="image" src="https://github.com/user-attachments/assets/4bd8c4c3-3326-48dc-9037-93af64322410" />
-
-<img width="1695" height="832" alt="image" src="https://github.com/user-attachments/assets/414c2a2d-6931-4edc-bcd0-7191a0d25740" />
-
-<img width="1440" height="836" alt="image" src="https://github.com/user-attachments/assets/1b261163-8804-453f-a8d2-a0cdd64370e5" />
 
 ## Features
 
