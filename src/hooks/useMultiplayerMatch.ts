@@ -2,15 +2,87 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSupabase } from '@/components/SupabaseProvider';
 import {
   createMultiplayerService,
+  type FinalizeMatchPlayerResult,
   type MatchBundle,
   type QueueStatus,
   type PlayerUpdatePayload,
   type SupabaseMultiplayerService,
+  type WordDiffChannelHandle,
 } from '@/services/multiplayerService';
+import {
+  classifyMatchCompletion,
+  type MatchCompletionReason,
+  type WordStatusDiff,
+} from '@/lib/multiplayerValidation';
 import type { MultiplayerMatch, MultiplayerMatchPlayer } from '@/types/database';
 import { logger } from '@/lib/logger';
 
 export type QueuePhase = 'idle' | 'queueing' | 'queued' | 'matched' | 'playing' | 'completed';
+
+export const ACTIVE_MATCH_STORAGE_KEY = 'wordrush:active_multiplayer_match';
+const ACTIVE_MATCH_TTL_MS = 15 * 60 * 1000;
+
+export interface StoredActiveMatch {
+  matchId: string;
+  userId: string;
+  eloBefore: number | null;
+  savedAt: number;
+}
+
+export function readStoredActiveMatch(): StoredActiveMatch | null {
+  if (typeof window === 'undefined') {
+    return null;
+  }
+  try {
+    const raw = window.localStorage.getItem(ACTIVE_MATCH_STORAGE_KEY);
+    if (!raw) {
+      return null;
+    }
+    const parsed = JSON.parse(raw) as Partial<StoredActiveMatch>;
+    if (
+      typeof parsed.matchId !== 'string' ||
+      typeof parsed.userId !== 'string' ||
+      typeof parsed.savedAt !== 'number'
+    ) {
+      window.localStorage.removeItem(ACTIVE_MATCH_STORAGE_KEY);
+      return null;
+    }
+    if (Date.now() - parsed.savedAt > ACTIVE_MATCH_TTL_MS) {
+      window.localStorage.removeItem(ACTIVE_MATCH_STORAGE_KEY);
+      return null;
+    }
+    return {
+      matchId: parsed.matchId,
+      userId: parsed.userId,
+      eloBefore: typeof parsed.eloBefore === 'number' ? parsed.eloBefore : null,
+      savedAt: parsed.savedAt,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function clearStoredActiveMatch(): void {
+  if (typeof window === 'undefined') {
+    return;
+  }
+  try {
+    window.localStorage.removeItem(ACTIVE_MATCH_STORAGE_KEY);
+  } catch {
+    return;
+  }
+}
+
+function writeStoredActiveMatch(record: StoredActiveMatch): void {
+  if (typeof window === 'undefined') {
+    return;
+  }
+  try {
+    window.localStorage.setItem(ACTIVE_MATCH_STORAGE_KEY, JSON.stringify(record));
+  } catch {
+    return;
+  }
+}
 
 interface UseMultiplayerMatchResult {
   phase: QueuePhase;
@@ -18,19 +90,29 @@ interface UseMultiplayerMatchResult {
   me: MultiplayerMatchPlayer | null;
   opponent: MultiplayerMatchPlayer | null;
   wordSequence: string[];
+  opponentWordStatuses: Record<number, boolean>;
+  completionReason: MatchCompletionReason | null;
   error: string | null;
   startQueue: () => Promise<void>;
   cancelQueue: () => Promise<void>;
   updatePlayer: (updates: PlayerUpdatePayload) => Promise<void>;
+  broadcastWordDiffs: (diffs: WordStatusDiff[]) => void;
   finalizeMatch: () => Promise<void>;
-  resetMatch: () => void;
+  resetMatch: () => Promise<void>;
 }
 
-function abandonMatch(matchId: string) {
-  fetch(`/api/multiplayer/matches/${matchId}/abandon`, { method: 'POST' }).catch(() => {});
+function sendBeaconAbandon(matchId: string): void {
+  const url = `/api/multiplayer/matches/${matchId}/abandon`;
+  if (typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
+    const sent = navigator.sendBeacon(url);
+    if (sent) {
+      return;
+    }
+  }
+  fetch(url, { method: 'POST', keepalive: true }).catch(() => {});
 }
 
-export function useMultiplayerMatch(): UseMultiplayerMatchResult {
+export function useMultiplayerMatch(currentElo: number | null = null): UseMultiplayerMatchResult {
   const { supabase } = useSupabase();
   const service = useMemo<SupabaseMultiplayerService>(
     () => createMultiplayerService(supabase),
@@ -41,12 +123,41 @@ export function useMultiplayerMatch(): UseMultiplayerMatchResult {
   const [me, setMe] = useState<MultiplayerMatchPlayer | null>(null);
   const [opponent, setOpponent] = useState<MultiplayerMatchPlayer | null>(null);
   const [wordSequence, setWordSequence] = useState<string[]>([]);
+  const [opponentWordStatuses, setOpponentWordStatuses] = useState<Record<number, boolean>>({});
+  const [completionReason, setCompletionReason] = useState<MatchCompletionReason | null>(null);
   const [error, setError] = useState<string | null>(null);
   const assignmentCleanup = useRef<(() => void) | null>(null);
   const matchCleanup = useRef<(() => void) | null>(null);
   const matchStateCleanup = useRef<(() => void) | null>(null);
+  const wordDiffChannelRef = useRef<WordDiffChannelHandle | null>(null);
   const finalizeRequested = useRef(false);
+  const localFinishedRef = useRef(false);
   const playerNameMap = useRef<Map<string, string>>(new Map());
+  const currentEloRef = useRef<number | null>(currentElo);
+  const phaseRef = useRef<QueuePhase>('idle');
+  const completionReasonRef = useRef<MatchCompletionReason | null>(null);
+  const meRef = useRef<MultiplayerMatchPlayer | null>(null);
+  const opponentRef = useRef<MultiplayerMatchPlayer | null>(null);
+
+  useEffect(() => {
+    currentEloRef.current = currentElo;
+  }, [currentElo]);
+
+  useEffect(() => {
+    phaseRef.current = phase;
+  }, [phase]);
+
+  useEffect(() => {
+    completionReasonRef.current = completionReason;
+  }, [completionReason]);
+
+  useEffect(() => {
+    meRef.current = me;
+  }, [me]);
+
+  useEffect(() => {
+    opponentRef.current = opponent;
+  }, [opponent]);
 
   // Tracks the current match for refs that need it without closure staleness.
   const matchRef = useRef<MultiplayerMatch | null>(null);
@@ -58,24 +169,7 @@ export function useMultiplayerMatch(): UseMultiplayerMatchResult {
   // findActiveAssignment results before the abandon API call completes.
   const abandonedMatchRef = useRef<string | null>(null);
 
-  const resetMatch = useCallback(() => {
-    const activeMatchId = matchRef.current?.id ?? null;
-    const activeMatchState = matchRef.current?.state ?? null;
-
-    // Mark match as completed in DB so it won't resurface on the next queue attempt.
-    if (activeMatchId && activeMatchState && activeMatchState !== 'completed') {
-      abandonedMatchRef.current = activeMatchId;
-      abandonMatch(activeMatchId);
-    }
-
-    setMatch(null);
-    setMe(null);
-    setOpponent(null);
-    setWordSequence([]);
-    setPhase('idle');
-    setError(null);
-    finalizeRequested.current = false;
-
+  const cleanupChannels = useCallback(() => {
     if (assignmentCleanup.current) {
       assignmentCleanup.current();
       assignmentCleanup.current = null;
@@ -88,8 +182,58 @@ export function useMultiplayerMatch(): UseMultiplayerMatchResult {
       matchStateCleanup.current();
       matchStateCleanup.current = null;
     }
+    if (wordDiffChannelRef.current) {
+      wordDiffChannelRef.current.cleanup();
+      wordDiffChannelRef.current = null;
+    }
+  }, []);
 
+  const resetMatch = useCallback(async () => {
+    const activeMatchId = matchRef.current?.id ?? null;
+    const activeMatchState = matchRef.current?.state ?? null;
+
+    cleanupChannels();
+    clearStoredActiveMatch();
+
+    if (activeMatchId && activeMatchState && activeMatchState !== 'completed') {
+      abandonedMatchRef.current = activeMatchId;
+      try {
+        await service.abandonMatch(activeMatchId);
+      } catch (err) {
+        logger.error('Failed to abandon match cleanly', err);
+      }
+    }
+
+    setMatch(null);
+    setMe(null);
+    setOpponent(null);
+    setWordSequence([]);
+    setOpponentWordStatuses({});
+    setCompletionReason(null);
+    setPhase('idle');
+    setError(null);
+    finalizeRequested.current = false;
+    localFinishedRef.current = false;
     playerNameMap.current.clear();
+  }, [cleanupChannels, service]);
+
+  const applyAuthoritativeResults = useCallback((results: FinalizeMatchPlayerResult[]) => {
+    if (results.length === 0) {
+      return;
+    }
+    const byUserId = new Map(results.map((entry) => [entry.userId, entry]));
+    setMe((prev) => {
+      if (!prev) return prev;
+      const entry = byUserId.get(prev.user_id);
+      if (!entry || !entry.result) return prev;
+      return { ...prev, result: entry.result, is_finished: true };
+    });
+    setOpponent((prev) => {
+      if (!prev) return prev;
+      const entry = byUserId.get(prev.user_id);
+      if (!entry || !entry.result) return prev;
+      return { ...prev, result: entry.result, is_finished: true };
+    });
   }, []);
 
   const applyBundle = useCallback(
@@ -123,23 +267,56 @@ export function useMultiplayerMatch(): UseMultiplayerMatchResult {
         bundle.opponent ?? (meId ? (bundle.players.find((p) => p.user_id !== meId) ?? null) : null);
       const opponentId = inferredOpponent?.user_id;
 
-      setMatch(bundle.match);
-      setMe(ensureDisplayName(inferredMe ?? (meId ? (playerMap.get(meId) ?? null) : null)));
-      setOpponent(
-        ensureDisplayName(
-          inferredOpponent ?? (opponentId ? (playerMap.get(opponentId) ?? null) : null)
-        )
+      const resolvedMe = ensureDisplayName(
+        inferredMe ?? (meId ? (playerMap.get(meId) ?? null) : null)
       );
+      const resolvedOpponent = ensureDisplayName(
+        inferredOpponent ?? (opponentId ? (playerMap.get(opponentId) ?? null) : null)
+      );
+
+      setMatch(bundle.match);
+      setMe(resolvedMe);
+      setOpponent(resolvedOpponent);
       setWordSequence(
         bundle.match.word_sequence?.length ? bundle.match.word_sequence : (fallbackWords ?? [])
       );
-      setPhase('playing');
+      setOpponentWordStatuses({});
+      setCompletionReason(null);
+      localFinishedRef.current = Boolean(resolvedMe?.is_finished);
+      setPhase(bundle.match.state === 'completed' ? 'completed' : 'playing');
       playerNameMap.current = nextNameMap;
+
+      if (meId && bundle.match.state !== 'completed') {
+        writeStoredActiveMatch({
+          matchId: bundle.match.id,
+          userId: meId,
+          eloBefore: currentEloRef.current,
+          savedAt: Date.now(),
+        });
+      }
 
       matchCleanup.current?.();
       matchCleanup.current = null;
       matchStateCleanup.current?.();
       matchStateCleanup.current = null;
+      wordDiffChannelRef.current?.cleanup();
+      wordDiffChannelRef.current = null;
+
+      wordDiffChannelRef.current = service.subscribeToWordDiffs(
+        bundle.match.id,
+        (senderUserId, diffs) => {
+          if (senderUserId === meId) {
+            return;
+          }
+          setOpponentWordStatuses((prev) => {
+            const next = { ...prev };
+            for (const [index, isCorrect] of diffs) {
+              next[index] = isCorrect;
+            }
+            return next;
+          });
+        }
+      );
 
       matchCleanup.current = service.subscribeToMatch(bundle.match.id, (payload) => {
         playerNameMap.current.set(
@@ -179,6 +356,58 @@ export function useMultiplayerMatch(): UseMultiplayerMatchResult {
 
       matchStateCleanup.current = service.subscribeToMatchState(bundle.match.id, (updatedMatch) => {
         setMatch(updatedMatch);
+        if (updatedMatch.state !== 'completed') {
+          return;
+        }
+
+        clearStoredActiveMatch();
+        if (phaseRef.current === 'completed' && completionReasonRef.current !== null) {
+          return;
+        }
+
+        void (async () => {
+          const freshBundle = await service.fetchMatch(updatedMatch.id);
+          if (matchRef.current?.id !== updatedMatch.id) {
+            return;
+          }
+
+          const freshMe = freshBundle?.me ?? meRef.current;
+          const freshOpponent = freshBundle?.opponent ?? opponentRef.current;
+          if (freshMe) {
+            setMe((prev) => ({
+              ...(prev ?? freshMe),
+              ...freshMe,
+              display_name:
+                freshMe.display_name ??
+                playerNameMap.current.get(freshMe.user_id) ??
+                prev?.display_name ??
+                `Player ${freshMe.user_id.slice(0, 8)}`,
+            }));
+          }
+          if (freshOpponent) {
+            setOpponent((prev) => ({
+              ...(prev ?? freshOpponent),
+              ...freshOpponent,
+              display_name:
+                freshOpponent.display_name ??
+                playerNameMap.current.get(freshOpponent.user_id) ??
+                prev?.display_name ??
+                `Player ${freshOpponent.user_id.slice(0, 8)}`,
+            }));
+          }
+
+          const reason = classifyMatchCompletion({
+            startedAt: updatedMatch.started_at,
+            completedAt: updatedMatch.completed_at,
+            duration: updatedMatch.duration ?? 30,
+            meResult: freshMe?.result,
+            opponentResult: freshOpponent?.result,
+            finishedLocally: localFinishedRef.current,
+          });
+          finalizeRequested.current = true;
+          setCompletionReason(reason);
+          setPhase('completed');
+        })();
       });
     },
     [service]
@@ -287,7 +516,7 @@ export function useMultiplayerMatch(): UseMultiplayerMatchResult {
     } finally {
       assignmentCleanup.current?.();
       assignmentCleanup.current = null;
-      resetMatch();
+      await resetMatch();
     }
   }, [service, resetMatch]);
 
@@ -295,6 +524,9 @@ export function useMultiplayerMatch(): UseMultiplayerMatchResult {
     async (updates: PlayerUpdatePayload) => {
       if (!match) {
         return;
+      }
+      if (updates.is_finished) {
+        localFinishedRef.current = true;
       }
       try {
         await service.updatePlayerState(match.id, updates);
@@ -306,33 +538,98 @@ export function useMultiplayerMatch(): UseMultiplayerMatchResult {
     [match, service]
   );
 
+  const broadcastWordDiffs = useCallback((diffs: WordStatusDiff[]) => {
+    const userId = meRef.current?.user_id;
+    if (!userId || diffs.length === 0) {
+      return;
+    }
+    wordDiffChannelRef.current?.send(userId, diffs);
+  }, []);
+
   const finalizeMatch = useCallback(async () => {
     if (!match) {
       return;
     }
     try {
-      await service.finalizeMatch(match.id);
+      const results = await service.finalizeMatch(match.id);
+      if (results.length > 0) {
+        applyAuthoritativeResults(results);
+      }
+
+      const myId = meRef.current?.user_id;
+      const oppId = opponentRef.current?.user_id;
+      const hasMyResult = myId
+        ? results.some((r) => r.userId === myId && r.result !== null)
+        : false;
+      const hasOppResult = oppId
+        ? results.some((r) => r.userId === oppId && r.result !== null)
+        : true;
+
+      if (!hasMyResult || !hasOppResult) {
+        const freshBundle = await service.fetchMatch(match.id);
+        if (freshBundle?.me) {
+          setMe((prev) => ({
+            ...(prev ?? freshBundle.me!),
+            ...freshBundle.me!,
+            display_name:
+              freshBundle.me!.display_name ??
+              prev?.display_name ??
+              `Player ${freshBundle.me!.user_id.slice(0, 8)}`,
+          }));
+        }
+        if (freshBundle?.opponent) {
+          setOpponent((prev) => ({
+            ...(prev ?? freshBundle.opponent!),
+            ...freshBundle.opponent!,
+            display_name:
+              freshBundle.opponent!.display_name ??
+              prev?.display_name ??
+              `Player ${freshBundle.opponent!.user_id.slice(0, 8)}`,
+          }));
+        }
+      }
+
+      clearStoredActiveMatch();
+      setCompletionReason((prev) => prev ?? 'normal');
       setPhase('completed');
       finalizeRequested.current = true;
     } catch (err) {
       logger.error('Failed to finalize match', err);
       setError((err as Error).message ?? 'Unable to finalize match');
     }
-  }, [match, service]);
+  }, [match, service, applyAuthoritativeResults]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') {
+      return;
+    }
+
+    const handlePageExit = () => {
+      const activeMatch = matchRef.current;
+      if (activeMatch && activeMatch.state !== 'completed') {
+        sendBeaconAbandon(activeMatch.id);
+      }
+    };
+
+    window.addEventListener('pagehide', handlePageExit);
+    window.addEventListener('beforeunload', handlePageExit);
+    return () => {
+      window.removeEventListener('pagehide', handlePageExit);
+      window.removeEventListener('beforeunload', handlePageExit);
+    };
+  }, []);
 
   // Abandon any active match when the component unmounts (e.g. user navigates away).
   useEffect(() => {
     return () => {
-      assignmentCleanup.current?.();
-      matchCleanup.current?.();
-      matchStateCleanup.current?.();
+      cleanupChannels();
 
       const activeMatch = matchRef.current;
       if (activeMatch && activeMatch.state !== 'completed') {
-        abandonMatch(activeMatch.id);
+        sendBeaconAbandon(activeMatch.id);
       }
     };
-  }, []);
+  }, [cleanupChannels]);
 
   useEffect(() => {
     if (!match) {
@@ -356,10 +653,13 @@ export function useMultiplayerMatch(): UseMultiplayerMatchResult {
     me,
     opponent,
     wordSequence,
+    opponentWordStatuses,
+    completionReason,
     error,
     startQueue,
     cancelQueue,
     updatePlayer,
+    broadcastWordDiffs,
     finalizeMatch,
     resetMatch,
   };

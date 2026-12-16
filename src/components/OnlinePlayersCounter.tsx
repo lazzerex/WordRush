@@ -68,7 +68,7 @@ export default function OnlinePlayersCounter() {
     >
       <Users className="w-3.5 h-3.5 sm:w-4 sm:h-4" aria-hidden="true" />
       <span className="tabular-nums font-medium">{onlineCount}</span>
-      <span className="hidden md:inline">
+      <span className="hidden xl:inline">
         {onlineCount === 1 ? 'player typing' : 'players typing'}
       </span>
     </div>

@@ -18,16 +18,25 @@ import {
   ArrowLeft,
   LogIn,
 } from 'lucide-react';
-import { useMultiplayerMatch } from '@/hooks/useMultiplayerMatch';
+import {
+  clearStoredActiveMatch,
+  readStoredActiveMatch,
+  useMultiplayerMatch,
+} from '@/hooks/useMultiplayerMatch';
 import { MatchArena } from '@/components/Multiplayer/MatchArena';
 import { useRankedProfileStats } from '@/hooks/useRankedProfileStats';
 import { useAnimatedNumber } from '@/hooks/useAnimatedNumber';
+import { useSupabase } from '@/components/SupabaseProvider';
+import { createMultiplayerService } from '@/services/multiplayerService';
 
 type TabType = 'find-match' | 'create-room';
 
 export default function MultiplayerPage() {
+  const { supabase } = useSupabase();
   const [activeTab, setActiveTab] = useState<TabType>('find-match');
   const [refreshTrigger, setRefreshTrigger] = useState(0);
+  const [forfeitNotice, setForfeitNotice] = useState<string | null>(null);
+  const checkedForfeitRef = useRef(false);
   const {
     stats: rankedStats,
     isLoading: rankedStatsLoading,
@@ -48,13 +57,61 @@ export default function MultiplayerPage() {
     me,
     opponent,
     wordSequence,
+    opponentWordStatuses,
+    completionReason,
     error,
     startQueue,
     cancelQueue,
     updatePlayer,
+    broadcastWordDiffs,
     finalizeMatch,
     resetMatch,
-  } = useMultiplayerMatch();
+  } = useMultiplayerMatch(rankedStats?.elo_rating ?? null);
+
+  useEffect(() => {
+    if (checkedForfeitRef.current || !userId || rankedStatsLoading || phase !== 'idle') {
+      return;
+    }
+
+    const stored = readStoredActiveMatch();
+    if (!stored) {
+      checkedForfeitRef.current = true;
+      return;
+    }
+
+    if (stored.userId !== userId) {
+      return;
+    }
+
+    checkedForfeitRef.current = true;
+    clearStoredActiveMatch();
+
+    let cancelled = false;
+    const service = createMultiplayerService(supabase);
+    void service.fetchMatch(stored.matchId).then((bundle) => {
+      if (cancelled || !bundle) {
+        return;
+      }
+      if (bundle.match.state === 'completed' && bundle.me?.result === 'loss') {
+        const currentElo = rankedStats?.elo_rating;
+        const eloDrop =
+          stored.eloBefore !== null &&
+          typeof currentElo === 'number' &&
+          currentElo < stored.eloBefore
+            ? stored.eloBefore - currentElo
+            : null;
+        setForfeitNotice(
+          eloDrop !== null
+            ? `You forfeited your previous match (-${eloDrop} ELO)`
+            : 'You forfeited your previous match'
+        );
+      }
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [userId, rankedStatsLoading, rankedStats?.elo_rating, phase, supabase]);
 
   // Track ELO changes and show notification
   useEffect(() => {
@@ -126,15 +183,16 @@ export default function MultiplayerPage() {
           me={me}
           opponent={opponent ?? null}
           words={wordSequence}
+          opponentWordStatuses={opponentWordStatuses}
+          completionReason={completionReason}
           phase={phase}
           error={error}
           onUpdate={updatePlayer}
+          onWordDiffs={broadcastWordDiffs}
           onFinishedLocally={finalizeMatch}
-          onBackToLobby={() => {
-            resetMatch();
-            setTimeout(() => {
-              setRefreshTrigger((prev) => prev + 1);
-            }, 500);
+          onBackToLobby={async () => {
+            await resetMatch();
+            setRefreshTrigger((prev) => prev + 1);
           }}
         />
       </div>
@@ -355,6 +413,23 @@ export default function MultiplayerPage() {
                         </div>
                       </div>
                     </div>
+
+                    {forfeitNotice && (
+                      <div
+                        role="alert"
+                        className="mb-6 flex items-center justify-between gap-3 p-4 bg-red-500/10 border border-red-500/30 text-sm text-red-300 rounded-xl"
+                      >
+                        <span>{forfeitNotice}</span>
+                        <button
+                          type="button"
+                          onClick={() => setForfeitNotice(null)}
+                          aria-label="Dismiss forfeit notice"
+                          className="p-1 rounded-lg text-red-300 hover:bg-red-500/20 hover:text-red-100 transition-colors duration-150"
+                        >
+                          <X className="w-4 h-4" aria-hidden="true" />
+                        </button>
+                      </div>
+                    )}
 
                     {error && (
                       <div

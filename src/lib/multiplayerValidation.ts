@@ -121,9 +121,8 @@ export function scoreMultiplayerProgress(params: {
     return { valid: false, error: 'WPM exceeds human capability (max 300 WPM)' };
   }
 
-  const progress = isFinished
-    ? 1
-    : wordSequence.length > 0
+  const progress =
+    wordSequence.length > 0
       ? Math.min(1, Number((wordsTyped.length / wordSequence.length).toFixed(4)))
       : 0;
 
@@ -133,4 +132,66 @@ export function scoreMultiplayerProgress(params: {
     accuracy: scored.accuracy,
     progress,
   };
+}
+
+export type MatchCompletionReason = 'normal' | 'aborted' | 'opponent_forfeited';
+
+export type WordStatusDiff = [number, boolean];
+
+export function classifyMatchCompletion(params: {
+  startedAt: string | null | undefined;
+  completedAt: string | null | undefined;
+  duration: number;
+  meResult: 'win' | 'loss' | 'draw' | null | undefined;
+  opponentResult: 'win' | 'loss' | 'draw' | null | undefined;
+  finishedLocally: boolean;
+}): MatchCompletionReason {
+  const { startedAt, completedAt, duration, meResult, opponentResult, finishedLocally } = params;
+
+  if (!startedAt || (!meResult && !opponentResult)) {
+    return 'aborted';
+  }
+
+  if (meResult === 'win') {
+    if (!finishedLocally) {
+      return 'opponent_forfeited';
+    }
+    const startedMs = Date.parse(startedAt);
+    const completedMs = completedAt ? Date.parse(completedAt) : NaN;
+    if (
+      Number.isFinite(startedMs) &&
+      Number.isFinite(completedMs) &&
+      (completedMs - startedMs) / 1000 < duration - FINISH_TIME_GRACE_SECONDS
+    ) {
+      return 'opponent_forfeited';
+    }
+  }
+
+  return 'normal';
+}
+
+export function parseWordStatusDiffs(
+  raw: unknown,
+  maxWords: number = MAX_MULTIPLAYER_WORDS
+): WordStatusDiff[] {
+  if (!Array.isArray(raw)) {
+    return [];
+  }
+
+  const parsed: WordStatusDiff[] = [];
+  for (const item of raw) {
+    if (
+      Array.isArray(item) &&
+      item.length === 2 &&
+      typeof item[0] === 'number' &&
+      Number.isInteger(item[0]) &&
+      item[0] >= 0 &&
+      item[0] < maxWords &&
+      typeof item[1] === 'boolean'
+    ) {
+      parsed.push([item[0], item[1]]);
+    }
+  }
+
+  return parsed;
 }

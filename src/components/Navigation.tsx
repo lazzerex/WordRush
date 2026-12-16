@@ -191,7 +191,7 @@ export default function Navigation() {
     >
       <div className="max-w-7xl mx-auto px-3 sm:px-6 py-3 sm:py-4">
         <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 sm:gap-4 min-w-0">
+          <div className="flex items-center gap-2 lg:gap-3 min-w-0">
             <AppLink
               href="/"
               loadingMessage="Loading typing test…"
@@ -208,10 +208,10 @@ export default function Navigation() {
             <OnlinePlayersCounter />
           </div>
 
-          <div className="flex items-center gap-1 sm:gap-2 shrink-0">
+          <div className="flex items-center gap-1 lg:gap-1.5 shrink-0">
             {user && (
               <div
-                className="flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 bg-yellow-500/10 border border-yellow-500/20 rounded-lg sm:mr-1 wr-border"
+                className="flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 bg-yellow-500/10 border border-yellow-500/20 rounded-lg lg:mr-0.5 wr-border"
                 aria-label={`${coins} coins`}
               >
                 <Coins className="w-4 h-4 text-yellow-500 wr-accent" aria-hidden="true" />
@@ -225,7 +225,7 @@ export default function Navigation() {
               href="/multiplayer"
               loadingMessage="Opening multiplayer…"
               aria-current={pathname === '/multiplayer' ? 'page' : undefined}
-              className={`px-2.5 sm:px-3.5 py-2 transition-colors duration-150 font-medium text-sm flex items-center gap-2 rounded-lg hover:bg-zinc-800/60 ${
+              className={`px-2 sm:px-2.5 lg:px-3 py-2 transition-colors duration-150 font-medium text-sm flex items-center gap-1.5 lg:gap-2 rounded-lg hover:bg-zinc-800/60 ${
                 pathname === '/multiplayer'
                   ? 'text-yellow-500 wr-accent bg-zinc-800/50'
                   : 'text-zinc-400 hover:text-zinc-100 wr-text-secondary'
@@ -239,7 +239,7 @@ export default function Navigation() {
               href="/leaderboard"
               loadingMessage="Fetching leaderboard…"
               aria-current={pathname === '/leaderboard' ? 'page' : undefined}
-              className={`px-2.5 sm:px-3.5 py-2 transition-colors duration-150 font-medium text-sm flex items-center gap-2 rounded-lg hover:bg-zinc-800/60 ${
+              className={`px-2 sm:px-2.5 lg:px-3 py-2 transition-colors duration-150 font-medium text-sm flex items-center gap-1.5 lg:gap-2 rounded-lg hover:bg-zinc-800/60 ${
                 pathname === '/leaderboard'
                   ? 'text-yellow-500 wr-accent bg-zinc-800/50'
                   : 'text-zinc-400 hover:text-zinc-100 wr-text-secondary'
@@ -256,7 +256,7 @@ export default function Navigation() {
                     href="/admin"
                     loadingMessage="Loading admin dashboard…"
                     aria-current={pathname === '/admin' ? 'page' : undefined}
-                    className="px-2.5 sm:px-3.5 py-2 text-yellow-400 hover:text-yellow-300 transition-colors duration-150 font-medium text-sm flex items-center gap-2 rounded-lg hover:bg-yellow-500/10 border border-yellow-500/20"
+                    className="px-2 sm:px-2.5 lg:px-3 py-2 text-yellow-400 hover:text-yellow-300 transition-colors duration-150 font-medium text-sm flex items-center gap-1.5 lg:gap-2 rounded-lg hover:bg-yellow-500/10 border border-yellow-500/20"
                   >
                     <Shield className="w-4 h-4" aria-hidden="true" />
                     <span className="sr-only sm:not-sr-only sm:inline">Admin</span>
@@ -267,13 +267,13 @@ export default function Navigation() {
                     href="/api-docs"
                     loadingMessage="Loading API docs…"
                     aria-current={pathname === '/api-docs' ? 'page' : undefined}
-                    className="hidden md:flex px-3.5 py-2 text-yellow-400 hover:text-yellow-300 transition-colors duration-150 font-medium text-sm items-center gap-2 rounded-lg hover:bg-yellow-500/10 border border-yellow-500/20"
+                    className="hidden xl:flex px-3 py-2 text-yellow-400 hover:text-yellow-300 transition-colors duration-150 font-medium text-sm items-center gap-2 rounded-lg hover:bg-yellow-500/10 border border-yellow-500/20"
                   >
                     <FileText className="w-4 h-4" aria-hidden="true" />
                     <span>API Docs</span>
                   </AppLink>
                 )}
-                <div className="hidden lg:flex items-center gap-2 px-3 py-1.5 bg-zinc-800/50 rounded-lg wr-surface border wr-border">
+                <div className="hidden xl:flex items-center gap-2 px-3 py-1.5 bg-zinc-800/50 rounded-lg wr-surface border wr-border">
                   <UserIcon className="w-4 h-4 text-zinc-400" aria-hidden="true" />
                   <span className="text-sm text-zinc-300 wr-text-secondary max-w-[120px] truncate">
                     {user.displayName}
@@ -283,7 +283,7 @@ export default function Navigation() {
                   href="/account"
                   loadingMessage="Opening account…"
                   aria-current={pathname === '/account' ? 'page' : undefined}
-                  className="px-2.5 sm:px-3.5 py-2 bg-zinc-800 text-zinc-200 rounded-lg hover:bg-zinc-700 transition-colors duration-150 font-medium text-sm flex items-center gap-2 wr-surface border wr-border"
+                  className="px-2 sm:px-2.5 lg:px-3 py-2 bg-zinc-800 text-zinc-200 rounded-lg hover:bg-zinc-700 transition-colors duration-150 font-medium text-sm flex items-center gap-1.5 lg:gap-2 wr-surface border wr-border"
                 >
                   <UserIcon className="w-4 h-4" aria-hidden="true" />
                   <span className="sr-only sm:not-sr-only sm:inline">Account</span>

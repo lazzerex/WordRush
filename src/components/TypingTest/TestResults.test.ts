@@ -18,9 +18,13 @@ vi.mock('../AppLink', () => ({
   }) => React.createElement('a', { href, className }, children),
 }));
 
-vi.mock('@/lib/leaderboard', () => ({
-  getUserRank: vi.fn(),
-}));
+vi.mock('@/lib/leaderboard', async () => {
+  const actual = await vi.importActual<typeof import('@/lib/leaderboard')>('@/lib/leaderboard');
+  return {
+    ...actual,
+    getResultRank: vi.fn(),
+  };
+});
 
 import { TestResults } from './TestResults';
 
