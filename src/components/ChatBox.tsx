@@ -4,18 +4,36 @@ import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import type { RealtimeChannel } from '@supabase/supabase-js';
 import { useSupabase } from '@/components/SupabaseProvider';
 import {
+  countUnreadChatMessages,
   getOrCreateGuestId,
   formatRelativeTime,
+  markOptimisticChatMessageFailed,
+  mergeRealtimeChatMessage,
+  reconcileOptimisticChatMessage,
+  sanitizeMessage,
   validateMessage,
   type ChatMessage,
   type GuestData,
 } from '@/lib/chat';
+import { generateRuntimeUuid } from '@/lib/uuid';
 import { logger } from '@/lib/logger';
 import TurnstileWidget from '@/components/TurnstileWidget';
-import { MessageCircle, Send, Users, Info, X, Clock, Shield, AlertCircle } from 'lucide-react';
+import {
+  MessageCircle,
+  Send,
+  Users,
+  Info,
+  X,
+  Clock,
+  Shield,
+  AlertCircle,
+  Trash2,
+  RotateCcw,
+} from 'lucide-react';
 
 const UNREAD_STORAGE_KEY = 'wordrush_chat_last_read';
 const AUTH_CALL_TIMEOUT_MS = 5000;
+const SEND_TIMEOUT_MS = 10000;
 
 // Auth calls (getSession/getUser) share a browser-wide lock across tabs and
 // can hang indefinitely if another tab stalls while holding it. Never let
@@ -32,7 +50,7 @@ export default function ChatBox() {
   const [inputMessage, setInputMessage] = useState('');
   const [isOpen, setIsOpen] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [sending, setSending] = useState(false);
+  const [deletingIds, setDeletingIds] = useState<Record<string, boolean>>({});
   const [error, setError] = useState<string | null>(null);
   const [user, setUser] = useState<any>(null);
   const [username, setUsername] = useState<string>('');
@@ -42,9 +60,13 @@ export default function ChatBox() {
   const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
   const [turnstileResetKey, setTurnstileResetKey] = useState(0);
   const turnstileEnabled = Boolean(process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY?.trim());
-  const [lastReadAt, setLastReadAt] = useState<string>(() => {
-    if (typeof window === 'undefined') return new Date().toISOString();
-    return localStorage.getItem(UNREAD_STORAGE_KEY) || new Date().toISOString();
+  const [lastReadAt, setLastReadAt] = useState<string | null>(() => {
+    if (typeof window === 'undefined') return null;
+    try {
+      return localStorage.getItem(UNREAD_STORAGE_KEY);
+    } catch {
+      return null;
+    }
   });
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -61,8 +83,15 @@ export default function ChatBox() {
       const response = await fetch('/api/chat?limit=50');
       const data = await response.json();
 
-      if (data.success) {
-        setMessages(data.messages);
+      if (data.success && Array.isArray(data.messages)) {
+        setMessages((prev) => {
+          const serverMessages = data.messages as ChatMessage[];
+          const serverIds = new Set(serverMessages.map((m) => m.id));
+          const pendingOrFailed = prev.filter(
+            (m) => (m.status === 'sending' || m.status === 'failed') && !serverIds.has(m.id)
+          );
+          return [...serverMessages, ...pendingOrFailed];
+        });
       }
     } catch (err) {
       logger.error('Error loading messages:', err);
@@ -180,12 +209,7 @@ export default function ChatBox() {
           },
           (payload) => {
             const newMessage = payload.new as ChatMessage;
-            setMessages((prev) => {
-              if (prev.some((m) => m.id === newMessage.id)) {
-                return prev;
-              }
-              return [...prev, newMessage];
-            });
+            setMessages((prev) => mergeRealtimeChatMessage(prev, newMessage));
             scrollToBottom();
           }
         )
@@ -264,12 +288,20 @@ export default function ChatBox() {
   // Mark messages as read when the widget closes (or unmounts while open)
   useEffect(() => {
     if (!isOpen) return;
-    return () => {
+    const markRead = () => {
       const now = new Date().toISOString();
       setLastReadAt(now);
       if (typeof window !== 'undefined') {
-        localStorage.setItem(UNREAD_STORAGE_KEY, now);
+        try {
+          localStorage.setItem(UNREAD_STORAGE_KEY, now);
+        } catch {
+          return;
+        }
       }
+    };
+    markRead();
+    return () => {
+      markRead();
     };
   }, [isOpen]);
 
@@ -308,110 +340,234 @@ export default function ChatBox() {
     [user, guestData, username]
   );
 
-  const unreadCount = useMemo(() => {
-    if (isOpen) return 0;
-    const lastReadTime = new Date(lastReadAt).getTime();
-    return messages.filter(
-      (m) => new Date(m.created_at).getTime() > lastReadTime && !isMyMessage(m)
-    ).length;
-  }, [messages, lastReadAt, isOpen, isMyMessage]);
+  const unreadCount = useMemo(
+    () =>
+      countUnreadChatMessages(messages, {
+        isOpen,
+        lastReadAt,
+        isOwnMessage: isMyMessage,
+      }),
+    [messages, lastReadAt, isOpen, isMyMessage]
+  );
+
+  const submitChatRequest = useCallback(
+    async (params: {
+      tempId: string;
+      rawMessage: string;
+      derivedUsername: string;
+      isGuest: boolean;
+      guest: GuestData | null;
+      currentUser: any;
+      token: string | null;
+    }) => {
+      const { tempId, rawMessage, derivedUsername, isGuest, guest, currentUser, token } = params;
+      const attemptedGuestTurnstile = isGuest && turnstileEnabled;
+      const controller = new AbortController();
+      const timeoutId = window.setTimeout(() => controller.abort(), SEND_TIMEOUT_MS);
+
+      try {
+        const response = await fetch('/api/chat', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          signal: controller.signal,
+          body: JSON.stringify({
+            message: rawMessage,
+            username: derivedUsername,
+            isGuest,
+            guestId: guest?.id,
+            ...(isGuest && token ? { turnstileToken: token } : {}),
+          }),
+        });
+
+        const data = await response.json().catch(() => ({}));
+
+        if (!response.ok || !data?.message) {
+          throw new Error(data?.error || 'Failed to send message');
+        }
+
+        const patched: ChatMessage = {
+          ...data.message,
+          user_id: data.message.user_id ?? currentUser?.id ?? null,
+          guest_id: data.message.guest_id ?? guest?.id ?? null,
+          username: data.message.username || derivedUsername,
+          is_guest: data.message.is_guest ?? isGuest,
+          status: 'sent',
+        };
+
+        setMessages((prev) => reconcileOptimisticChatMessage(prev, tempId, patched));
+        scrollToBottom();
+      } catch (err: any) {
+        const isTimeout = err?.name === 'AbortError';
+        const errorText = isTimeout
+          ? 'Request timed out (10s)'
+          : err?.message || 'Failed to send message';
+        logger.error('Error sending message:', err);
+        setMessages((prev) => markOptimisticChatMessageFailed(prev, tempId, errorText));
+      } finally {
+        window.clearTimeout(timeoutId);
+        if (attemptedGuestTurnstile) {
+          setTurnstileToken(null);
+          setTurnstileResetKey((prev) => prev + 1);
+        }
+      }
+    },
+    [scrollToBottom, turnstileEnabled]
+  );
 
   const sendMessage = async () => {
-    if (!inputMessage.trim()) return;
+    const rawMessage = inputMessage;
+    if (!rawMessage.trim()) return;
 
-    // Validate message
-    const validation = validateMessage(inputMessage);
+    const validation = validateMessage(rawMessage);
     if (!validation.valid) {
       setError(validation.error || 'Invalid message');
       setTimeout(() => setError(null), 3000);
       return;
     }
 
-    setSending(true);
     setError(null);
-    let attemptedGuestTurnstile = false;
+
+    const currentUser = user;
+    const isGuest = !currentUser;
+    const guest = isGuest ? guestData || getOrCreateGuestId() : null;
+
+    if (isGuest && turnstileEnabled && !turnstileToken) {
+      setError('Please complete the verification challenge before sending.');
+      setTimeout(() => setError(null), 3000);
+      return;
+    }
+
+    const derivedUsername =
+      username ||
+      currentUser?.user_metadata?.username ||
+      currentUser?.email?.split('@')[0] ||
+      guest?.displayName ||
+      'User';
+
+    if (!derivedUsername) {
+      setError('Username not available. Please refresh the page.');
+      setTimeout(() => setError(null), 3000);
+      return;
+    }
+
+    const tempId = `temp-${generateRuntimeUuid()}`;
+    const optimisticMessage: ChatMessage = {
+      id: tempId,
+      clientTempId: tempId,
+      user_id: currentUser?.id ?? null,
+      guest_id: guest?.id ?? null,
+      username: derivedUsername,
+      message: sanitizeMessage(rawMessage),
+      is_guest: isGuest,
+      created_at: new Date().toISOString(),
+      status: 'sending',
+    };
+
+    const capturedToken = turnstileToken;
+    setInputMessage('');
+    setMessages((prev) => [...prev, optimisticMessage]);
+    scrollToBottom();
+
+    await submitChatRequest({
+      tempId,
+      rawMessage,
+      derivedUsername,
+      isGuest,
+      guest,
+      currentUser,
+      token: capturedToken,
+    });
+  };
+
+  const retryMessage = async (failedMessage: ChatMessage) => {
+    const tempId = failedMessage.clientTempId ?? failedMessage.id;
+    const currentUser = user;
+    const isGuest = !currentUser;
+    const guest = isGuest ? guestData || getOrCreateGuestId() : null;
+
+    if (isGuest && turnstileEnabled && !turnstileToken) {
+      setError('Please complete the verification challenge before retrying.');
+      setTimeout(() => setError(null), 3000);
+      return;
+    }
+
+    const derivedUsername =
+      username ||
+      currentUser?.user_metadata?.username ||
+      currentUser?.email?.split('@')[0] ||
+      guest?.displayName ||
+      failedMessage.username ||
+      'User';
+
+    const capturedToken = turnstileToken;
+    setMessages((prev) =>
+      prev.map((m) =>
+        m.id === tempId || m.clientTempId === tempId
+          ? { ...m, status: 'sending', sendError: undefined }
+          : m
+      )
+    );
+
+    await submitChatRequest({
+      tempId,
+      rawMessage: failedMessage.message,
+      derivedUsername,
+      isGuest,
+      guest,
+      currentUser,
+      token: capturedToken,
+    });
+  };
+
+  const dismissFailedMessage = (failedMessage: ChatMessage) => {
+    const tempId = failedMessage.clientTempId ?? failedMessage.id;
+    setMessages((prev) => prev.filter((m) => m.id !== tempId && m.clientTempId !== tempId));
+  };
+
+  const canDeleteMessage = useCallback(
+    (msg: ChatMessage) =>
+      Boolean(
+        !msg.is_guest &&
+          user?.id &&
+          msg.user_id === user.id &&
+          msg.status !== 'sending' &&
+          msg.status !== 'failed'
+      ),
+    [user]
+  );
+
+  const deleteMessage = async (msg: ChatMessage) => {
+    if (!canDeleteMessage(msg) || deletingIds[msg.id]) {
+      return;
+    }
+
+    setDeletingIds((prev) => ({ ...prev, [msg.id]: true }));
+    setMessages((prev) => prev.filter((m) => m.id !== msg.id));
 
     try {
-      // Use the user/guest state already tracked by the mount-time load and
-      // onAuthStateChange listener - re-fetching via getSession/getUser here
-      // would compete for the browser-wide auth lock and can hang the send
-      // indefinitely if another tab is stalled holding it.
-      const currentUser = user;
-      const isGuest = !currentUser;
-      const guest = isGuest ? guestData || getOrCreateGuestId() : null;
-
-      if (isGuest && turnstileEnabled && !turnstileToken) {
-        setError('Please complete the verification challenge before sending.');
-        setTimeout(() => setError(null), 3000);
-        return;
-      }
-
-      const derivedUsername =
-        username ||
-        currentUser?.user_metadata?.username ||
-        currentUser?.email?.split('@')[0] ||
-        guest?.displayName ||
-        'User';
-
-      if (!derivedUsername) {
-        setError('Username not available. Please refresh the page.');
-        setTimeout(() => setError(null), 3000);
-        return;
-      }
-
-      if (isGuest && turnstileEnabled) {
-        attemptedGuestTurnstile = true;
-      }
-
-      const response = await fetch('/api/chat', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          message: inputMessage,
-          username: derivedUsername,
-          isGuest,
-          guestId: guest?.id,
-          ...(isGuest && turnstileToken ? { turnstileToken } : {}),
-        }),
+      const response = await fetch(`/api/chat?messageId=${encodeURIComponent(msg.id)}`, {
+        method: 'DELETE',
       });
-
-      const data = await response.json();
-
       if (!response.ok) {
-        throw new Error(data.error || 'Failed to send message');
+        const data = await response.json().catch(() => ({}));
+        throw new Error(data?.error || 'Failed to delete message');
       }
-
-      setInputMessage('');
-
-      // Optimistically add the sent message so the sender sees it immediately
-      if (data.message) {
-        const patched = {
-          ...data.message,
-          user_id: data.message.user_id ?? currentUser?.id ?? null,
-          guest_id: data.message.guest_id ?? guest?.id ?? null,
-          username: data.message.username || derivedUsername,
-          is_guest: data.message.is_guest ?? isGuest,
-        } as ChatMessage;
-
-        setMessages((prev) => {
-          if (prev.some((m) => m.id === patched.id)) return prev;
-          return [...prev, patched];
-        });
-        scrollToBottom();
-      }
-
-      // Sync with server to ensure we have authoritative data (helps when realtime lags)
-      void loadMessages();
     } catch (err: any) {
-      logger.error('Error sending message:', err);
-      setError(err.message || 'Failed to send message');
+      logger.error('Error deleting chat message:', err);
+      setMessages((prev) => {
+        if (prev.some((m) => m.id === msg.id)) {
+          return prev;
+        }
+        return [...prev, msg].sort((a, b) => Date.parse(a.created_at) - Date.parse(b.created_at));
+      });
+      setError(err?.message || 'Failed to delete message');
       setTimeout(() => setError(null), 3000);
     } finally {
-      if (attemptedGuestTurnstile) {
-        setTurnstileToken(null);
-        setTurnstileResetKey((prev) => prev + 1);
-      }
-      setSending(false);
+      setDeletingIds((prev) => {
+        const next = { ...prev };
+        delete next[msg.id];
+        return next;
+      });
     }
   };
 
@@ -515,8 +671,8 @@ export default function ChatBox() {
         ) : (
           messages.map((msg) => (
             <div
-              key={msg.id}
-              className={`flex flex-col gap-1 ${isMyMessage(msg) ? 'items-end' : 'items-start'}`}
+              key={msg.clientTempId ?? msg.id}
+              className={`group flex flex-col gap-1 ${isMyMessage(msg) ? 'items-end' : 'items-start'}`}
             >
               <div className="flex items-center gap-2 text-xs">
                 <span
@@ -527,20 +683,59 @@ export default function ChatBox() {
                 </span>
                 <span className="text-zinc-400" title={new Date(msg.created_at).toLocaleString()}>
                   <Clock className="w-3 h-3 inline mr-0.5" aria-hidden="true" />
-                  {formatRelativeTime(msg.created_at)}
+                  {msg.status === 'sending' ? 'sending…' : formatRelativeTime(msg.created_at)}
                 </span>
+                {canDeleteMessage(msg) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void deleteMessage(msg);
+                    }}
+                    disabled={Boolean(deletingIds[msg.id])}
+                    aria-label="Delete message"
+                    title="Delete message"
+                    className="p-0.5 rounded text-zinc-500 hover:text-red-400 hover:bg-zinc-800 transition-colors duration-150 disabled:opacity-40"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                  </button>
+                )}
               </div>
               <div
-                className={`max-w-[85%] px-3 py-2 rounded-xl ${
-                  isMyMessage(msg)
-                    ? 'bg-yellow-500/20 border border-yellow-500/30 text-zinc-100'
-                    : msg.is_guest
-                      ? 'bg-zinc-800 border border-zinc-700 text-zinc-200'
-                      : 'bg-zinc-800 border border-zinc-600 text-zinc-100'
-                }`}
+                className={`max-w-[85%] px-3 py-2 rounded-xl transition-opacity duration-150 ${
+                  msg.status === 'failed'
+                    ? 'bg-red-500/15 border border-red-500/40 text-zinc-100'
+                    : isMyMessage(msg)
+                      ? 'bg-yellow-500/20 border border-yellow-500/30 text-zinc-100'
+                      : msg.is_guest
+                        ? 'bg-zinc-800 border border-zinc-700 text-zinc-200'
+                        : 'bg-zinc-800 border border-zinc-600 text-zinc-100'
+                } ${msg.status === 'sending' ? 'opacity-70' : 'opacity-100'}`}
               >
                 <p className="text-sm break-words whitespace-pre-wrap">{msg.message}</p>
               </div>
+              {msg.status === 'failed' && (
+                <div className="flex items-center gap-2 text-xs text-red-300">
+                  <span>{msg.sendError || 'Failed to send'}</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void retryMessage(msg);
+                    }}
+                    className="inline-flex items-center gap-1 rounded border border-red-400/40 px-1.5 py-0.5 font-semibold text-red-200 hover:bg-red-500/20 transition-colors duration-150"
+                  >
+                    <RotateCcw className="w-3 h-3" aria-hidden="true" />
+                    Retry
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => dismissFailedMessage(msg)}
+                    aria-label="Dismiss failed message"
+                    className="p-0.5 rounded text-zinc-400 hover:text-zinc-200 transition-colors duration-150"
+                  >
+                    <X className="w-3 h-3" aria-hidden="true" />
+                  </button>
+                </div>
+              )}
             </div>
           ))
         )}
@@ -581,22 +776,19 @@ export default function ChatBox() {
             onKeyDown={handleInputKeyDown}
             onKeyUp={(e) => e.stopPropagation()}
             placeholder="Type a message..."
-            disabled={sending}
             maxLength={500}
-            className="flex-1 min-w-0 px-3 py-2 bg-zinc-900 border border-zinc-700 rounded-lg text-zinc-100 text-sm placeholder-zinc-400 focus:border-yellow-500/60 disabled:opacity-50"
+            className="flex-1 min-w-0 px-3 py-2 bg-zinc-900 border border-zinc-700 rounded-lg text-zinc-100 text-sm placeholder-zinc-400 focus:border-yellow-500/60"
           />
           <button
             type="button"
-            onClick={sendMessage}
-            disabled={sending || !inputMessage.trim()}
+            onClick={() => {
+              void sendMessage();
+            }}
+            disabled={!inputMessage.trim()}
             aria-label="Send message"
             className="px-3.5 py-2 bg-yellow-500 hover:bg-yellow-400 disabled:bg-zinc-700 disabled:text-zinc-400 disabled:cursor-not-allowed text-zinc-950 rounded-lg transition-colors duration-150 font-medium flex items-center justify-center shrink-0"
           >
-            {sending ? (
-              <div className="w-4 h-4 border-2 border-zinc-950 border-t-transparent rounded-full animate-spin" />
-            ) : (
-              <Send className="w-4 h-4" aria-hidden="true" />
-            )}
+            <Send className="w-4 h-4" aria-hidden="true" />
           </button>
         </div>
         <p className="text-xs text-zinc-400 mt-1.5 tabular-nums">
