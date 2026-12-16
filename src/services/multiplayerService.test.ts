@@ -1,7 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { logger } from '@/lib/logger';
-import { createMultiplayerService } from './multiplayerService';
+import { createMultiplayerService, normalizeFinalizeResults } from './multiplayerService';
 
 function createMockSupabase() {
   return {
@@ -50,5 +50,34 @@ describe('createMultiplayerService', () => {
       'fetchMatch debug:',
       expect.objectContaining({ matchId: 'match-1' })
     );
+  });
+});
+
+describe('normalizeFinalizeResults', () => {
+  it('normalizes raw RPC rows and already_completed result payloads', () => {
+    expect(
+      normalizeFinalizeResults([
+        { player_id: 'p1', old_elo: 1000, new_elo: 1016, elo_change: 16, result: 'win' },
+        { player_id: 'p2', old_elo: 1000, new_elo: 984, elo_change: -16, result: 'loss' },
+      ])
+    ).toEqual([
+      { userId: 'p1', result: 'win', oldElo: 1000, newElo: 1016, eloChange: 16 },
+      { userId: 'p2', result: 'loss', oldElo: 1000, newElo: 984, eloChange: -16 },
+    ]);
+
+    expect(
+      normalizeFinalizeResults({
+        status: 'already_completed',
+        results: [
+          { user_id: 'p1', is_finished: true, result: 'draw' },
+          { user_id: 'p2', is_finished: true, result: 'draw' },
+        ],
+      })
+    ).toEqual([
+      { userId: 'p1', result: 'draw' },
+      { userId: 'p2', result: 'draw' },
+    ]);
+
+    expect(normalizeFinalizeResults(null)).toEqual([]);
   });
 });

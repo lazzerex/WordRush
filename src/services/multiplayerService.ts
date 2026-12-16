@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { MultiplayerMatch, MultiplayerMatchPlayer } from '@/types/database';
+import { parseWordStatusDiffs, type WordStatusDiff } from '@/lib/multiplayerValidation';
 import { logger } from '@/lib/logger';
 
 export type QueueStatus =
@@ -22,6 +23,62 @@ export interface PlayerUpdatePayload {
   wordsTyped?: string[];
   is_ready?: boolean;
   is_finished?: boolean;
+}
+
+export interface FinalizeMatchPlayerResult {
+  userId: string;
+  result: 'win' | 'loss' | 'draw' | null;
+  oldElo?: number;
+  newElo?: number;
+  eloChange?: number;
+}
+
+export interface AbandonMatchResponse {
+  status: string;
+  results: FinalizeMatchPlayerResult[];
+}
+
+export interface WordDiffChannelHandle {
+  send: (senderUserId: string, diffs: WordStatusDiff[]) => void;
+  cleanup: () => void;
+}
+
+function isMatchResultValue(value: unknown): value is 'win' | 'loss' | 'draw' {
+  return value === 'win' || value === 'loss' || value === 'draw';
+}
+
+export function normalizeFinalizeResults(payload: unknown): FinalizeMatchPlayerResult[] {
+  const rows = Array.isArray(payload)
+    ? payload
+    : payload &&
+        typeof payload === 'object' &&
+        Array.isArray((payload as { results?: unknown }).results)
+      ? (payload as { results: unknown[] }).results
+      : [];
+
+  const normalized: FinalizeMatchPlayerResult[] = [];
+  for (const row of rows) {
+    if (!row || typeof row !== 'object') {
+      continue;
+    }
+    const record = row as Record<string, unknown>;
+    const userId =
+      typeof record.player_id === 'string'
+        ? record.player_id
+        : typeof record.user_id === 'string'
+          ? record.user_id
+          : null;
+    if (!userId) {
+      continue;
+    }
+    const result = isMatchResultValue(record.result) ? record.result : null;
+    const entry: FinalizeMatchPlayerResult = { userId, result };
+    if (typeof record.old_elo === 'number') entry.oldElo = record.old_elo;
+    if (typeof record.new_elo === 'number') entry.newElo = record.new_elo;
+    if (typeof record.elo_change === 'number') entry.eloChange = record.elo_change;
+    normalized.push(entry);
+  }
+  return normalized;
 }
 
 type MatchInsertCallback = (payload: MultiplayerMatchPlayer) => void;
@@ -151,7 +208,7 @@ export class SupabaseMultiplayerService {
     }
   }
 
-  async finalizeMatch(matchId: string): Promise<void> {
+  async finalizeMatch(matchId: string): Promise<FinalizeMatchPlayerResult[]> {
     const response = await fetch(`/api/multiplayer/matches/${matchId}/finalize`, {
       method: 'POST',
     });
@@ -160,6 +217,25 @@ export class SupabaseMultiplayerService {
       const body = await response.json().catch(() => ({ error: 'Unknown error' }));
       throw new Error(body.error ?? 'Unable to finalize match');
     }
+
+    const body = await response.json().catch(() => null);
+    return normalizeFinalizeResults(body);
+  }
+
+  async abandonMatch(matchId: string): Promise<AbandonMatchResponse> {
+    const response = await fetch(`/api/multiplayer/matches/${matchId}/abandon`, {
+      method: 'POST',
+    });
+
+    const body = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      throw new Error(body.error ?? 'Unable to abandon match');
+    }
+
+    return {
+      status: typeof body?.status === 'string' ? body.status : 'abandoned',
+      results: normalizeFinalizeResults(body),
+    };
   }
 
   async subscribeToAssignments(callback: MatchInsertCallback): Promise<Cleanup> {
@@ -277,6 +353,49 @@ export class SupabaseMultiplayerService {
 
     return () => {
       void this.supabase.removeChannel(channel);
+    };
+  }
+
+  subscribeToWordDiffs(
+    matchId: string,
+    onDiffs: (senderUserId: string, diffs: WordStatusDiff[]) => void
+  ): WordDiffChannelHandle {
+    let subscribed = false;
+    const channel = this.supabase
+      .channel(`match-words-${matchId}`, {
+        config: {
+          broadcast: { self: false },
+        },
+      })
+      .on('broadcast', { event: 'word_diffs' }, (message) => {
+        const payload = message.payload as { userId?: unknown; diffs?: unknown } | undefined;
+        if (!payload || typeof payload.userId !== 'string') {
+          return;
+        }
+        const diffs = parseWordStatusDiffs(payload.diffs);
+        if (diffs.length > 0) {
+          onDiffs(payload.userId, diffs);
+        }
+      })
+      .subscribe((status) => {
+        subscribed = status === 'SUBSCRIBED';
+      });
+
+    return {
+      send: (senderUserId: string, diffs: WordStatusDiff[]) => {
+        if (!subscribed || diffs.length === 0) {
+          return;
+        }
+        void channel.send({
+          type: 'broadcast',
+          event: 'word_diffs',
+          payload: { userId: senderUserId, diffs },
+        });
+      },
+      cleanup: () => {
+        subscribed = false;
+        void this.supabase.removeChannel(channel);
+      },
     };
   }
 }
