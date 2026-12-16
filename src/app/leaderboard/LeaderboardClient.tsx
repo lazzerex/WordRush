@@ -1,23 +1,32 @@
 'use client';
 
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { useVirtualizer } from '@tanstack/react-virtual';
 import { useSupabase } from '@/components/SupabaseProvider';
-import { getUserRank } from '@/lib/leaderboard';
+import {
+  classifyLeaderboardRowDeltas,
+  getLeaderboardPageBounds,
+  getRealtimeReconnectDelayMs,
+  getUserRank,
+  sortAndRankLeaderboardEntries,
+  type LeaderboardRowDelta,
+} from '@/lib/leaderboard';
 import type { LeaderboardEntry } from '@/types/leaderboard';
 import type { User } from '@supabase/supabase-js';
 import Navigation from '@/components/Navigation';
-import { Medal, Award, RefreshCcw, ArrowRight, Crown } from 'lucide-react';
+import {
+  Medal,
+  Award,
+  RefreshCcw,
+  ArrowRight,
+  Crown,
+  ChevronLeft,
+  ChevronRight,
+} from 'lucide-react';
 import AppLink from '@/components/AppLink';
 import { logger } from '@/lib/logger';
 
 type DurationOption = 15 | 30 | 60 | 120;
-type RowDeltaType = 'insert' | 'move' | 'steady';
-
-interface RowDelta {
-  type: RowDeltaType;
-  previousRank?: number;
-}
+type RealtimeStatus = 'connecting' | 'live' | 'reconnecting';
 
 interface LeaderboardChunk {
   entries: LeaderboardEntry[];
@@ -54,46 +63,50 @@ async function fetchLeaderboardChunk(
 }
 
 export default function LeaderboardClient() {
-  const CHUNK_SIZE = 50;
+  const PAGE_SIZE = 10;
   const ROW_TRANSITION_MS = 180;
-  const NEAR_TOP_THRESHOLD_PX = 120;
-  const LOAD_MORE_LOOKAHEAD = 10;
-  const ESTIMATED_ROW_HEIGHT = 92;
+  const DISCONNECTED_POLL_INTERVAL_MS = 15000;
 
   const [selectedDuration, setSelectedDuration] = useState<DurationOption>(30);
+  const [currentPage, setCurrentPage] = useState(1);
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [fetchError, setFetchError] = useState<string | null>(null);
-  const [loadingMore, setLoadingMore] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [user, setUser] = useState<User | null>(null);
   const [userRank, setUserRank] = useState<{ rank: number; total: number } | null>(null);
   const [totalCount, setTotalCount] = useState(0);
-  const [liveUpdatesEnabled, setLiveUpdatesEnabled] = useState(false);
+  const [realtimeStatus, setRealtimeStatus] = useState<RealtimeStatus>('connecting');
   const [hasNewScores, setHasNewScores] = useState(false);
-  const [rowDeltas, setRowDeltas] = useState<Record<string, RowDelta>>({});
+  const [offPageNewScore, setOffPageNewScore] = useState(false);
+  const [rowDeltas, setRowDeltas] = useState<Record<string, LeaderboardRowDelta>>({});
   const [removedRowsCount, setRemovedRowsCount] = useState(0);
   const [prefersReducedMotion, setPrefersReducedMotion] = useState(false);
 
   const leaderboardRef = useRef<LeaderboardEntry[]>([]);
-  const loadingMoreRef = useRef(false);
-  const scrollParentRef = useRef<HTMLDivElement>(null);
-  const isNearTopRef = useRef(true);
+  const currentPageRef = useRef(1);
+  const hasSettledPageRef = useRef(false);
   const realtimeRefreshInFlightRef = useRef(false);
   const realtimePendingRef = useRef(false);
+  const realtimePendingInsertIdRef = useRef<string | null>(null);
+  const channelSeqRef = useRef(0);
+  const reconnectAttemptRef = useRef(0);
+  const hasConnectedOnceRef = useRef(false);
+  const realtimeStatusRef = useRef<RealtimeStatus>('connecting');
 
   const { supabase, isInitialized } = useSupabase();
-
-  const rowVirtualizer = useVirtualizer({
-    count: leaderboard.length,
-    getScrollElement: () => scrollParentRef.current,
-    estimateSize: () => ESTIMATED_ROW_HEIGHT,
-    overscan: 8,
-  });
 
   useEffect(() => {
     leaderboardRef.current = leaderboard;
   }, [leaderboard]);
+
+  useEffect(() => {
+    currentPageRef.current = currentPage;
+  }, [currentPage]);
+
+  useEffect(() => {
+    realtimeStatusRef.current = realtimeStatus;
+  }, [realtimeStatus]);
 
   useEffect(() => {
     if (typeof window === 'undefined' || !window.matchMedia) {
@@ -108,71 +121,85 @@ export default function LeaderboardClient() {
     return () => media.removeEventListener('change', update);
   }, []);
 
-  const computeRowDeltas = useCallback(
-    (previousRows: LeaderboardEntry[], nextRows: LeaderboardEntry[]) => {
-      const previousById = new Map<string, number>();
-      const nextIds = new Set(nextRows.map((entry) => entry.id));
-      const deltas: Record<string, RowDelta> = {};
-
-      let removedCount = 0;
-
-      previousRows.forEach((entry, index) => {
-        previousById.set(entry.id, entry.rank ?? index + 1);
-        if (!nextIds.has(entry.id)) {
-          removedCount += 1;
-        }
-      });
-
-      nextRows.forEach((entry, index) => {
-        const previousRank = previousById.get(entry.id);
-        const nextRank = entry.rank ?? index + 1;
-
-        if (!previousRank) {
-          deltas[entry.id] = { type: 'insert' };
-          return;
-        }
-
-        if (previousRank !== nextRank) {
-          deltas[entry.id] = { type: 'move', previousRank };
-          return;
-        }
-
-        deltas[entry.id] = { type: 'steady', previousRank };
-      });
-
-      return {
-        deltas,
-        removedCount,
-        changed: Object.values(deltas).some((item) => item.type !== 'steady') || removedCount > 0,
-      };
-    },
-    []
-  );
-
   useEffect(() => {
-    // Get current user
     if (!supabase || !isInitialized) return;
     void supabase.auth.getUser().then(({ data: { user } }) => {
       setUser(user);
     });
   }, [supabase, isInitialized]);
 
-  // Reset and load the first chunk whenever the selected duration changes.
+  const loadPage = useCallback(
+    async (
+      page: number,
+      source: 'initial' | 'page' | 'manual' | 'realtime',
+      insertedId?: string | null
+    ) => {
+      if (source === 'manual') {
+        setRefreshing(true);
+      } else if (source === 'initial' || source === 'page') {
+        setLoading(true);
+      }
+
+      const result = await fetchLeaderboardChunk(selectedDuration, page, PAGE_SIZE);
+
+      if (result) {
+        const startRank = (page - 1) * PAGE_SIZE + 1;
+        const rankedEntries = sortAndRankLeaderboardEntries(result.entries, startRank);
+
+        if (source === 'realtime' && hasSettledPageRef.current) {
+          const deltaResult = classifyLeaderboardRowDeltas(leaderboardRef.current, rankedEntries, {
+            isInitialLoad: false,
+            windowChanged: false,
+          });
+          setRowDeltas(deltaResult.deltas);
+          setRemovedRowsCount(deltaResult.removedCount);
+          if (insertedId) {
+            const landedOnPage = rankedEntries.some((entry) => entry.id === insertedId);
+            setOffPageNewScore(!landedOnPage);
+          }
+        } else {
+          setRowDeltas({});
+          setRemovedRowsCount(0);
+          setOffPageNewScore(false);
+          setHasNewScores(false);
+        }
+
+        hasSettledPageRef.current = true;
+        setLeaderboard(rankedEntries);
+        setTotalCount(result.total);
+        setFetchError(null);
+      } else if (source === 'initial' || source === 'page') {
+        setFetchError('Could not load leaderboard scores. Please try again.');
+      } else if (source === 'manual') {
+        setFetchError('Could not refresh leaderboard scores. Please try again.');
+      }
+
+      if (source === 'manual') {
+        setRefreshing(false);
+      } else if (source === 'initial' || source === 'page') {
+        setLoading(false);
+      }
+    },
+    [selectedDuration]
+  );
+
   useEffect(() => {
     let cancelled = false;
-
-    isNearTopRef.current = true;
-    rowVirtualizer.scrollToOffset(0);
+    hasSettledPageRef.current = false;
     setRowDeltas({});
     setRemovedRowsCount(0);
     setHasNewScores(false);
+    setOffPageNewScore(false);
     setFetchError(null);
     setLoading(true);
 
-    void fetchLeaderboardChunk(selectedDuration, 1, CHUNK_SIZE).then((result) => {
+    void fetchLeaderboardChunk(selectedDuration, currentPage, PAGE_SIZE).then((result) => {
       if (cancelled) return;
       if (result) {
-        setLeaderboard(result.entries);
+        const startRank = (currentPage - 1) * PAGE_SIZE + 1;
+        const rankedEntries = sortAndRankLeaderboardEntries(result.entries, startRank);
+        hasSettledPageRef.current = true;
+        setLeaderboard(rankedEntries);
         setTotalCount(result.total);
         setFetchError(null);
       } else {
@@ -184,134 +211,119 @@ export default function LeaderboardClient() {
     return () => {
       cancelled = true;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedDuration]);
+  }, [selectedDuration, currentPage]);
 
-  const loadMore = useCallback(async () => {
-    if (loadingMoreRef.current) return;
-    if (leaderboard.length >= totalCount) return;
-
-    loadingMoreRef.current = true;
-    setLoadingMore(true);
-
-    const nextPage = Math.floor(leaderboard.length / CHUNK_SIZE) + 1;
-    const result = await fetchLeaderboardChunk(selectedDuration, nextPage, CHUNK_SIZE);
-
-    if (result) {
-      setLeaderboard((prev) => {
-        const existingIds = new Set(prev.map((entry) => entry.id));
-        const newRows = result.entries.filter((entry) => !existingIds.has(entry.id));
-        return [...prev, ...newRows];
-      });
-      setTotalCount(result.total);
-    }
-
-    loadingMoreRef.current = false;
-    setLoadingMore(false);
-  }, [leaderboard.length, totalCount, selectedDuration]);
-
-  // Auto-fetch the next chunk once the virtualizer nears the end of loaded rows.
-  const virtualItems = rowVirtualizer.getVirtualItems();
-  const lastVirtualIndex = virtualItems[virtualItems.length - 1]?.index ?? -1;
-
-  useEffect(() => {
-    if (lastVirtualIndex === -1) return;
-    if (
-      lastVirtualIndex >= leaderboard.length - LOAD_MORE_LOOKAHEAD &&
-      leaderboard.length < totalCount
-    ) {
-      void loadMore();
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [lastVirtualIndex, leaderboard.length, totalCount]);
-
-  // Refetch just the top chunk (rank 1..CHUNK_SIZE). Anything loaded beyond it is
-  // dropped since a new insert shifts every rank below it - stale chunks would show
-  // wrong ranks. Scrolling back down naturally re-fetches fresh chunks.
-  const refreshTop = useCallback(
-    async (source: 'manual' | 'realtime') => {
-      if (source === 'manual') setRefreshing(true);
-
-      const result = await fetchLeaderboardChunk(selectedDuration, 1, CHUNK_SIZE);
-
-      if (result) {
-        if (source === 'realtime') {
-          const deltaResult = computeRowDeltas(
-            leaderboardRef.current.slice(0, CHUNK_SIZE),
-            result.entries
-          );
-          setRowDeltas(deltaResult.deltas);
-          setRemovedRowsCount(deltaResult.removedCount);
-        } else {
-          setRowDeltas({});
-          setRemovedRowsCount(0);
+  const runRealtimeRefresh = useCallback(
+    async (insertedId: string | null = null) => {
+      if (realtimeRefreshInFlightRef.current) {
+        realtimePendingRef.current = true;
+        if (insertedId) {
+          realtimePendingInsertIdRef.current = insertedId;
         }
-
-        setLeaderboard(result.entries);
-        setTotalCount(result.total);
-        setHasNewScores(false);
-        setFetchError(null);
-      } else if (source === 'manual') {
-        setFetchError('Could not refresh leaderboard scores. Please try again.');
+        return;
       }
 
-      if (source === 'manual') setRefreshing(false);
+      realtimeRefreshInFlightRef.current = true;
+
+      try {
+        await loadPage(currentPageRef.current, 'realtime', insertedId);
+      } finally {
+        realtimeRefreshInFlightRef.current = false;
+
+        if (realtimePendingRef.current) {
+          const nextInsertedId = realtimePendingInsertIdRef.current;
+          realtimePendingRef.current = false;
+          realtimePendingInsertIdRef.current = null;
+
+          if (currentPageRef.current === 1) {
+            void runRealtimeRefresh(nextInsertedId);
+          } else {
+            setHasNewScores(true);
+          }
+        }
+      }
     },
-    [selectedDuration, computeRowDeltas]
+    [loadPage]
   );
 
-  const runRealtimeRefresh = useCallback(async () => {
-    if (realtimeRefreshInFlightRef.current) {
-      realtimePendingRef.current = true;
-      return;
-    }
-
-    realtimeRefreshInFlightRef.current = true;
-
-    try {
-      await refreshTop('realtime');
-    } finally {
-      realtimeRefreshInFlightRef.current = false;
-
-      if (realtimePendingRef.current) {
-        realtimePendingRef.current = false;
-
-        if (isNearTopRef.current) {
-          void runRealtimeRefresh();
-        } else {
-          setHasNewScores(true);
-        }
-      }
-    }
-  }, [refreshTop]);
-
-  const resolveNewScores = useCallback(() => {
-    isNearTopRef.current = true;
-    rowVirtualizer.scrollToOffset(0);
-    void runRealtimeRefresh();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [runRealtimeRefresh]);
-
   const loadUserRank = useCallback(async () => {
-    if (!user) {
+    if (!user || !supabase) {
       setUserRank(null);
       return;
     }
 
-    const rank = await getUserRank(user.id, selectedDuration);
+    const rank = await getUserRank(user.id, selectedDuration, supabase);
     setUserRank(rank);
-  }, [user, selectedDuration]);
+  }, [user, selectedDuration, supabase]);
 
-  // Subscribe to Supabase Realtime for live leaderboard updates
+  const runRealtimeRefreshRef = useRef(runRealtimeRefresh);
+  const loadUserRankRef = useRef(loadUserRank);
+
+  useEffect(() => {
+    runRealtimeRefreshRef.current = runRealtimeRefresh;
+  }, [runRealtimeRefresh]);
+
+  useEffect(() => {
+    loadUserRankRef.current = loadUserRank;
+  }, [loadUserRank]);
+
+  const resolveNewScores = useCallback(() => {
+    setHasNewScores(false);
+    setOffPageNewScore(false);
+    if (currentPageRef.current !== 1) {
+      setCurrentPage(1);
+    } else {
+      void runRealtimeRefresh(null);
+    }
+  }, [runRealtimeRefresh]);
+
   useEffect(() => {
     if (!supabase || !isInitialized) return () => {};
 
     let cancelled = false;
     let channel: ReturnType<typeof supabase.channel> | null = null;
-    const timer = window.setTimeout(() => {
+    let reconnectTimer: number | null = null;
+    hasConnectedOnceRef.current = false;
+    reconnectAttemptRef.current = 0;
+
+    const clearReconnectTimer = () => {
+      if (reconnectTimer !== null) {
+        window.clearTimeout(reconnectTimer);
+        reconnectTimer = null;
+      }
+    };
+
+    const detachChannel = () => {
+      if (channel) {
+        const toRemove = channel;
+        channel = null;
+        void supabase.removeChannel(toRemove);
+      }
+    };
+
+    const scheduleReconnect = () => {
+      if (cancelled || reconnectTimer !== null) return;
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+
+      const delay = getRealtimeReconnectDelayMs(reconnectAttemptRef.current);
+      reconnectAttemptRef.current += 1;
+      reconnectTimer = window.setTimeout(() => {
+        reconnectTimer = null;
+        if (!cancelled) {
+          connectChannel();
+        }
+      }, delay);
+    };
+
+    const connectChannel = () => {
       if (cancelled) return;
-      channel = supabase
-        .channel(`leaderboard:${selectedDuration}`)
+      clearReconnectTimer();
+      detachChannel();
+
+      const channelName = `leaderboard:${selectedDuration}:${++channelSeqRef.current}`;
+      const nextChannel = supabase
+        .channel(channelName)
         .on(
           'postgres_changes',
           {
@@ -320,45 +332,91 @@ export default function LeaderboardClient() {
             table: 'typing_results',
             filter: `duration=eq.${selectedDuration}`,
           },
-          () => {
-            if (isNearTopRef.current) {
-              void runRealtimeRefresh();
+          (payload) => {
+            void loadUserRankRef.current();
+            const rawId = (payload.new as { id?: unknown } | null)?.id;
+            const insertedId = typeof rawId === 'string' ? rawId : null;
+            if (currentPageRef.current === 1) {
+              void runRealtimeRefreshRef.current(insertedId);
             } else {
               setHasNewScores(true);
             }
           }
         )
         .subscribe((status) => {
+          if (cancelled || channel !== nextChannel) return;
           if (status === 'SUBSCRIBED') {
-            setLiveUpdatesEnabled(true);
-          } else if (status === 'CLOSED' || status === 'CHANNEL_ERROR') {
-            setLiveUpdatesEnabled(false);
-          } else if (status === 'TIMED_OUT') {
-            setLiveUpdatesEnabled(false);
+            clearReconnectTimer();
+            reconnectAttemptRef.current = 0;
+            setRealtimeStatus('live');
+            if (hasConnectedOnceRef.current) {
+              void runRealtimeRefreshRef.current(null);
+            }
+            hasConnectedOnceRef.current = true;
+          } else if (status === 'CLOSED' || status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
+            setRealtimeStatus('reconnecting');
+            detachChannel();
+            scheduleReconnect();
           }
         });
+
+      channel = nextChannel;
+    };
+
+    const handleResume = () => {
+      if (cancelled) return;
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+      if (realtimeStatusRef.current !== 'live') {
+        reconnectAttemptRef.current = 0;
+        connectChannel();
+        void runRealtimeRefreshRef.current(null);
+      }
+    };
+
+    const mountTimer = window.setTimeout(() => {
+      if (!cancelled) {
+        setRealtimeStatus('connecting');
+        connectChannel();
+      }
     }, 0);
+
+    document.addEventListener('visibilitychange', handleResume);
+    window.addEventListener('online', handleResume);
 
     return () => {
       cancelled = true;
-      window.clearTimeout(timer);
+      window.clearTimeout(mountTimer);
+      clearReconnectTimer();
+      document.removeEventListener('visibilitychange', handleResume);
+      window.removeEventListener('online', handleResume);
       realtimePendingRef.current = false;
-      if (channel) {
-        void supabase.removeChannel(channel);
-      }
-      setLiveUpdatesEnabled(false);
+      realtimePendingInsertIdRef.current = null;
+      detachChannel();
+      setRealtimeStatus('connecting');
     };
-  }, [selectedDuration, runRealtimeRefresh, supabase, isInitialized]);
+  }, [selectedDuration, supabase, isInitialized]);
+
+  useEffect(() => {
+    if (realtimeStatus !== 'reconnecting') {
+      return;
+    }
+
+    const interval = window.setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+        return;
+      }
+      void runRealtimeRefreshRef.current(null);
+    }, DISCONNECTED_POLL_INTERVAL_MS);
+
+    return () => {
+      window.clearInterval(interval);
+    };
+  }, [realtimeStatus]);
 
   useEffect(() => {
     void loadUserRank();
   }, [loadUserRank]);
-
-  const handleScroll = useCallback(() => {
-    const el = scrollParentRef.current;
-    if (!el) return;
-    isNearTopRef.current = el.scrollTop < NEAR_TOP_THRESHOLD_PX;
-  }, [NEAR_TOP_THRESHOLD_PX]);
 
   const getMedalIcon = (rank: number) => {
     if (rank === 1) {
@@ -407,6 +465,14 @@ export default function LeaderboardClient() {
   };
 
   const GRID_COLUMNS = 'grid-cols-[5rem_1fr_9rem_9rem_8rem]';
+  const pageBounds = getLeaderboardPageBounds(totalCount, currentPage, PAGE_SIZE);
+  const liveUpdatesEnabled = realtimeStatus === 'live';
+
+  const handleDurationSelect = (duration: DurationOption) => {
+    if (duration === selectedDuration) return;
+    setCurrentPage(1);
+    setSelectedDuration(duration);
+  };
 
   return (
     <div className="min-h-screen bg-zinc-900 text-zinc-100 wr-bg-primary wr-text-primary">
@@ -459,7 +525,7 @@ export default function LeaderboardClient() {
                 key={duration}
                 type="button"
                 aria-pressed={selectedDuration === duration}
-                onClick={() => setSelectedDuration(duration as DurationOption)}
+                onClick={() => handleDurationSelect(duration as DurationOption)}
                 className={`rounded-lg border px-4 py-2.5 text-sm font-semibold tabular-nums transition-colors duration-150 ${
                   selectedDuration === duration
                     ? 'border-yellow-500/70 bg-yellow-500/15 text-yellow-400'
@@ -477,15 +543,25 @@ export default function LeaderboardClient() {
             <div>
               <div className="flex flex-wrap items-center gap-2.5">
                 <p className="text-xs font-medium uppercase tracking-wider text-zinc-400 tabular-nums">
-                  Top scores • Loaded {leaderboard.length} of {totalCount || 0}
+                  Top scores • Page {pageBounds.currentPage} of {pageBounds.totalPages} (
+                  {totalCount} total)
                 </p>
-                {liveUpdatesEnabled && (
+                {realtimeStatus === 'live' && (
                   <div
                     className="flex items-center gap-1.5 rounded-full bg-green-500/10 border border-green-500/30 px-2.5 py-0.5"
                     title="Real-time updates enabled"
                   >
                     <span className="h-1.5 w-1.5 rounded-full bg-green-400" aria-hidden="true" />
                     <span className="text-xs text-green-300 font-medium">Live</span>
+                  </div>
+                )}
+                {realtimeStatus === 'reconnecting' && (
+                  <div
+                    className="flex items-center gap-1.5 rounded-full bg-yellow-500/10 border border-yellow-500/30 px-2.5 py-0.5"
+                    title="Reconnecting to real-time updates"
+                  >
+                    <span className="h-1.5 w-1.5 rounded-full bg-yellow-400" aria-hidden="true" />
+                    <span className="text-xs text-yellow-300 font-medium">Reconnecting</span>
                   </div>
                 )}
                 {hasNewScores && (
@@ -496,6 +572,11 @@ export default function LeaderboardClient() {
                   >
                     New scores
                   </button>
+                )}
+                {!hasNewScores && offPageNewScore && (
+                  <span className="inline-flex items-center rounded-full border border-zinc-700 bg-zinc-800/80 px-2.5 py-0.5 text-xs text-zinc-300">
+                    New score off page
+                  </span>
                 )}
                 {removedRowsCount > 0 && (
                   <div className="rounded-full border border-zinc-700 px-2.5 py-0.5 text-xs text-zinc-400 tabular-nums">
@@ -508,16 +589,16 @@ export default function LeaderboardClient() {
               </h2>
               <p className="text-sm text-zinc-400">
                 {liveUpdatesEnabled
-                  ? 'New scores appear automatically at the top.'
-                  : 'Best verified runs from the community.'}
+                  ? 'New scores appear automatically on page 1.'
+                  : realtimeStatus === 'reconnecting'
+                    ? 'Reconnecting live updates; refreshing periodically.'
+                    : 'Best verified runs from the community.'}
               </p>
             </div>
             <button
               type="button"
               onClick={() => {
-                isNearTopRef.current = true;
-                rowVirtualizer.scrollToOffset(0);
-                void refreshTop('manual');
+                void loadPage(currentPage, 'manual');
               }}
               disabled={loading || refreshing}
               className="self-start md:self-auto inline-flex items-center gap-2 rounded-lg border border-zinc-700 bg-zinc-900/60 px-4 py-2 text-sm font-medium text-zinc-200 transition-colors duration-150 hover:border-zinc-500 hover:text-zinc-100 disabled:cursor-not-allowed disabled:opacity-60"
@@ -538,7 +619,7 @@ export default function LeaderboardClient() {
               <span>{fetchError}</span>
               <button
                 type="button"
-                onClick={() => void refreshTop('manual')}
+                onClick={() => void loadPage(currentPage, 'manual')}
                 className="rounded-lg border border-red-400/40 px-3 py-1 text-xs font-semibold text-red-200 hover:bg-red-500/20 transition-colors duration-150"
               >
                 Retry
@@ -559,7 +640,7 @@ export default function LeaderboardClient() {
               <p className="text-sm text-red-300">{fetchError}</p>
               <button
                 type="button"
-                onClick={() => void refreshTop('manual')}
+                onClick={() => void loadPage(currentPage, 'manual')}
                 className="mt-5 inline-flex items-center gap-2 rounded-lg bg-yellow-500 px-4 py-2 text-sm font-semibold text-zinc-950 hover:bg-yellow-400 transition-colors duration-150 wr-accent-bg"
               >
                 <RefreshCcw className="w-4 h-4" aria-hidden="true" />
@@ -604,128 +685,110 @@ export default function LeaderboardClient() {
                     </div>
                   </div>
 
-                  <div
-                    ref={scrollParentRef}
-                    onScroll={handleScroll}
-                    tabIndex={0}
-                    role="rowgroup"
-                    aria-label="Leaderboard rows, scrollable"
-                    className="h-[640px] overflow-y-auto"
-                  >
-                    <div
-                      style={{
-                        height: rowVirtualizer.getTotalSize(),
-                        position: 'relative',
-                      }}
-                    >
-                      {virtualItems.map((virtualRow) => {
-                        const entry = leaderboard[virtualRow.index];
-                        if (!entry) return null;
-
-                        return (
+                  <div role="rowgroup" aria-label="Leaderboard rows">
+                    {leaderboard.map((entry) => (
+                      <div
+                        key={entry.id}
+                        role="row"
+                        className={`grid ${GRID_COLUMNS} border-b border-zinc-800/80 transition-colors ${
+                          rowDeltas[entry.id]?.type === 'insert'
+                            ? 'bg-green-500/10'
+                            : rowDeltas[entry.id]?.type === 'move'
+                              ? 'bg-yellow-500/5'
+                              : isCurrentUser(entry.user_id)
+                                ? 'bg-yellow-500/10'
+                                : 'hover:bg-zinc-900/40'
+                        }`}
+                        style={{
+                          transitionDuration: prefersReducedMotion
+                            ? '0ms'
+                            : `${ROW_TRANSITION_MS}ms`,
+                        }}
+                      >
+                        <div role="cell" className="px-6 py-5 text-lg font-semibold tabular-nums">
                           <div
-                            key={entry.id}
-                            data-index={virtualRow.index}
-                            ref={rowVirtualizer.measureElement}
-                            role="row"
-                            className={`absolute top-0 left-0 w-full grid ${GRID_COLUMNS} border-b border-zinc-800/80 transition-colors ${
-                              rowDeltas[entry.id]?.type === 'insert'
-                                ? 'bg-green-500/10'
-                                : rowDeltas[entry.id]?.type === 'move'
-                                  ? 'bg-yellow-500/5'
-                                  : isCurrentUser(entry.user_id)
-                                    ? 'bg-yellow-500/10'
-                                    : 'hover:bg-zinc-900/40'
-                            }`}
-                            style={{
-                              transform: `translateY(${virtualRow.start}px)`,
-                              transitionDuration: prefersReducedMotion
-                                ? '0ms'
-                                : `${ROW_TRANSITION_MS}ms`,
-                            }}
+                            className={`flex items-center gap-3 ${getRankColor(entry.rank || 0)}`}
                           >
-                            <div
-                              role="cell"
-                              className="px-6 py-5 text-lg font-semibold tabular-nums"
-                            >
-                              <div
-                                className={`flex items-center gap-3 ${getRankColor(entry.rank || 0)}`}
-                              >
-                                {getMedalIcon(entry.rank || 0)}
-                              </div>
+                            {getMedalIcon(entry.rank || 0)}
+                          </div>
+                        </div>
+                        <div role="cell" className="px-6 py-5">
+                          <div className="flex items-center gap-3">
+                            <div className="flex h-9 w-9 items-center justify-center rounded-full bg-zinc-700 text-sm font-semibold text-zinc-100 shrink-0">
+                              {entry.username.charAt(0).toUpperCase()}
                             </div>
-                            <div role="cell" className="px-6 py-5">
-                              <div className="flex items-center gap-3">
-                                <div className="flex h-9 w-9 items-center justify-center rounded-full bg-zinc-700 text-sm font-semibold text-zinc-100 shrink-0">
-                                  {entry.username.charAt(0).toUpperCase()}
-                                </div>
-                                <div className="min-w-0">
-                                  <p className="font-medium text-zinc-100 truncate">
-                                    {entry.username}
-                                  </p>
-                                  {isCurrentUser(entry.user_id) && (
-                                    <p className="text-xs text-yellow-400">This is you</p>
-                                  )}
-                                </div>
-                              </div>
-                            </div>
-                            <div role="cell" className="px-6 py-5 tabular-nums">
-                              <div className="flex items-baseline gap-2">
-                                <span
-                                  className={`text-2xl font-semibold ${getWpmColor(entry.wpm)}`}
-                                >
-                                  {entry.wpm}
-                                </span>
-                                <span className="text-xs uppercase tracking-wider text-zinc-400">
-                                  WPM
-                                </span>
-                              </div>
-                            </div>
-                            <div role="cell" className="px-6 py-5 tabular-nums">
-                              <div className="flex items-baseline gap-2">
-                                <span className="text-lg font-semibold text-zinc-100">
-                                  {entry.accuracy}%
-                                </span>
-                                {entry.accuracy >= 95 && (
-                                  <span className="text-green-400 text-xs font-medium">
-                                    precise
-                                  </span>
-                                )}
-                              </div>
-                            </div>
-                            <div role="cell" className="px-6 py-5 text-sm text-zinc-400">
-                              {formatDate(entry.created_at)}
-                              {rowDeltas[entry.id]?.type === 'insert' && (
-                                <span className="ml-2 text-green-400 font-semibold">new</span>
-                              )}
-                              {rowDeltas[entry.id]?.type === 'move' && (
-                                <span className="ml-2 text-yellow-400 font-semibold">moved</span>
+                            <div className="min-w-0">
+                              <p className="font-medium text-zinc-100 truncate">{entry.username}</p>
+                              {isCurrentUser(entry.user_id) && (
+                                <p className="text-xs text-yellow-400">This is you</p>
                               )}
                             </div>
                           </div>
-                        );
-                      })}
-                    </div>
+                        </div>
+                        <div role="cell" className="px-6 py-5 tabular-nums">
+                          <div className="flex items-baseline gap-2">
+                            <span className={`text-2xl font-semibold ${getWpmColor(entry.wpm)}`}>
+                              {entry.wpm}
+                            </span>
+                            <span className="text-xs uppercase tracking-wider text-zinc-400">
+                              WPM
+                            </span>
+                          </div>
+                        </div>
+                        <div role="cell" className="px-6 py-5 tabular-nums">
+                          <div className="flex items-baseline gap-2">
+                            <span className="text-lg font-semibold text-zinc-100">
+                              {entry.accuracy}%
+                            </span>
+                            {entry.accuracy >= 95 && (
+                              <span className="text-green-400 text-xs font-medium">precise</span>
+                            )}
+                          </div>
+                        </div>
+                        <div role="cell" className="px-6 py-5 text-sm text-zinc-400">
+                          {formatDate(entry.created_at)}
+                          {rowDeltas[entry.id]?.type === 'insert' && (
+                            <span className="ml-2 text-green-400 font-semibold">new</span>
+                          )}
+                          {rowDeltas[entry.id]?.type === 'move' && (
+                            <span className="ml-2 text-yellow-400 font-semibold">moved</span>
+                          )}
+                        </div>
+                      </div>
+                    ))}
                   </div>
                 </div>
               </div>
 
-              <div className="flex items-center justify-between gap-4 border-t border-zinc-700/60 bg-zinc-900/40 px-6 py-4 text-xs text-zinc-400 tabular-nums">
+              <div className="flex flex-wrap items-center justify-between gap-4 border-t border-zinc-700/60 bg-zinc-900/40 px-6 py-4 text-xs text-zinc-400 tabular-nums">
                 <span>
-                  Loaded {leaderboard.length} of {totalCount}
+                  Showing {pageBounds.startRank}–{pageBounds.endRank} of {totalCount}
                 </span>
-                {leaderboard.length < totalCount ? (
+                <div className="flex items-center gap-2">
                   <button
                     type="button"
-                    onClick={() => void loadMore()}
-                    disabled={loadingMore}
-                    className="rounded-lg border border-zinc-700 px-4 py-2 text-xs font-semibold text-zinc-200 transition-colors duration-150 hover:border-zinc-500 hover:text-zinc-100 disabled:cursor-not-allowed disabled:opacity-60"
+                    onClick={() => setCurrentPage((page) => Math.max(1, page - 1))}
+                    disabled={currentPage <= 1 || loading || refreshing}
+                    className="inline-flex items-center gap-1 rounded-lg border border-zinc-700 px-3 py-1.5 text-xs font-semibold text-zinc-200 transition-colors duration-150 hover:border-zinc-500 hover:text-zinc-100 disabled:cursor-not-allowed disabled:opacity-50"
                   >
-                    {loadingMore ? 'Loading…' : 'Load more'}
+                    <ChevronLeft className="w-3.5 h-3.5" aria-hidden="true" />
+                    Previous
                   </button>
-                ) : (
-                  <span>End of leaderboard</span>
-                )}
+                  <span className="px-2 text-xs text-zinc-300">
+                    Page {pageBounds.currentPage} of {pageBounds.totalPages}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setCurrentPage((page) => Math.min(pageBounds.totalPages, page + 1))
+                    }
+                    disabled={currentPage >= pageBounds.totalPages || loading || refreshing}
+                    className="inline-flex items-center gap-1 rounded-lg border border-zinc-700 px-3 py-1.5 text-xs font-semibold text-zinc-200 transition-colors duration-150 hover:border-zinc-500 hover:text-zinc-100 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    Next
+                    <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
+                  </button>
+                </div>
               </div>
             </div>
           )}
