@@ -139,11 +139,217 @@ export async function getTopScoresByDuration(): Promise<{
   return results;
 }
 
+export type LeaderboardRowDeltaType = 'insert' | 'move' | 'steady';
+
+export interface LeaderboardRowDelta {
+  type: LeaderboardRowDeltaType;
+  previousRank?: number;
+}
+
+export function compareLeaderboardEntries(a: LeaderboardEntry, b: LeaderboardEntry): number {
+  if (b.wpm !== a.wpm) {
+    return b.wpm - a.wpm;
+  }
+  if (b.accuracy !== a.accuracy) {
+    return b.accuracy - a.accuracy;
+  }
+  const timeA = Date.parse(a.created_at);
+  const timeB = Date.parse(b.created_at);
+  if (Number.isFinite(timeA) && Number.isFinite(timeB) && timeA !== timeB) {
+    return timeA - timeB;
+  }
+  if (a.created_at !== b.created_at) {
+    return a.created_at.localeCompare(b.created_at);
+  }
+  return a.id.localeCompare(b.id);
+}
+
+export function sortAndRankLeaderboardEntries(
+  entries: LeaderboardEntry[],
+  startRank: number = 1
+): LeaderboardEntry[] {
+  const deduped = new Map<string, LeaderboardEntry>();
+  for (const entry of entries) {
+    if (!deduped.has(entry.id)) {
+      deduped.set(entry.id, entry);
+    }
+  }
+  return Array.from(deduped.values())
+    .sort(compareLeaderboardEntries)
+    .map((entry, index) => ({
+      ...entry,
+      rank: startRank + index,
+    }));
+}
+
+export function getLeaderboardPageBounds(
+  total: number,
+  page: number,
+  pageSize: number
+): { currentPage: number; totalPages: number; startRank: number; endRank: number } {
+  const safePageSize = Math.max(1, pageSize);
+  const safeTotal = Math.max(0, total);
+  const totalPages = Math.max(1, Math.ceil(safeTotal / safePageSize));
+  const currentPage = Math.min(Math.max(1, Math.floor(page)), totalPages);
+  if (safeTotal === 0) {
+    return { currentPage: 1, totalPages: 1, startRank: 0, endRank: 0 };
+  }
+  const startRank = (currentPage - 1) * safePageSize + 1;
+  const endRank = Math.min(safeTotal, currentPage * safePageSize);
+  return { currentPage, totalPages, startRank, endRank };
+}
+
+export function classifyLeaderboardRowDeltas(
+  previousRows: LeaderboardEntry[],
+  nextRows: LeaderboardEntry[],
+  options: {
+    isInitialLoad?: boolean;
+    windowChanged?: boolean;
+    ignoreInsertIds?: Iterable<string>;
+  } = {}
+): {
+  deltas: Record<string, LeaderboardRowDelta>;
+  insertedCount: number;
+  movedCount: number;
+  removedCount: number;
+  changed: boolean;
+} {
+  if (options.isInitialLoad || options.windowChanged || previousRows.length === 0) {
+    return {
+      deltas: {},
+      insertedCount: 0,
+      movedCount: 0,
+      removedCount: 0,
+      changed: false,
+    };
+  }
+
+  const ignoredInserts = new Set(options.ignoreInsertIds ?? []);
+  const previousById = new Map<string, number>();
+  const nextIds = new Set(nextRows.map((entry) => entry.id));
+  const deltas: Record<string, LeaderboardRowDelta> = {};
+
+  let insertedCount = 0;
+  let movedCount = 0;
+  let removedCount = 0;
+
+  previousRows.forEach((entry, index) => {
+    previousById.set(entry.id, entry.rank ?? index + 1);
+    if (!nextIds.has(entry.id)) {
+      removedCount += 1;
+    }
+  });
+
+  nextRows.forEach((entry, index) => {
+    const previousRank = previousById.get(entry.id);
+    const nextRank = entry.rank ?? index + 1;
+
+    if (previousRank === undefined) {
+      if (ignoredInserts.has(entry.id)) {
+        deltas[entry.id] = { type: 'steady' };
+        return;
+      }
+      deltas[entry.id] = { type: 'insert' };
+      insertedCount += 1;
+      return;
+    }
+
+    if (previousRank !== nextRank) {
+      deltas[entry.id] = { type: 'move', previousRank };
+      movedCount += 1;
+      return;
+    }
+
+    deltas[entry.id] = { type: 'steady', previousRank };
+  });
+
+  return {
+    deltas,
+    insertedCount,
+    movedCount,
+    removedCount,
+    changed: insertedCount + movedCount + removedCount > 0,
+  };
+}
+
+export function buildMiniLeaderboardDisplay(
+  topEntries: LeaderboardEntry[],
+  options: {
+    previewSize?: number;
+    latestResult?: LeaderboardEntry | null;
+  } = {}
+): { rows: LeaderboardEntry[]; pinnedEntry: LeaderboardEntry | null } {
+  const previewSize = options.previewSize ?? 7;
+  const rows = sortAndRankLeaderboardEntries(topEntries, 1).slice(0, previewSize);
+  const latestResult = options.latestResult ?? null;
+  if (!latestResult) {
+    return { rows, pinnedEntry: null };
+  }
+  const alreadyShown = rows.some((entry) => entry.id === latestResult.id);
+  return {
+    rows,
+    pinnedEntry: alreadyShown ? null : latestResult,
+  };
+}
+
+export function getRealtimeReconnectDelayMs(
+  attempt: number,
+  baseMs: number = 2000,
+  maxMs: number = 30000
+): number {
+  const safeAttempt = Math.max(0, Math.floor(attempt));
+  return Math.min(maxMs, baseMs * 2 ** safeAttempt);
+}
+
+function buildBetterScoreFilter(wpm: number, accuracy: number, createdAt: string): string {
+  return `wpm.gt.${wpm},and(wpm.eq.${wpm},accuracy.gt.${accuracy}),and(wpm.eq.${wpm},accuracy.eq.${accuracy},created_at.lt."${createdAt}")`;
+}
+
+export async function getResultRank(
+  resultId: string,
+  duration: number,
+  supabaseClient?: SupabaseClient
+): Promise<{ rank: number; total: number } | null> {
+  const supabase = supabaseClient ?? createClient();
+
+  const { data: runRow, error: runError } = await supabase
+    .from('typing_results')
+    .select('wpm, accuracy, created_at')
+    .eq('id', resultId)
+    .eq('duration', duration)
+    .maybeSingle();
+
+  if (runError || !runRow) {
+    return null;
+  }
+
+  const { count: betterCount, error: countError } = await supabase
+    .from('typing_results')
+    .select('*', { count: 'exact', head: true })
+    .eq('duration', duration)
+    .or(buildBetterScoreFilter(runRow.wpm, runRow.accuracy, runRow.created_at));
+
+  if (countError) {
+    return null;
+  }
+
+  const { count: totalCount } = await supabase
+    .from('typing_results')
+    .select('user_id', { count: 'exact', head: true })
+    .eq('duration', duration);
+
+  return {
+    rank: (betterCount || 0) + 1,
+    total: totalCount || 0,
+  };
+}
+
 export async function getUserRank(
   userId: string,
-  duration: number
+  duration: number,
+  supabaseClient?: SupabaseClient
 ): Promise<{ rank: number; total: number } | null> {
-  const supabase = createClient();
+  const supabase = supabaseClient ?? createClient();
 
   // Get user's best score for this duration
   const { data: userBest, error: userError } = await supabase
@@ -166,7 +372,7 @@ export async function getUserRank(
     .from('typing_results')
     .select('*', { count: 'exact', head: true })
     .eq('duration', duration)
-    .or(`wpm.gt.${userBest.wpm},and(wpm.eq.${userBest.wpm},accuracy.gt.${userBest.accuracy})`);
+    .or(buildBetterScoreFilter(userBest.wpm, userBest.accuracy, userBest.created_at));
 
   // Get total unique users for this duration
   const { count: totalCount } = await supabase
