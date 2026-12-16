@@ -272,6 +272,8 @@ export function getExpiryWarning(
 // Chat Message Types
 // =====================================================
 
+export type ChatMessageStatus = 'sending' | 'sent' | 'failed';
+
 export interface ChatMessage {
   id: string;
   user_id: string | null;
@@ -280,6 +282,9 @@ export interface ChatMessage {
   message: string;
   is_guest: boolean;
   created_at: string;
+  status?: ChatMessageStatus;
+  clientTempId?: string;
+  sendError?: string;
 }
 
 export interface SendMessageParams {
@@ -288,4 +293,119 @@ export interface SendMessageParams {
   guestId?: string;
   username: string;
   isGuest: boolean;
+}
+
+export function countUnreadChatMessages(
+  messages: ChatMessage[],
+  options: {
+    isOpen: boolean;
+    lastReadAt: string | null;
+    isOwnMessage: (msg: ChatMessage) => boolean;
+  }
+): number {
+  if (options.isOpen) {
+    return 0;
+  }
+
+  const parsedLastRead = options.lastReadAt ? Date.parse(options.lastReadAt) : NaN;
+  const hasValidLastRead = Number.isFinite(parsedLastRead);
+
+  let count = 0;
+  for (const msg of messages) {
+    if (msg.status === 'sending' || msg.status === 'failed') {
+      continue;
+    }
+    if (options.isOwnMessage(msg)) {
+      continue;
+    }
+    if (!hasValidLastRead) {
+      count += 1;
+      continue;
+    }
+    const createdMs = Date.parse(msg.created_at);
+    if (Number.isFinite(createdMs) && createdMs > parsedLastRead) {
+      count += 1;
+    }
+  }
+  return count;
+}
+
+function isSameOptimisticSender(optimistic: ChatMessage, incoming: ChatMessage): boolean {
+  if (optimistic.is_guest !== incoming.is_guest) {
+    return false;
+  }
+  if (optimistic.is_guest) {
+    return Boolean(optimistic.guest_id && optimistic.guest_id === incoming.guest_id);
+  }
+  return Boolean(optimistic.user_id && optimistic.user_id === incoming.user_id);
+}
+
+export function reconcileOptimisticChatMessage(
+  messages: ChatMessage[],
+  tempId: string,
+  confirmed: ChatMessage
+): ChatMessage[] {
+  const confirmedEntry: ChatMessage = {
+    ...confirmed,
+    status: 'sent',
+    clientTempId: undefined,
+    sendError: undefined,
+  };
+  const alreadyPresent = messages.some((m) => m.id === confirmedEntry.id);
+  if (alreadyPresent) {
+    return messages.filter((m) => m.id !== tempId && m.clientTempId !== tempId);
+  }
+
+  let replaced = false;
+  const next = messages.map((m) => {
+    if (m.id === tempId || m.clientTempId === tempId) {
+      replaced = true;
+      return confirmedEntry;
+    }
+    return m;
+  });
+
+  return replaced ? next : [...next, confirmedEntry];
+}
+
+export function mergeRealtimeChatMessage(
+  messages: ChatMessage[],
+  incoming: ChatMessage
+): ChatMessage[] {
+  if (messages.some((m) => m.id === incoming.id)) {
+    return messages;
+  }
+
+  const normalizedIncomingText = sanitizeMessage(incoming.message);
+  const matchingIndex = messages.findIndex(
+    (m) =>
+      m.status === 'sending' &&
+      isSameOptimisticSender(m, incoming) &&
+      sanitizeMessage(m.message) === normalizedIncomingText
+  );
+
+  const confirmedEntry: ChatMessage = {
+    ...incoming,
+    status: 'sent',
+    clientTempId: undefined,
+    sendError: undefined,
+  };
+
+  if (matchingIndex !== -1) {
+    const next = [...messages];
+    next[matchingIndex] = confirmedEntry;
+    return next;
+  }
+
+  return [...messages, confirmedEntry];
+}
+
+export function markOptimisticChatMessageFailed(
+  messages: ChatMessage[],
+  tempId: string,
+  sendError: string
+): ChatMessage[] {
+  return messages.map((m) =>
+    m.id === tempId || m.clientTempId === tempId ? { ...m, status: 'failed', sendError } : m
+  );
 }

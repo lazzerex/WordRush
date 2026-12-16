@@ -1,15 +1,20 @@
 import { describe, expect, it } from 'vitest';
 import {
   clearGuestData,
+  countUnreadChatMessages,
   filterProfanity,
   formatRelativeTime,
   getExpiryWarning,
   getOrCreateGuestId,
   isValidGuestUsername,
   isValidUuid,
+  markOptimisticChatMessageFailed,
+  mergeRealtimeChatMessage,
+  reconcileOptimisticChatMessage,
   resolveAuthenticatedChatUsername,
   sanitizeMessage,
   validateMessage,
+  type ChatMessage,
 } from './chat';
 
 describe('isValidUuid', () => {
@@ -100,5 +105,119 @@ describe('validateMessage and sanitizeMessage', () => {
     const guest = getOrCreateGuestId();
     expect(guest.displayName.startsWith('guest_')).toBe(true);
     expect(() => clearGuestData()).not.toThrow();
+  });
+});
+
+const chatMsg = (overrides: Partial<ChatMessage> = {}): ChatMessage => ({
+  id: 'msg-1',
+  user_id: 'user-other',
+  guest_id: null,
+  username: 'bob',
+  message: 'hello',
+  is_guest: false,
+  created_at: '2026-01-01T00:05:00.000Z',
+  ...overrides,
+});
+
+describe('countUnreadChatMessages', () => {
+  it('counts all non-own active messages as unread for fresh guest/incognito sessions without lastReadAt', () => {
+    const messages = [
+      chatMsg({ id: 'm1', created_at: '2026-01-01T00:01:00.000Z' }),
+      chatMsg({ id: 'm2', user_id: 'me', created_at: '2026-01-01T00:02:00.000Z' }),
+      chatMsg({ id: 'm3', created_at: '2026-01-01T00:03:00.000Z' }),
+      chatMsg({ id: 'temp-1', status: 'sending', created_at: '2026-01-01T00:04:00.000Z' }),
+    ];
+
+    expect(
+      countUnreadChatMessages(messages, {
+        isOpen: false,
+        lastReadAt: null,
+        isOwnMessage: (m) => m.user_id === 'me',
+      })
+    ).toBe(2);
+
+    expect(
+      countUnreadChatMessages(messages, {
+        isOpen: true,
+        lastReadAt: null,
+        isOwnMessage: (m) => m.user_id === 'me',
+      })
+    ).toBe(0);
+  });
+
+  it('counts only non-own messages newer than lastReadAt when present', () => {
+    const messages = [
+      chatMsg({ id: 'm1', created_at: '2026-01-01T00:01:00.000Z' }),
+      chatMsg({ id: 'm2', created_at: '2026-01-01T00:05:00.000Z' }),
+      chatMsg({ id: 'm3', created_at: '2026-01-01T00:06:00.000Z' }),
+    ];
+
+    expect(
+      countUnreadChatMessages(messages, {
+        isOpen: false,
+        lastReadAt: '2026-01-01T00:05:00.000Z',
+        isOwnMessage: () => false,
+      })
+    ).toBe(1);
+  });
+});
+
+describe('optimistic chat message reconciliation', () => {
+  it('replaces temp message with confirmed message and dedupes against realtime echo', () => {
+    const temp = chatMsg({
+      id: 'temp-1',
+      clientTempId: 'temp-1',
+      user_id: 'me',
+      message: 'hi there',
+      status: 'sending',
+    });
+    const confirmed = chatMsg({
+      id: 'srv-1',
+      user_id: 'me',
+      message: 'hi there',
+      status: 'sent',
+    });
+
+    const replaced = reconcileOptimisticChatMessage([temp], 'temp-1', confirmed);
+    expect(replaced).toHaveLength(1);
+    expect(replaced[0]?.id).toBe('srv-1');
+    expect(replaced[0]?.status).toBe('sent');
+
+    const alreadyEchoed = reconcileOptimisticChatMessage([temp, confirmed], 'temp-1', confirmed);
+    expect(alreadyEchoed).toHaveLength(1);
+    expect(alreadyEchoed[0]?.id).toBe('srv-1');
+  });
+
+  it('reconciles realtime insert arriving before POST response without duplicating bubbles', () => {
+    const temp = chatMsg({
+      id: 'temp-2',
+      clientTempId: 'temp-2',
+      user_id: 'me',
+      message: '  hello   world  ',
+      status: 'sending',
+    });
+    const realtimeIncoming = chatMsg({
+      id: 'srv-2',
+      user_id: 'me',
+      message: 'hello world',
+    });
+
+    const merged = mergeRealtimeChatMessage([temp], realtimeIncoming);
+    expect(merged).toHaveLength(1);
+    expect(merged[0]?.id).toBe('srv-2');
+    expect(merged[0]?.status).toBe('sent');
+
+    const dedupedAgain = mergeRealtimeChatMessage(merged, realtimeIncoming);
+    expect(dedupedAgain).toHaveLength(1);
+  });
+
+  it('marks only the targeted optimistic message as failed with an error reason', () => {
+    const temp = chatMsg({ id: 'temp-3', clientTempId: 'temp-3', status: 'sending' });
+    const other = chatMsg({ id: 'srv-3', status: 'sent' });
+
+    const failed = markOptimisticChatMessageFailed([other, temp], 'temp-3', 'Request timed out');
+    expect(failed[0]?.status).toBe('sent');
+    expect(failed[1]?.status).toBe('failed');
+    expect(failed[1]?.sendError).toBe('Request timed out');
   });
 });
