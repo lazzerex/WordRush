@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
   canFinalizeMatch,
+  classifyMatchCompletion,
   isCountdownElapsed,
   isValidMatchId,
+  parseWordStatusDiffs,
   scoreMultiplayerProgress,
 } from './multiplayerValidation';
 
@@ -201,7 +203,106 @@ describe('scoreMultiplayerProgress', () => {
       valid: true,
       wpm: 7,
       accuracy: 100,
-      progress: 1,
+      progress: 0.5,
     });
+  });
+});
+
+describe('classifyMatchCompletion', () => {
+  it('classifies pre-start leaves without results as aborted', () => {
+    expect(
+      classifyMatchCompletion({
+        startedAt: null,
+        completedAt: '2026-01-01T00:00:05.000Z',
+        duration: 30,
+        meResult: null,
+        opponentResult: null,
+        finishedLocally: false,
+      })
+    ).toBe('aborted');
+
+    expect(
+      classifyMatchCompletion({
+        startedAt: '2026-01-01T00:00:00.000Z',
+        completedAt: '2026-01-01T00:00:05.000Z',
+        duration: 30,
+        meResult: null,
+        opponentResult: null,
+        finishedLocally: false,
+      })
+    ).toBe('aborted');
+  });
+
+  it('classifies early win while local player has not finished as opponent_forfeited', () => {
+    expect(
+      classifyMatchCompletion({
+        startedAt: '2026-01-01T00:00:00.000Z',
+        completedAt: '2026-01-01T00:00:12.000Z',
+        duration: 30,
+        meResult: 'win',
+        opponentResult: 'loss',
+        finishedLocally: false,
+      })
+    ).toBe('opponent_forfeited');
+
+    expect(
+      classifyMatchCompletion({
+        startedAt: '2026-01-01T00:00:00.000Z',
+        completedAt: '2026-01-01T00:00:12.000Z',
+        duration: 30,
+        meResult: 'win',
+        opponentResult: 'loss',
+        finishedLocally: true,
+      })
+    ).toBe('opponent_forfeited');
+  });
+
+  it('classifies completed match after local finish or full duration as normal', () => {
+    expect(
+      classifyMatchCompletion({
+        startedAt: '2026-01-01T00:00:00.000Z',
+        completedAt: '2026-01-01T00:00:31.000Z',
+        duration: 30,
+        meResult: 'win',
+        opponentResult: 'loss',
+        finishedLocally: true,
+      })
+    ).toBe('normal');
+
+    expect(
+      classifyMatchCompletion({
+        startedAt: '2026-01-01T00:00:00.000Z',
+        completedAt: '2026-01-01T00:00:30.000Z',
+        duration: 30,
+        meResult: 'loss',
+        opponentResult: 'win',
+        finishedLocally: true,
+      })
+    ).toBe('normal');
+  });
+});
+
+describe('parseWordStatusDiffs', () => {
+  it('filters valid [index, isCorrect] tuples and drops malformed or out-of-range items', () => {
+    expect(
+      parseWordStatusDiffs(
+        [
+          [0, true],
+          [1, false],
+          [-1, true],
+          [1.5, true],
+          [600, true],
+          ['2', true],
+          [2, 'yes'],
+          null,
+        ],
+        600
+      )
+    ).toEqual([
+      [0, true],
+      [1, false],
+    ]);
+
+    expect(parseWordStatusDiffs('not-an-array')).toEqual([]);
   });
 });

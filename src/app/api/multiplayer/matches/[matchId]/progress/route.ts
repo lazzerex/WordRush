@@ -161,7 +161,7 @@ export async function POST(request: Request, { params }: { params: Promise<Progr
       status: 'already_finished',
       wpm: playerRow.wpm ?? 0,
       accuracy: playerRow.accuracy ?? 100,
-      progress: playerRow.progress ?? 1,
+      progress: playerRow.progress ?? 0,
     });
   }
 
