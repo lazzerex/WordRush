@@ -1,0 +1,48 @@
+name: Bug report
+description: Report broken behavior, UI regressions, or unexpected errors
+labels:
+  - bug
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: Clear summary of the bug and where it occurred (page or API route).
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Go to '...'
+        2. Click '...'
+        3. Observe error
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected vs actual behavior
+    validations:
+      required: true
+  - type: dropdown
+    id: auth-state
+    attributes:
+      label: Account state
+      options:
+        - Signed in
+        - Guest (signed out)
+        - Both / not applicable
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Browser and OS
+      placeholder: Chrome 131 on Windows 11 / Safari on iOS 18
+  - type: textarea
+    id: logs
+    attributes:
+      label: Console errors, network responses, or screenshots
+      description: Redact any tokens, cookies, or personal data before pasting.
