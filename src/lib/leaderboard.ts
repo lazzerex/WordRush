@@ -323,20 +323,21 @@ export async function getResultRank(
     return null;
   }
 
-  const { count: betterCount, error: countError } = await supabase
-    .from('typing_results')
-    .select('*', { count: 'exact', head: true })
-    .eq('duration', duration)
-    .or(buildBetterScoreFilter(runRow.wpm, runRow.accuracy, runRow.created_at));
+  const [{ count: betterCount, error: countError }, { count: totalCount }] = await Promise.all([
+    supabase
+      .from('typing_results')
+      .select('*', { count: 'exact', head: true })
+      .eq('duration', duration)
+      .or(buildBetterScoreFilter(runRow.wpm, runRow.accuracy, runRow.created_at)),
+    supabase
+      .from('typing_results')
+      .select('user_id', { count: 'exact', head: true })
+      .eq('duration', duration),
+  ]);
 
   if (countError) {
     return null;
   }
-
-  const { count: totalCount } = await supabase
-    .from('typing_results')
-    .select('user_id', { count: 'exact', head: true })
-    .eq('duration', duration);
 
   return {
     rank: (betterCount || 0) + 1,
@@ -367,18 +368,17 @@ export async function getUserRank(
     return null;
   }
 
-  // Count how many better scores exist
-  const { count: betterCount, error: countError } = await supabase
-    .from('typing_results')
-    .select('*', { count: 'exact', head: true })
-    .eq('duration', duration)
-    .or(buildBetterScoreFilter(userBest.wpm, userBest.accuracy, userBest.created_at));
-
-  // Get total unique users for this duration
-  const { count: totalCount } = await supabase
-    .from('typing_results')
-    .select('user_id', { count: 'exact', head: true })
-    .eq('duration', duration);
+  const [{ count: betterCount, error: countError }, { count: totalCount }] = await Promise.all([
+    supabase
+      .from('typing_results')
+      .select('*', { count: 'exact', head: true })
+      .eq('duration', duration)
+      .or(buildBetterScoreFilter(userBest.wpm, userBest.accuracy, userBest.created_at)),
+    supabase
+      .from('typing_results')
+      .select('user_id', { count: 'exact', head: true })
+      .eq('duration', duration),
+  ]);
 
   if (countError) {
     return null;

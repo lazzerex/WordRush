@@ -282,7 +282,7 @@ export async function GET(request: NextRequest) {
 
     let query = supabase
       .from('chat_messages')
-      .select('*')
+      .select('id, user_id, guest_id, username, message, is_guest, created_at')
       .or(
         `and(is_guest.eq.true,created_at.gte.${guestCutoff}),and(is_guest.eq.false,created_at.gte.${authCutoff})`
       )

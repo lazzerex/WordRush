@@ -258,6 +258,7 @@ describe('POST /api/submit-result', () => {
     expect(firstJson.data.sessionId).toBe(SESSION_ID);
     expect(firstJson.data.accuracy).toBe(100);
     expect(mockDeleteTypingSession).toHaveBeenCalledWith(SESSION_ID);
+    expect(mockProfileSingle).toHaveBeenCalledTimes(1);
 
     mockGetTypingSession.mockResolvedValue(null);
 
