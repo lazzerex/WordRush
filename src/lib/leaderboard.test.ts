@@ -240,36 +240,35 @@ describe('classifyLeaderboardRowDeltas', () => {
 });
 
 describe('buildMiniLeaderboardDisplay', () => {
-  it('keeps all top 7 slots intact and pins an outside run separately', () => {
-    const top7 = Array.from({ length: 7 }, (_, i) =>
+  it('keeps all top 10 slots intact and pins an outside run separately', () => {
+    const top10 = Array.from({ length: 10 }, (_, i) =>
       entry({ id: `top-${i + 1}`, wpm: 120 - i * 5, rank: i + 1 })
     );
-    const outsideRun = entry({ id: 'run-11', username: 'You', wpm: 72, rank: 11 });
+    const outsideRun = entry({ id: 'run-11', username: 'You', wpm: 62, rank: 11 });
 
-    const { rows, pinnedEntry } = buildMiniLeaderboardDisplay(top7, {
-      previewSize: 7,
+    const { rows, pinnedEntry } = buildMiniLeaderboardDisplay(top10, {
       latestResult: outsideRun,
     });
 
-    expect(rows).toHaveLength(7);
-    expect(rows[6]?.id).toBe('top-7');
-    expect(rows[6]?.rank).toBe(7);
+    expect(rows).toHaveLength(10);
+    expect(rows[9]?.id).toBe('top-10');
+    expect(rows[9]?.rank).toBe(10);
     expect(pinnedEntry?.id).toBe('run-11');
     expect(pinnedEntry?.rank).toBe(11);
   });
 
-  it('does not pin when the latest run is already inside top 7', () => {
-    const top7 = Array.from({ length: 7 }, (_, i) =>
+  it('does not pin when the latest run is already inside top 10', () => {
+    const top10 = Array.from({ length: 10 }, (_, i) =>
       entry({ id: `top-${i + 1}`, wpm: 120 - i * 5, rank: i + 1 })
     );
     const insideRun = entry({ id: 'top-4', username: 'You', wpm: 105, rank: 4 });
 
-    const { rows, pinnedEntry } = buildMiniLeaderboardDisplay(top7, {
-      previewSize: 7,
+    const { rows, pinnedEntry } = buildMiniLeaderboardDisplay(top10, {
+      previewSize: 10,
       latestResult: insideRun,
     });
 
-    expect(rows).toHaveLength(7);
+    expect(rows).toHaveLength(10);
     expect(rows[3]?.id).toBe('top-4');
     expect(pinnedEntry).toBeNull();
   });

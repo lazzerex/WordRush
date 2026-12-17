@@ -52,7 +52,7 @@ export const TestResults: React.FC<TestResultsProps> = ({
   latestResultCreatedAt,
   onReset,
 }) => {
-  const PREVIEW_SIZE = 7;
+  const PREVIEW_SIZE = 10;
   const MIN_REFRESH_INTERVAL_MS = 3500;
   const LIVE_REFRESH_INTERVAL_MS = 5000;
   const UPDATE_HINT_TTL_MS = 2200;

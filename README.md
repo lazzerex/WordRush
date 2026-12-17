@@ -71,7 +71,7 @@
 - **Global leaderboard** - Rankings per test duration that update live
 - **Ranked 1v1 multiplayer** - Head-to-head 30-second matches with ELO-based matchmaking
 - **Account dashboard** - Personal stats, activity heatmap, and daily streaks
-- **Results view** - See how your run compares against the top of the leaderboard right after a test
+- **Results view** - See how your run compares against the top 10 on the leaderboard right after a test
 
 ### Customization
 - **WRCoins** - Earn coins from verified runs

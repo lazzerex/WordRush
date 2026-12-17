@@ -279,7 +279,7 @@ export function buildMiniLeaderboardDisplay(
     latestResult?: LeaderboardEntry | null;
   } = {}
 ): { rows: LeaderboardEntry[]; pinnedEntry: LeaderboardEntry | null } {
-  const previewSize = options.previewSize ?? 7;
+  const previewSize = options.previewSize ?? 10;
   const rows = sortAndRankLeaderboardEntries(topEntries, 1).slice(0, previewSize);
   const latestResult = options.latestResult ?? null;
   if (!latestResult) {
