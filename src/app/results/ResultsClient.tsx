@@ -11,18 +11,26 @@ import { ArrowRight, Trash2, Check, X } from 'lucide-react';
 
 interface ResultsClientProps {
   user: User;
+  initialResults?: TypingResult[];
+  initialTotal?: number;
 }
 
-export default function ResultsClient({ user: _user }: ResultsClientProps) {
+export default function ResultsClient({
+  user: _user,
+  initialResults,
+  initialTotal,
+}: ResultsClientProps) {
   const PAGE_SIZE = 10;
-  const [results, setResults] = useState<TypingResult[]>([]);
-  const [loading, setLoading] = useState(true);
+  const hasInitialData = initialResults !== undefined;
+  const [results, setResults] = useState<TypingResult[]>(initialResults ?? []);
+  const [loading, setLoading] = useState(!hasInitialData);
   const [deleting, setDeleting] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [page, setPage] = useState(1);
-  const [totalCount, setTotalCount] = useState(0);
+  const [totalCount, setTotalCount] = useState(initialTotal ?? 0);
   const deleteLockRef = useRef(createSynchronousActionLock());
+  const initialHydrationPendingRef = useRef(hasInitialData);
 
   const loadResults = useCallback(async (requestedPage: number = 1) => {
     setLoading(true);
@@ -44,6 +52,10 @@ export default function ResultsClient({ user: _user }: ResultsClientProps) {
   }, []);
 
   useEffect(() => {
+    if (initialHydrationPendingRef.current && page === 1) {
+      initialHydrationPendingRef.current = false;
+      return;
+    }
     void loadResults(page);
   }, [page, loadResults]);
 
