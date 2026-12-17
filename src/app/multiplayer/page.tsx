@@ -1,7 +1,6 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import Navigation from '@/components/Navigation';
 import AppLink from '@/components/AppLink';
 import {
   Users,
@@ -177,7 +176,6 @@ export default function MultiplayerPage() {
   if (inMatch && match && me) {
     return (
       <div className="min-h-screen bg-zinc-900 text-white">
-        <Navigation />
         <MatchArena
           match={match}
           me={me}
@@ -205,8 +203,6 @@ export default function MultiplayerPage() {
 
   return (
     <div className="min-h-screen bg-zinc-900 wr-bg-primary wr-text-primary">
-      <Navigation />
-
       {eloChangeNotification && (
         <div
           role="status"

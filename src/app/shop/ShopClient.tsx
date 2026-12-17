@@ -1,7 +1,6 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import Navigation from '@/components/Navigation';
 import AppLink from '@/components/AppLink';
 import { Coins, Lock, Check, ShoppingCart, Settings } from 'lucide-react';
 import type { Theme } from '@/types/database';
@@ -133,7 +132,6 @@ export default function ShopClient({ initialThemes, initialCoins }: ShopClientPr
   if (loading) {
     return (
       <div className="min-h-screen bg-zinc-900 wr-bg-primary wr-text-primary">
-        <Navigation />
         <main className="pt-24 pb-12 px-4">
           <div className="max-w-6xl mx-auto">
             <div className="animate-pulse">
@@ -152,7 +150,6 @@ export default function ShopClient({ initialThemes, initialCoins }: ShopClientPr
 
   return (
     <div className="min-h-screen bg-zinc-900 wr-bg-primary wr-text-primary">
-      <Navigation />
       <main className="pt-24 pb-12 px-4">
         <div className="max-w-6xl mx-auto">
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-8">

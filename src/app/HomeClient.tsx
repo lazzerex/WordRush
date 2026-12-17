@@ -3,7 +3,6 @@
 import dynamic from 'next/dynamic';
 import { Swords } from 'lucide-react';
 import AppLink from '@/components/AppLink';
-import Navigation from '@/components/Navigation';
 
 const TypingTest = dynamic(() => import('@/components/TypingTest'), {
   ssr: false,
@@ -21,7 +20,6 @@ export default function HomeClient({
 }) {
   return (
     <div className="relative min-h-screen bg-zinc-900 wr-bg-primary wr-text-primary">
-      <Navigation />
       <main className="pt-20 pb-12 px-4">
         <h1 className="sr-only">WordRush Typing Test</h1>
         <TypingTest />

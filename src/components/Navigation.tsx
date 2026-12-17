@@ -51,6 +51,10 @@ export const INITIAL_NAV_AUTH_STATE: NavAuthState = {
   hasResolvedInitialAuth: false,
 };
 
+export function shouldReloadNavProfileOnAuthEvent(event: string): boolean {
+  return event !== 'INITIAL_SESSION' && event !== 'SIGNED_OUT';
+}
+
 export function navigationAuthReducer(state: NavAuthState, action: NavAuthAction): NavAuthState {
   switch (action.type) {
     case 'PROFILE_LOADED':
@@ -135,6 +139,9 @@ export default function Navigation() {
       if (event === 'SIGNED_OUT') {
         requestIdRef.current += 1;
         dispatch({ type: 'SIGNED_OUT' });
+        return;
+      }
+      if (!shouldReloadNavProfileOnAuthEvent(event)) {
         return;
       }
       void loadUserProfile(true);

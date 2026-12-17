@@ -5,6 +5,7 @@ import './globals.css';
 import ThemeInitializer from '@/components/ThemeInitializer';
 import GlobalLoadingOverlay from '@/components/GlobalLoadingOverlay';
 import ClientRoot from '@/components/ClientRoot';
+import Navigation from '@/components/Navigation';
 import ChatBox from '@/components/ChatBoxLazy';
 
 const inter = localFont({
@@ -40,6 +41,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         <ClientRoot>
           <ThemeInitializer />
           <GlobalLoadingOverlay />
+          <Navigation />
           {children}
           <ChatBox />
         </ClientRoot>

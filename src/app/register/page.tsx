@@ -2,7 +2,6 @@
 
 import { Suspense, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import Navigation from '@/components/Navigation';
 import AppLink from '@/components/AppLink';
 import { UserPlus, CheckCircle2, ArrowLeft, Eye, EyeOff } from 'lucide-react';
 import { broadcastLoadingEvent } from '@/lib/ui-events';
@@ -127,7 +126,6 @@ function RegisterPageContent() {
   if (success) {
     return (
       <div className="min-h-screen bg-zinc-900 text-zinc-100 wr-bg-primary wr-text-primary">
-        <Navigation />
         <main className="pt-32 pb-16 px-4 flex items-center justify-center">
           <div className="w-full max-w-md">
             <div className="rounded-xl border border-green-500/30 bg-zinc-800/70 p-8 text-center wr-surface">
@@ -145,7 +143,6 @@ function RegisterPageContent() {
 
   return (
     <div className="min-h-screen bg-zinc-900 text-zinc-100 wr-bg-primary wr-text-primary">
-      <Navigation />
       <main className="pt-24 pb-16 px-4 flex items-center justify-center">
         <div className="w-full max-w-md">
           <div className="rounded-xl border border-zinc-700/70 bg-zinc-800/70 p-6 sm:p-8 wr-surface">
@@ -363,7 +360,6 @@ export default function RegisterPage() {
     <Suspense
       fallback={
         <div className="min-h-screen bg-zinc-900 text-zinc-100 wr-bg-primary wr-text-primary">
-          <Navigation />
           <main className="pt-24 pb-16 px-4 flex items-center justify-center">
             <div className="w-full max-w-md">
               <div className="rounded-xl border border-zinc-700/70 bg-zinc-800/70 p-8 text-center wr-surface">

@@ -5,7 +5,6 @@ import type { User } from '@supabase/supabase-js';
 import { getUserResultsPaginated, deleteResult } from '@/lib/typingResults';
 import { createSynchronousActionLock } from '@/lib/actionLock';
 import type { TypingResult } from '@/types/database';
-import Navigation from '@/components/Navigation';
 import AppLink from '@/components/AppLink';
 import Modal from '@/components/ui/Modal';
 import { ArrowRight, Trash2, Check, X } from 'lucide-react';
@@ -102,7 +101,6 @@ export default function ResultsClient({ user: _user }: ResultsClientProps) {
 
   return (
     <div className="min-h-screen bg-zinc-900 text-zinc-100 wr-bg-primary wr-text-primary">
-      <Navigation />
       <main className="max-w-6xl mx-auto px-4 pt-24 pb-12">
         <div className="rounded-xl border border-zinc-700/60 bg-zinc-800/60 p-6 md:p-8 wr-surface">
           <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between mb-6">

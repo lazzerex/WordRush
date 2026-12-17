@@ -12,7 +12,6 @@ import {
 } from '@/lib/leaderboard';
 import type { LeaderboardEntry } from '@/types/leaderboard';
 import type { User } from '@supabase/supabase-js';
-import Navigation from '@/components/Navigation';
 import {
   Medal,
   Award,
@@ -476,7 +475,6 @@ export default function LeaderboardClient() {
 
   return (
     <div className="min-h-screen bg-zinc-900 text-zinc-100 wr-bg-primary wr-text-primary">
-      <Navigation />
       <main className="max-w-6xl mx-auto px-4 pt-24 pb-12 space-y-8">
         <div className="text-center space-y-2">
           <p className="text-xs font-semibold uppercase tracking-widest text-yellow-400 wr-accent">
