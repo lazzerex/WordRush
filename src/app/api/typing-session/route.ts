@@ -1,6 +1,5 @@
-import { randomInt } from 'node:crypto';
-import { LRUCache } from 'lru-cache';
 import { NextRequest, NextResponse } from 'next/server';
+import type { DurationOption } from '@/components/TypingTest/types';
 import { DURATION_OPTIONS } from '@/constants/testConfig';
 import { verifyOrigin } from '@/lib/apiHandler';
 import { logger } from '@/lib/logger';
@@ -10,21 +9,10 @@ import {
   generalLimiter,
   getRateLimitIdentifier,
 } from '@/lib/ratelimit';
-import { createTypingSession } from '@/lib/session';
-import { MAX_SESSION_IDLE_SECONDS } from '@/lib/submitResultValidation';
 import { createClient } from '@/lib/supabase/server';
-import { generateRuntimeUuid } from '@/lib/uuid';
+import { issueTypingSession } from '@/lib/typingSession';
 
 const LANGUAGE_REGEX = /^[a-z]{2,8}$/i;
-const WORD_POOL_CACHE_TTL_MS = 5 * 60 * 1000;
-const wordPoolCache = new LRUCache<string, string[]>({
-  max: 16,
-  ttl: WORD_POOL_CACHE_TTL_MS,
-});
-
-function getSessionWordCount(duration: number): number {
-  return Math.max(180, duration * 6);
-}
 
 /**
  * @swagger
@@ -125,77 +113,23 @@ export async function POST(request: NextRequest) {
     const rawTheme = typeof body.theme === 'string' ? body.theme.trim() : '';
     const theme = rawTheme.length > 0 && rawTheme.length <= 64 ? rawTheme : 'monkeytype-inspired';
 
-    let pool = wordPoolCache.get(language);
-    if (!pool) {
-      const { data, error } = await supabase
-        .from('word_pool')
-        .select('word')
-        .eq('language', language)
-        .order('word', { ascending: true });
+    const result = await issueTypingSession({
+      supabase,
+      userId: user?.id ?? null,
+      duration: duration as DurationOption,
+      language,
+      theme,
+    });
 
-      if (error) {
-        logger.error('[typing-session API] Error fetching word pool:', error);
-        return NextResponse.json({ error: 'Failed to load word pool' }, { status: 500 });
-      }
-
-      pool = (data ?? [])
-        .map((entry) => entry.word)
-        .filter((word): word is string => Boolean(word && word.trim().length > 0));
-
-      if (pool.length === 0) {
-        return NextResponse.json({ error: 'Word pool is empty' }, { status: 503 });
-      }
-
-      wordPoolCache.set(language, pool);
+    if (!result.ok) {
+      return NextResponse.json({ error: result.error }, { status: result.status });
     }
 
-    const wordCount = getSessionWordCount(duration);
-    const wordList: string[] = [];
-    for (let i = 0; i < wordCount; i++) {
-      const picked = pool[randomInt(0, pool.length)];
-      if (picked !== undefined) {
-        wordList.push(picked);
-      }
-    }
-
-    const sessionId = generateRuntimeUuid();
-    const serverStartTime = Date.now();
-
-    if (user) {
-      const ttlSeconds = duration + MAX_SESSION_IDLE_SECONDS;
-      const saved = await createTypingSession(
-        sessionId,
-        {
-          userId: user.id,
-          startTime: serverStartTime,
-          duration,
-          wordList,
-          expectedWords: wordList,
-          theme,
-          language,
-        },
-        ttlSeconds
-      );
-
-      if (!saved) {
-        return NextResponse.json({ error: 'Unable to initialize typing session' }, { status: 503 });
-      }
-    }
-
-    return NextResponse.json(
-      {
-        sessionId,
-        wordList,
-        duration,
-        language,
-        serverStartTime,
+    return NextResponse.json(result.session, {
+      headers: {
+        'Cache-Control': 'no-store',
       },
-      {
-        headers: {
-          'Cache-Control': 'no-store',
-        },
-      }
-    );
+    });
   } catch (err) {
     logger.error('[typing-session API] Unexpected error:', err);
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 });

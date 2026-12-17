@@ -8,6 +8,8 @@ import { Keyboard } from 'lucide-react';
 import { Word } from './Word';
 import type { WordStatus } from './types';
 
+const useIsomorphicLayoutEffect = typeof window !== 'undefined' ? useLayoutEffect : useEffect;
+
 interface WordsDisplayProps {
   containerRef: React.RefObject<HTMLDivElement | null>;
   wordsToType: string[];
@@ -81,7 +83,7 @@ export const WordsDisplay: React.FC<WordsDisplayProps> = ({
     });
   }, [lineHeightPx, wordsToType.length]);
 
-  useLayoutEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     measureLines();
   }, [measureLines, wordsToType]);
 

@@ -1,28 +1,22 @@
 'use client';
 
-import dynamic from 'next/dynamic';
 import { Swords } from 'lucide-react';
 import AppLink from '@/components/AppLink';
-
-const TypingTest = dynamic(() => import('@/components/TypingTest'), {
-  ssr: false,
-  loading: () => (
-    <div className="flex items-center justify-center min-h-[50vh]">
-      <div className="text-sm text-zinc-400">Loading typing test…</div>
-    </div>
-  ),
-});
+import TypingTest from '@/components/TypingTest';
+import type { InitialTypingSession } from '@/components/TypingTest/types';
 
 export default function HomeClient({
   initialIsAuthenticated,
+  initialSession = null,
 }: {
   initialIsAuthenticated: boolean;
+  initialSession?: InitialTypingSession | null;
 }) {
   return (
     <div className="relative min-h-screen bg-zinc-900 wr-bg-primary wr-text-primary">
       <main className="pt-20 pb-12 px-4">
         <h1 className="sr-only">WordRush Typing Test</h1>
-        <TypingTest />
+        <TypingTest initialSession={initialSession} />
         <div className="mt-8 flex flex-wrap items-center justify-center gap-4 text-xs text-zinc-400">
           <AppLink
             href="/multiplayer"

@@ -1,48 +1,87 @@
 'use client';
 
 import React, { useState, useEffect, useRef, useCallback } from 'react';
+import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import { ShoppingBag, Palette, RotateCcw, Globe } from 'lucide-react';
 import Dock from './TypingTest/Dock';
 import { TestTimer } from './TypingTest/TestTimer';
 import { WordsDisplay } from './TypingTest/WordsDisplay';
 import { HiddenInput } from './TypingTest/HiddenInput';
-import { TestResults } from './TypingTest/TestResults';
-import { buildWpmProgression, calculateStats } from './TypingTest/helpers';
-import type { DurationOption, WordStatus, KeystrokeData, WpmBucket } from './TypingTest/types';
+import {
+  buildWpmProgression,
+  calculateStats,
+  isPrefetchedSessionUsable,
+} from './TypingTest/helpers';
+import type {
+  DurationOption,
+  InitialTypingSession,
+  WordStatus,
+  KeystrokeData,
+  WpmBucket,
+} from './TypingTest/types';
 import { broadcastCoinsEvent } from '@/lib/ui-events';
 import { getStoredThemePreference } from '@/lib/theme';
 import { useSupabase } from '@/components/SupabaseProvider';
 import { logger } from '@/lib/logger';
+
+const TestResults = dynamic(
+  () => import('./TypingTest/TestResults').then((mod) => mod.TestResults),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="flex items-center justify-center min-h-[40vh]">
+        <div className="text-sm text-zinc-400">Loading results…</div>
+      </div>
+    ),
+  }
+);
 
 const SUPPORTED_LANGUAGES = [
   { code: 'en', label: 'English' },
   { code: 'vi', label: 'Tiếng Việt (Beta)' },
 ];
 
-const TypingTest: React.FC = () => {
-  const router = useRouter();
-  const testIdRef = useRef<string | null>(null);
+interface TypingTestProps {
+  initialSession?: InitialTypingSession | null;
+}
 
-  const { supabase, isInitialized } = useSupabase();
+const TypingTest: React.FC<TypingTestProps> = ({ initialSession = null }) => {
+  const router = useRouter();
+  const hasInitialSession = Boolean(initialSession && initialSession.wordList.length > 0);
+  const testIdRef = useRef<string | null>(
+    hasInitialSession ? (initialSession?.sessionId ?? null) : null
+  );
+
+  const { supabase } = useSupabase();
 
   // State management
-  const [selectedLanguage, setSelectedLanguage] = useState<string>('en');
-  const [wordsToType, setWordsToType] = useState<string[]>([]);
+  const [selectedLanguage, setSelectedLanguage] = useState<string>(
+    hasInitialSession ? (initialSession?.language ?? 'en') : 'en'
+  );
+  const [wordsToType, setWordsToType] = useState<string[]>(
+    hasInitialSession ? (initialSession?.wordList ?? []) : []
+  );
   const [currentWordIndex, setCurrentWordIndex] = useState<number>(0);
   const [currentInput, setCurrentInput] = useState<string>('');
   const [correctChars, setCorrectChars] = useState<number>(0);
   const [incorrectChars, setIncorrectChars] = useState<number>(0);
-  const [timeLeft, setTimeLeft] = useState<number>(30);
+  const [timeLeft, setTimeLeft] = useState<number>(
+    hasInitialSession ? (initialSession?.duration ?? 30) : 30
+  );
   const [testActive, setTestActive] = useState<boolean>(false);
   const [testComplete, setTestComplete] = useState<boolean>(false);
-  const [selectedDuration, setSelectedDuration] = useState<DurationOption>(30);
+  const [selectedDuration, setSelectedDuration] = useState<DurationOption>(
+    hasInitialSession ? (initialSession?.duration ?? 30) : 30
+  );
   const [wpm, setWpm] = useState<number>(0);
   const [accuracy, setAccuracy] = useState<number>(100);
   const [wpmHistory, setWpmHistory] = useState<WpmBucket[]>([]);
-  const [wordStatus, setWordStatus] = useState<WordStatus[]>([]);
+  const [wordStatus, setWordStatus] = useState<WordStatus[]>(() =>
+    hasInitialSession ? new Array(initialSession?.wordList.length ?? 0).fill('pending') : []
+  );
   const [overlayVisible, setOverlayVisible] = useState<boolean>(true);
-  const [isLoadingWords, setIsLoadingWords] = useState<boolean>(true);
+  const [isLoadingWords, setIsLoadingWords] = useState<boolean>(!hasInitialSession);
   const [wordPoolError, setWordPoolError] = useState<string | null>(null);
   const [coinsEarned, setCoinsEarned] = useState<number | null>(null);
   const [isSavingResult, setIsSavingResult] = useState<boolean>(false);
@@ -61,10 +100,14 @@ const TypingTest: React.FC = () => {
   const keystrokesRef = useRef<KeystrokeData[]>([]);
   const wordsTypedRef = useRef<string[]>([]);
   const testStartTimeRef = useRef<number>(0);
-  const wordsToTypeRef = useRef<string[]>([]);
+  const wordsToTypeRef = useRef<string[]>(
+    hasInitialSession ? (initialSession?.wordList ?? []) : []
+  );
   const correctCharsRef = useRef<number>(0);
   const incorrectCharsRef = useRef<number>(0);
   const sessionRequestIdRef = useRef<number>(0);
+  const initialSessionPendingRef = useRef<boolean>(hasInitialSession);
+  const prefetchedSessionRef = useRef<(InitialTypingSession & { fetchedAt: number }) | null>(null);
 
   useEffect(() => {
     wordsToTypeRef.current = wordsToType;
@@ -187,12 +230,68 @@ const TypingTest: React.FC = () => {
   );
 
   useEffect(() => {
-    if (!isInitialized) {
+    if (initialSessionPendingRef.current && initialSession) {
+      initialSessionPendingRef.current = false;
+      localStorage.setItem('currentTestId', initialSession.sessionId);
       return;
     }
 
+    prefetchedSessionRef.current = null;
     void startServerSession(selectedDuration, selectedLanguage);
-  }, [selectedDuration, selectedLanguage, isInitialized, startServerSession]);
+  }, [selectedDuration, selectedLanguage, initialSession, startServerSession]);
+
+  useEffect(() => {
+    if (!testActive) {
+      return;
+    }
+
+    if (
+      isPrefetchedSessionUsable(
+        prefetchedSessionRef.current,
+        selectedDuration,
+        selectedLanguage,
+        Date.now()
+      )
+    ) {
+      return;
+    }
+
+    const controller = new AbortController();
+    void fetch('/api/typing-session', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        duration: selectedDuration,
+        language: selectedLanguage,
+        theme: getStoredThemePreference()?.themeName || 'monkeytype-inspired',
+      }),
+      signal: controller.signal,
+    })
+      .then(async (res) => {
+        if (!res.ok) return;
+        const payload = await res.json();
+        if (
+          typeof payload?.sessionId === 'string' &&
+          Array.isArray(payload?.wordList) &&
+          payload.wordList.length > 0
+        ) {
+          prefetchedSessionRef.current = {
+            sessionId: payload.sessionId,
+            wordList: payload.wordList,
+            duration: selectedDuration,
+            language: selectedLanguage,
+            serverStartTime:
+              typeof payload.serverStartTime === 'number' ? payload.serverStartTime : Date.now(),
+            fetchedAt: Date.now(),
+          };
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      controller.abort();
+    };
+  }, [testActive, selectedDuration, selectedLanguage]);
 
   const completeTestRef = useRef<() => Promise<void>>(async () => {});
 
@@ -457,6 +556,18 @@ const TypingTest: React.FC = () => {
   // Reset test
   const handleReset = () => {
     if (isLoadingWords) {
+      return;
+    }
+
+    const prefetched = prefetchedSessionRef.current;
+    if (isPrefetchedSessionUsable(prefetched, selectedDuration, selectedLanguage, Date.now())) {
+      prefetchedSessionRef.current = null;
+      sessionRequestIdRef.current += 1;
+      testIdRef.current = prefetched.sessionId;
+      localStorage.setItem('currentTestId', prefetched.sessionId);
+      setWordPoolError(null);
+      initializeTest(prefetched.wordList, selectedDuration);
+      inputRef.current?.focus();
       return;
     }
 

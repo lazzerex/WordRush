@@ -1,4 +1,4 @@
-import type { KeystrokeData, WpmBucket } from './types';
+import type { DurationOption, InitialTypingSession, KeystrokeData, WpmBucket } from './types';
 import { logger } from '@/lib/logger';
 
 /**
@@ -105,4 +105,26 @@ export const buildWpmProgression = (
   }
 
   return buckets;
+};
+
+export const PREFETCHED_SESSION_MAX_AGE_MS = 120_000;
+
+export const isPrefetchedSessionUsable = (
+  session: (InitialTypingSession & { fetchedAt: number }) | null | undefined,
+  duration: DurationOption,
+  language: string,
+  nowMs: number,
+  maxAgeMs = PREFETCHED_SESSION_MAX_AGE_MS
+): session is InitialTypingSession & { fetchedAt: number } => {
+  if (!session) {
+    return false;
+  }
+  if (session.duration !== duration || session.language !== language) {
+    return false;
+  }
+  if (!Array.isArray(session.wordList) || session.wordList.length === 0) {
+    return false;
+  }
+  const age = nowMs - session.fetchedAt;
+  return age >= 0 && age <= maxAgeMs;
 };

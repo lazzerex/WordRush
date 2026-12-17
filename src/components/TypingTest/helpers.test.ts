@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { buildWpmProgression, calculateStats, generateRandomWords } from './helpers';
+import {
+  buildWpmProgression,
+  calculateStats,
+  generateRandomWords,
+  isPrefetchedSessionUsable,
+} from './helpers';
 
 describe('calculateStats', () => {
   it('computes wpm and accuracy once minimum elapsed time has passed', () => {
@@ -77,5 +82,30 @@ describe('buildWpmProgression', () => {
       { time: 2, wpm: 60, raw: 66, errors: 1 },
       { time: 3, wpm: 40, raw: 44, errors: 0 },
     ]);
+  });
+});
+
+describe('isPrefetchedSessionUsable', () => {
+  const baseSession = {
+    sessionId: '550e8400-e29b-41d4-a716-446655440000',
+    wordList: ['alpha', 'beta'],
+    duration: 30 as const,
+    language: 'en',
+    serverStartTime: 100_000,
+    fetchedAt: 100_000,
+  };
+
+  it('accepts matching fresh prefetched sessions', () => {
+    expect(isPrefetchedSessionUsable(baseSession, 30, 'en', 150_000)).toBe(true);
+  });
+
+  it('rejects missing, mismatched, empty, or expired sessions', () => {
+    expect(isPrefetchedSessionUsable(null, 30, 'en', 150_000)).toBe(false);
+    expect(isPrefetchedSessionUsable(baseSession, 60, 'en', 150_000)).toBe(false);
+    expect(isPrefetchedSessionUsable(baseSession, 30, 'vi', 150_000)).toBe(false);
+    expect(isPrefetchedSessionUsable({ ...baseSession, wordList: [] }, 30, 'en', 150_000)).toBe(
+      false
+    );
+    expect(isPrefetchedSessionUsable(baseSession, 30, 'en', 250_000)).toBe(false);
   });
 });
