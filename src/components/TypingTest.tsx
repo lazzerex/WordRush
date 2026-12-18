@@ -22,7 +22,7 @@ import type {
   KeystrokeData,
   WpmBucket,
 } from './TypingTest/types';
-import { broadcastCoinsEvent } from '@/lib/ui-events';
+import { RESET_TEST_EVENT, broadcastCoinsEvent } from '@/lib/ui-events';
 import { getStoredThemePreference } from '@/lib/theme';
 import { useSupabase } from '@/components/SupabaseProvider';
 import { logger } from '@/lib/logger';
@@ -601,6 +601,26 @@ const TypingTest: React.FC<TypingTestProps> = ({ initialSession = null }) => {
 
     void startServerSession(selectedDuration, selectedLanguage, true);
   };
+
+  const handleResetRef = useRef<() => void>(() => {});
+  useEffect(() => {
+    handleResetRef.current = handleReset;
+  });
+
+  useEffect(() => {
+    if (typeof window === 'undefined') {
+      return;
+    }
+
+    const onResetEvent = () => {
+      handleResetRef.current();
+    };
+
+    window.addEventListener(RESET_TEST_EVENT, onResetEvent);
+    return () => {
+      window.removeEventListener(RESET_TEST_EVENT, onResetEvent);
+    };
+  }, []);
 
   // Change duration
   const handleDurationChange = (duration: DurationOption) => {

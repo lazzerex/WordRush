@@ -14,7 +14,7 @@ import {
   FileText,
   Swords,
 } from 'lucide-react';
-import { COINS_EVENT, CoinsEventDetail } from '@/lib/ui-events';
+import { COINS_EVENT, CoinsEventDetail, broadcastResetTestEvent } from '@/lib/ui-events';
 import { logger } from '@/lib/logger';
 import AppLink from '@/components/AppLink';
 import OnlinePlayersCounter from '@/components/OnlinePlayersCounter';
@@ -53,6 +53,10 @@ export const INITIAL_NAV_AUTH_STATE: NavAuthState = {
 
 export function shouldReloadNavProfileOnAuthEvent(event: string): boolean {
   return event !== 'INITIAL_SESSION' && event !== 'SIGNED_OUT';
+}
+
+export function shouldResetTypingTestOnLogoClick(pathname: string | null): boolean {
+  return pathname === '/';
 }
 
 export function navigationAuthReducer(state: NavAuthState, action: NavAuthAction): NavAuthState {
@@ -202,6 +206,19 @@ export default function Navigation() {
             <AppLink
               href="/"
               loadingMessage="Loading typing test…"
+              onClick={(event) => {
+                if (
+                  shouldResetTypingTestOnLogoClick(pathname) &&
+                  event.button === 0 &&
+                  !event.metaKey &&
+                  !event.ctrlKey &&
+                  !event.shiftKey &&
+                  !event.altKey
+                ) {
+                  event.preventDefault();
+                  broadcastResetTestEvent();
+                }
+              }}
               className="flex items-center gap-2 rounded-lg py-0.5 shrink-0"
             >
               <Keyboard
