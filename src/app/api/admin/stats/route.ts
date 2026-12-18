@@ -1,7 +1,7 @@
-import { NextRequest, NextResponse } from 'next/server';
+import { NextResponse } from 'next/server';
+import { ApiError, createRateLimitApiError, withApiHandler } from '@/lib/apiHandler';
 import { requireAdmin, getAdminStats, logAdminAction } from '@/lib/admin';
 import { checkRateLimit, getRateLimitIdentifier, adminLimiter } from '@/lib/ratelimit';
-import { logger } from '@/lib/logger';
 
 /**
  * @swagger
@@ -60,42 +60,34 @@ import { logger } from '@/lib/logger';
  *       500:
  *         description: Internal server error
  */
-export async function GET(request: NextRequest) {
-  try {
-    // Verify admin authentication
-    const admin = await requireAdmin();
+export const GET = withApiHandler(
+  async (request) => {
+    let admin: { userId: string; email: string };
+    try {
+      admin = await requireAdmin();
+    } catch (error: unknown) {
+      const message = error instanceof Error ? error.message : '';
+      if (message.includes('Unauthorized') || message.includes('Forbidden')) {
+        throw new ApiError('FORBIDDEN', message);
+      }
+      throw error;
+    }
 
     const rateLimitResult = await checkRateLimit(
       adminLimiter,
       getRateLimitIdentifier(request, admin.userId)
     );
     if (!rateLimitResult.success) {
-      return NextResponse.json(
-        { error: rateLimitResult.error || 'Rate limit exceeded' },
-        { status: 429 }
-      );
+      throw createRateLimitApiError(rateLimitResult);
     }
 
-    // Get dashboard stats
     const stats = await getAdminStats();
-
-    // Log action
     await logAdminAction(admin.userId, 'view_dashboard');
 
-    return NextResponse.json(
-      {
-        success: true,
-        data: stats,
-      },
-      { headers: { 'Cache-Control': 'no-store' } }
-    );
-  } catch (error: any) {
-    logger.error('Error fetching admin stats:', error);
-
-    if (error.message.includes('Unauthorized') || error.message.includes('Forbidden')) {
-      return NextResponse.json({ error: error.message }, { status: 403 });
-    }
-
-    return NextResponse.json({ error: 'Failed to fetch admin statistics' }, { status: 500 });
-  }
-}
+    return NextResponse.json({
+      success: true,
+      data: stats,
+    });
+  },
+  { noStore: true }
+);

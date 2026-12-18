@@ -1,9 +1,9 @@
-import { NextRequest, NextResponse } from 'next/server';
+import { NextResponse } from 'next/server';
+import { ApiError, createRateLimitApiError, withApiHandler } from '@/lib/apiHandler';
 import { requireAdmin, sanitizeAuditDetails } from '@/lib/admin';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { checkRateLimit, getRateLimitIdentifier, adminLimiter } from '@/lib/ratelimit';
 import { parsePositiveInt } from '@/lib/queryParams';
-import { logger } from '@/lib/logger';
 
 /**
  * @swagger
@@ -56,19 +56,25 @@ import { logger } from '@/lib/logger';
  *       500:
  *         description: Internal server error
  */
-export async function GET(request: NextRequest) {
-  try {
-    const admin = await requireAdmin();
+export const GET = withApiHandler(
+  async (request) => {
+    let admin: { userId: string; email: string };
+    try {
+      admin = await requireAdmin();
+    } catch (error: unknown) {
+      const message = error instanceof Error ? error.message : '';
+      if (message.includes('Unauthorized') || message.includes('Forbidden')) {
+        throw new ApiError('FORBIDDEN', message);
+      }
+      throw error;
+    }
 
     const rateLimitResult = await checkRateLimit(
       adminLimiter,
       getRateLimitIdentifier(request, admin.userId)
     );
     if (!rateLimitResult.success) {
-      return NextResponse.json(
-        { error: rateLimitResult.error || 'Rate limit exceeded' },
-        { status: 429 }
-      );
+      throw createRateLimitApiError(rateLimitResult);
     }
 
     const searchParams = request.nextUrl.searchParams;
@@ -103,26 +109,16 @@ export async function GET(request: NextRequest) {
       details: sanitizeAuditDetails(entry.details as Record<string, unknown> | null | undefined),
     }));
 
-    return NextResponse.json(
-      {
-        success: true,
-        data: {
-          logs: sanitizedLogs,
-          total: count || 0,
-          page,
-          pageSize,
-          totalPages: Math.ceil((count || 0) / pageSize),
-        },
+    return NextResponse.json({
+      success: true,
+      data: {
+        logs: sanitizedLogs,
+        total: count || 0,
+        page,
+        pageSize,
+        totalPages: Math.ceil((count || 0) / pageSize),
       },
-      { headers: { 'Cache-Control': 'no-store' } }
-    );
-  } catch (error: any) {
-    logger.error('Error fetching logs:', error);
-
-    if (error.message.includes('Unauthorized') || error.message.includes('Forbidden')) {
-      return NextResponse.json({ error: error.message }, { status: 403 });
-    }
-
-    return NextResponse.json({ error: 'Failed to fetch audit logs' }, { status: 500 });
-  }
-}
+    });
+  },
+  { noStore: true }
+);

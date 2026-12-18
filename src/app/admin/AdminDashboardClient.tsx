@@ -117,7 +117,11 @@ export default function AdminDashboard() {
       if (data.success) {
         setStats(data.data);
       } else {
-        setError(data.error || 'Failed to load statistics');
+        setError(
+          typeof data?.error === 'string'
+            ? data.error
+            : data?.error?.message || 'Failed to load statistics'
+        );
       }
     } catch (err) {
       setError('Failed to connect to server');

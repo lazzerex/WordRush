@@ -172,6 +172,13 @@ describe('/api/admin/* security routes', () => {
     const err = await getOpenApi(new NextRequest('http://localhost:3000/api/admin/openapi'));
     expect(err.status).toBe(500);
     expect(err.headers.get('Cache-Control')).toBe('no-store');
-    expect(await err.json()).toEqual({ error: 'Failed to load OpenAPI specification' });
+    expect(err.headers.get('X-Request-Id')).toBeTruthy();
+    expect(await err.json()).toEqual({
+      error: {
+        code: 'INTERNAL_ERROR',
+        message: 'Internal server error',
+        requestId: expect.any(String),
+      },
+    });
   });
 });
