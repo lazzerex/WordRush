@@ -1,4 +1,5 @@
-import { NextRequest, NextResponse } from 'next/server';
+import { NextResponse } from 'next/server';
+import { ApiError, createRateLimitApiError, withApiHandler } from '@/lib/apiHandler';
 import {
   getLeaderboardFromCache,
   refreshLeaderboardCache,
@@ -68,87 +69,61 @@ import { logger } from '@/lib/logger';
  *       500:
  *         description: Internal server error
  */
-export async function GET(request: NextRequest) {
-  try {
-    // Check rate limit (30 requests per minute per IP)
-    const identifier = getRateLimitIdentifier(request);
-    // Pass fallback limit (30 per minute) to match Redis config
-    const rateLimitResult = await checkRateLimit(leaderboardLimiter, identifier, 30);
+export const GET = withApiHandler(async (request) => {
+  const identifier = getRateLimitIdentifier(request);
+  const rateLimitResult = await checkRateLimit(leaderboardLimiter, identifier, 30);
 
-    if (!rateLimitResult.success) {
-      return NextResponse.json(
-        { error: 'Too many requests. Please try again later.' },
-        {
-          status: 429,
-          headers: {
-            'X-RateLimit-Limit': String(rateLimitResult.limit || 0),
-            'X-RateLimit-Remaining': String(rateLimitResult.remaining || 0),
-            'X-RateLimit-Reset': String(rateLimitResult.reset || 0),
-          },
-        }
-      );
-    }
-
-    const searchParams = request.nextUrl.searchParams;
-    const rawDuration = searchParams.get('duration') ?? '30';
-    const rawPage = searchParams.get('page') ?? '1';
-    const rawPageSize = searchParams.get('pageSize') ?? '10';
-
-    if (!/^\d+$/.test(rawDuration)) {
-      return NextResponse.json(
-        { error: 'Invalid duration. Must be 15, 30, 60, or 120' },
-        { status: 400 }
-      );
-    }
-    const duration = Number.parseInt(rawDuration, 10);
-
-    if (![15, 30, 60, 120].includes(duration)) {
-      return NextResponse.json(
-        { error: 'Invalid duration. Must be 15, 30, 60, or 120' },
-        { status: 400 }
-      );
-    }
-
-    if (!/^\d+$/.test(rawPage) || !/^\d+$/.test(rawPageSize)) {
-      return NextResponse.json({ error: 'Invalid pagination parameters' }, { status: 400 });
-    }
-    const page = Number.parseInt(rawPage, 10);
-    const pageSize = Number.parseInt(rawPageSize, 10);
-
-    if (page < 1 || page > 1000 || pageSize < 1 || pageSize > 100) {
-      return NextResponse.json({ error: 'Invalid pagination parameters' }, { status: 400 });
-    }
-
-    // Try to get from cache first.
-    // `null` means cache miss/integrity fallback. Empty entries can still be a valid page response.
-    let result = await getLeaderboardFromCache(duration, page, pageSize);
-    let source = 'cache';
-
-    if (result === null) {
-      source = 'database';
-      const offset = (page - 1) * pageSize;
-      const supabase = await createClient();
-      result = await getLeaderboardPaginated(duration, pageSize, offset, supabase);
-
-      // Refresh cache in background (non-blocking), only on database fallback path.
-      refreshLeaderboardCache(duration, supabase).catch((error) => {
-        logger.error('Error refreshing cache:', error);
-      });
-    }
-
-    return NextResponse.json({
-      success: true,
-      data: {
-        entries: result.entries,
-        total: result.total,
-        page,
-        pageSize,
-        totalPages: Math.ceil(result.total / pageSize),
-        source, // For debugging
-      },
-    });
-  } catch (error) {
-    logger.error('Error fetching leaderboard:', error);
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
+  if (!rateLimitResult.success) {
+    throw createRateLimitApiError(rateLimitResult, 'Too many requests. Please try again later.');
   }
-}
+
+  const searchParams = request.nextUrl.searchParams;
+  const rawDuration = searchParams.get('duration') ?? '30';
+  const rawPage = searchParams.get('page') ?? '1';
+  const rawPageSize = searchParams.get('pageSize') ?? '10';
+
+  if (!/^\d+$/.test(rawDuration)) {
+    throw new ApiError('VALIDATION_FAILED', 'Invalid duration. Must be 15, 30, 60, or 120');
+  }
+  const duration = Number.parseInt(rawDuration, 10);
+
+  if (![15, 30, 60, 120].includes(duration)) {
+    throw new ApiError('VALIDATION_FAILED', 'Invalid duration. Must be 15, 30, 60, or 120');
+  }
+
+  if (!/^\d+$/.test(rawPage) || !/^\d+$/.test(rawPageSize)) {
+    throw new ApiError('VALIDATION_FAILED', 'Invalid pagination parameters');
+  }
+  const page = Number.parseInt(rawPage, 10);
+  const pageSize = Number.parseInt(rawPageSize, 10);
+
+  if (page < 1 || page > 1000 || pageSize < 1 || pageSize > 100) {
+    throw new ApiError('VALIDATION_FAILED', 'Invalid pagination parameters');
+  }
+
+  let result = await getLeaderboardFromCache(duration, page, pageSize);
+  let source = 'cache';
+
+  if (result === null) {
+    source = 'database';
+    const offset = (page - 1) * pageSize;
+    const supabase = await createClient();
+    result = await getLeaderboardPaginated(duration, pageSize, offset, supabase);
+
+    refreshLeaderboardCache(duration, supabase).catch((error) => {
+      logger.error('Error refreshing cache:', error);
+    });
+  }
+
+  return NextResponse.json({
+    success: true,
+    data: {
+      entries: result.entries,
+      total: result.total,
+      page,
+      pageSize,
+      totalPages: Math.ceil(result.total / pageSize),
+      source,
+    },
+  });
+});

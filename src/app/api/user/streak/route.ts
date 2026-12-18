@@ -1,13 +1,8 @@
-import { NextRequest, NextResponse } from 'next/server';
+import { NextResponse } from 'next/server';
+import { ApiError, createRateLimitApiError, withApiHandler } from '@/lib/apiHandler';
 import { createClient } from '@/lib/supabase/server';
 import { getUserStreak } from '@/lib/session';
-import {
-  checkRateLimit,
-  createRateLimitResponse,
-  generalLimiter,
-  getRateLimitIdentifier,
-} from '@/lib/ratelimit';
-import { logger } from '@/lib/logger';
+import { checkRateLimit, generalLimiter, getRateLimitIdentifier } from '@/lib/ratelimit';
 
 /**
  * @swagger
@@ -43,17 +38,16 @@ import { logger } from '@/lib/logger';
  *       500:
  *         description: Internal server error
  */
-export async function GET(request: NextRequest) {
-  try {
+export const GET = withApiHandler(
+  async (request) => {
     const supabase = await createClient();
 
-    // Verify user authentication
     const {
       data: { user },
       error: authError,
     } = await supabase.auth.getUser();
     if (authError || !user) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+      throw new ApiError('UNAUTHORIZED', 'Unauthorized');
     }
 
     const rateLimitResult = await checkRateLimit(
@@ -62,7 +56,7 @@ export async function GET(request: NextRequest) {
       60
     );
     if (!rateLimitResult.success) {
-      return createRateLimitResponse(rateLimitResult);
+      throw createRateLimitApiError(rateLimitResult);
     }
 
     const streak = await getUserStreak(user.id);
@@ -75,8 +69,6 @@ export async function GET(request: NextRequest) {
         lastActivityDate: null,
       },
     });
-  } catch (error) {
-    logger.error('Error fetching user streak:', error);
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
-  }
-}
+  },
+  { noStore: true }
+);

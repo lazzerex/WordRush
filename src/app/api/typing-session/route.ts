@@ -1,14 +1,8 @@
-import { NextRequest, NextResponse } from 'next/server';
+import { NextResponse } from 'next/server';
 import type { DurationOption } from '@/components/TypingTest/types';
 import { DURATION_OPTIONS } from '@/constants/testConfig';
-import { verifyOrigin } from '@/lib/apiHandler';
-import { logger } from '@/lib/logger';
-import {
-  checkRateLimit,
-  createRateLimitResponse,
-  generalLimiter,
-  getRateLimitIdentifier,
-} from '@/lib/ratelimit';
+import { ApiError, createRateLimitApiError, withApiHandler } from '@/lib/apiHandler';
+import { checkRateLimit, generalLimiter, getRateLimitIdentifier } from '@/lib/ratelimit';
 import { createClient } from '@/lib/supabase/server';
 import { issueTypingSession } from '@/lib/typingSession';
 
@@ -66,12 +60,8 @@ const LANGUAGE_REGEX = /^[a-z]{2,8}$/i;
  *       503:
  *         description: Word pool empty or session store unavailable
  */
-export async function POST(request: NextRequest) {
-  if (!verifyOrigin(request)) {
-    return NextResponse.json({ error: 'Origin check failed' }, { status: 403 });
-  }
-
-  try {
+export const POST = withApiHandler(
+  async (request) => {
     const supabase = await createClient();
     const {
       data: { user },
@@ -80,7 +70,7 @@ export async function POST(request: NextRequest) {
     const identifier = getRateLimitIdentifier(request, user?.id);
     const rateLimitResult = await checkRateLimit(generalLimiter, identifier, 60);
     if (!rateLimitResult.success) {
-      return createRateLimitResponse(rateLimitResult);
+      throw createRateLimitApiError(rateLimitResult);
     }
 
     let body: Record<string, unknown> = {};
@@ -90,7 +80,7 @@ export async function POST(request: NextRequest) {
         body = parsed as Record<string, unknown>;
       }
     } catch {
-      return NextResponse.json({ error: 'Invalid request body' }, { status: 400 });
+      throw new ApiError('BAD_REQUEST', 'Invalid request body');
     }
 
     const duration = body.duration;
@@ -98,16 +88,13 @@ export async function POST(request: NextRequest) {
       typeof duration !== 'number' ||
       !DURATION_OPTIONS.includes(duration as (typeof DURATION_OPTIONS)[number])
     ) {
-      return NextResponse.json(
-        { error: 'Invalid duration. Must be 15, 30, 60, or 120' },
-        { status: 400 }
-      );
+      throw new ApiError('VALIDATION_FAILED', 'Invalid duration. Must be 15, 30, 60, or 120');
     }
 
     const rawLanguage = typeof body.language === 'string' ? body.language.trim() : 'en';
     const language = rawLanguage || 'en';
     if (!LANGUAGE_REGEX.test(language)) {
-      return NextResponse.json({ error: 'Invalid language' }, { status: 400 });
+      throw new ApiError('VALIDATION_FAILED', 'Invalid language');
     }
 
     const rawTheme = typeof body.theme === 'string' ? body.theme.trim() : '';
@@ -122,16 +109,13 @@ export async function POST(request: NextRequest) {
     });
 
     if (!result.ok) {
-      return NextResponse.json({ error: result.error }, { status: result.status });
+      throw new ApiError(
+        result.status === 503 ? 'SERVICE_UNAVAILABLE' : 'INTERNAL_ERROR',
+        result.error
+      );
     }
 
-    return NextResponse.json(result.session, {
-      headers: {
-        'Cache-Control': 'no-store',
-      },
-    });
-  } catch (err) {
-    logger.error('[typing-session API] Unexpected error:', err);
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
-  }
-}
+    return NextResponse.json(result.session);
+  },
+  { noStore: true, checkOrigin: true }
+);
