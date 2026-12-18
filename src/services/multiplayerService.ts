@@ -20,9 +20,15 @@ export interface MatchBundle {
 }
 
 export interface PlayerUpdatePayload {
+  heartbeat?: boolean;
   wordsTyped?: string[];
   is_ready?: boolean;
   is_finished?: boolean;
+}
+
+export interface PlayerUpdateResponse {
+  status: string;
+  results: FinalizeMatchPlayerResult[];
 }
 
 export interface FinalizeMatchPlayerResult {
@@ -208,7 +214,10 @@ export class SupabaseMultiplayerService {
     };
   }
 
-  async updatePlayerState(matchId: string, updates: PlayerUpdatePayload): Promise<void> {
+  async updatePlayerState(
+    matchId: string,
+    updates: PlayerUpdatePayload
+  ): Promise<PlayerUpdateResponse> {
     const response = await fetch(`/api/multiplayer/matches/${matchId}/progress`, {
       method: 'POST',
       headers: {
@@ -217,10 +226,15 @@ export class SupabaseMultiplayerService {
       body: JSON.stringify(updates),
     });
 
+    const body = await response.json().catch(() => ({}));
     if (!response.ok) {
-      const body = await response.json().catch(() => ({}));
       throw new Error(readApiErrorMessage(body, 'Unable to update player state'));
     }
+
+    return {
+      status: typeof body?.status === 'string' ? body.status : 'updated',
+      results: normalizeFinalizeResults(body),
+    };
   }
 
   async finalizeMatch(matchId: string): Promise<FinalizeMatchPlayerResult[]> {

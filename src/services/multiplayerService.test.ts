@@ -80,4 +80,31 @@ describe('normalizeFinalizeResults', () => {
 
     expect(normalizeFinalizeResults(null)).toEqual([]);
   });
+
+  it('returns status and normalized results from updatePlayerState', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => ({
+        ok: true,
+        json: async () => ({
+          status: 'opponent_forfeited',
+          results: [
+            { player_id: 'p1', old_elo: 1000, new_elo: 1016, elo_change: 16, result: 'win' },
+            { player_id: 'p2', old_elo: 1000, new_elo: 984, elo_change: -16, result: 'loss' },
+          ],
+        }),
+      }))
+    );
+
+    const service = createMultiplayerService(createMockSupabase());
+    const response = await service.updatePlayerState('match-1', { heartbeat: true });
+    expect(response).toEqual({
+      status: 'opponent_forfeited',
+      results: [
+        { userId: 'p1', result: 'win', oldElo: 1000, newElo: 1016, eloChange: 16 },
+        { userId: 'p2', result: 'loss', oldElo: 1000, newElo: 984, eloChange: -16 },
+      ],
+    });
+    vi.unstubAllGlobals();
+  });
 });

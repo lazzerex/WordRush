@@ -196,6 +196,7 @@ describe('multiplayer match route guards', () => {
 
   it('progress validates membership, computes server scores, and updates player row', async () => {
     const updateCalls: Record<string, unknown>[] = [];
+    const nowIso = new Date().toISOString();
     const setupProgressMocks = (state: string, startedAt: string | null, isParticipant = true) => {
       mockAdminFrom.mockImplementation((table: string) => {
         if (table === 'multiplayer_matches') {
@@ -218,23 +219,49 @@ describe('multiplayer match route guards', () => {
         }
         return {
           select: () => ({
-            eq: () => ({
-              eq: () => ({
-                maybeSingle: async () => ({
-                  data: isParticipant
-                    ? {
-                        match_id: MATCH_ID,
-                        user_id: 'player-1',
-                        is_ready: false,
-                        is_finished: false,
-                        wpm: 0,
-                        accuracy: 100,
-                        progress: 0,
-                      }
-                    : null,
-                  error: null,
-                }),
-              }),
+            eq: async () => ({
+              data: isParticipant
+                ? [
+                    {
+                      match_id: MATCH_ID,
+                      user_id: 'player-1',
+                      is_ready: false,
+                      is_finished: false,
+                      wpm: 0,
+                      accuracy: 100,
+                      progress: 0,
+                      result: null,
+                      updated_at: nowIso,
+                      last_seen_at: nowIso,
+                    },
+                    {
+                      match_id: MATCH_ID,
+                      user_id: 'player-2',
+                      is_ready: false,
+                      is_finished: false,
+                      wpm: 0,
+                      accuracy: 100,
+                      progress: 0,
+                      result: null,
+                      updated_at: nowIso,
+                      last_seen_at: nowIso,
+                    },
+                  ]
+                : [
+                    {
+                      match_id: MATCH_ID,
+                      user_id: 'other-1',
+                      is_ready: false,
+                      is_finished: false,
+                      wpm: 0,
+                      accuracy: 100,
+                      progress: 0,
+                      result: null,
+                      updated_at: nowIso,
+                      last_seen_at: nowIso,
+                    },
+                  ],
+              error: null,
             }),
           }),
           update: (payload: Record<string, unknown>) => {
@@ -272,6 +299,164 @@ describe('multiplayer match route guards', () => {
     expect(body.progress).toBe(0.5);
     expect(updateCalls.length).toBe(1);
     expect(updateCalls[0]).toMatchObject({ accuracy: 100, progress: 0.5 });
+    expect(typeof updateCalls[0]?.last_seen_at).toBe('string');
+  });
+
+  it('progress heartbeat updates last_seen_at, sweeps stale opponents, and tolerates pre-migration schemas', async () => {
+    const updateCalls: Record<string, unknown>[] = [];
+    const nowMs = Date.now();
+    const freshIso = new Date(nowMs - 2_000).toISOString();
+    const staleInProgressIso = new Date(nowMs - 30_000).toISOString();
+    const staleWaitingIso = new Date(nowMs - 60_000).toISOString();
+
+    const setupHeartbeatMocks = (options: {
+      state: string;
+      opponentLastSeen: string;
+      latestStateAfterSweep?: string;
+      missingLastSeenColumn?: boolean;
+    }) => {
+      let matchSelectCount = 0;
+      let playerSelectCount = 0;
+      mockAdminFrom.mockImplementation((table: string) => {
+        if (table === 'multiplayer_matches') {
+          return {
+            select: () => ({
+              eq: () => ({
+                maybeSingle: async () => {
+                  matchSelectCount += 1;
+                  const state =
+                    matchSelectCount > 1 && options.latestStateAfterSweep
+                      ? options.latestStateAfterSweep
+                      : options.state;
+                  return {
+                    data: {
+                      id: MATCH_ID,
+                      state,
+                      duration: 30,
+                      word_sequence: ['alpha', 'beta'],
+                      started_at:
+                        options.state === 'in-progress'
+                          ? new Date(nowMs - 15_000).toISOString()
+                          : null,
+                    },
+                    error: null,
+                  };
+                },
+              }),
+            }),
+          };
+        }
+
+        return {
+          select: () => ({
+            eq: async () => {
+              playerSelectCount += 1;
+              if (options.missingLastSeenColumn && playerSelectCount === 1) {
+                return { data: null, error: { code: '42703', message: 'column does not exist' } };
+              }
+              return {
+                data: [
+                  {
+                    match_id: MATCH_ID,
+                    user_id: 'player-1',
+                    is_ready: true,
+                    is_finished: false,
+                    wpm: 50,
+                    accuracy: 98,
+                    progress: 0.25,
+                    result: null,
+                    updated_at: freshIso,
+                    ...(options.missingLastSeenColumn ? {} : { last_seen_at: freshIso }),
+                  },
+                  {
+                    match_id: MATCH_ID,
+                    user_id: 'player-2',
+                    is_ready: true,
+                    is_finished: false,
+                    wpm: 40,
+                    accuracy: 95,
+                    progress: 0.1,
+                    result: null,
+                    updated_at: options.opponentLastSeen,
+                    ...(options.missingLastSeenColumn
+                      ? {}
+                      : { last_seen_at: options.opponentLastSeen }),
+                  },
+                ],
+                error: null,
+              };
+            },
+          }),
+          update: (payload: Record<string, unknown>) => {
+            updateCalls.push(payload);
+            return {
+              eq: () => ({
+                eq: async () => ({ error: null }),
+              }),
+            };
+          },
+        };
+      });
+    };
+
+    setupHeartbeatMocks({ state: 'in-progress', opponentLastSeen: freshIso });
+    const alive = await updateProgress(
+      makeRequest(`/api/multiplayer/matches/${MATCH_ID}/progress`, { heartbeat: true }),
+      { params: Promise.resolve({ matchId: MATCH_ID }) }
+    );
+    expect(alive.status).toBe(200);
+    expect(await alive.json()).toEqual({ status: 'alive' });
+    expect(mockAdminRpc).not.toHaveBeenCalled();
+
+    mockAdminRpc.mockResolvedValueOnce({
+      data: [
+        { player_id: 'player-1', old_elo: 1000, new_elo: 1016, elo_change: 16, result: 'win' },
+        { player_id: 'player-2', old_elo: 1000, new_elo: 984, elo_change: -16, result: 'loss' },
+      ],
+      error: null,
+    });
+    setupHeartbeatMocks({ state: 'in-progress', opponentLastSeen: staleInProgressIso });
+    const sweptForfeit = await updateProgress(
+      makeRequest(`/api/multiplayer/matches/${MATCH_ID}/progress`, { heartbeat: true }),
+      { params: Promise.resolve({ matchId: MATCH_ID }) }
+    );
+    expect(sweptForfeit.status).toBe(200);
+    const sweptForfeitJson = await sweptForfeit.json();
+    expect(sweptForfeitJson.status).toBe('opponent_forfeited');
+    expect(sweptForfeitJson.results).toHaveLength(2);
+    expect(mockAdminRpc).toHaveBeenCalledWith('sweep_stale_multiplayer_match', {
+      p_match_id: MATCH_ID,
+      p_stale_seconds: 20,
+    });
+
+    mockAdminRpc.mockResolvedValueOnce({ data: [], error: null });
+    setupHeartbeatMocks({
+      state: 'waiting',
+      opponentLastSeen: staleWaitingIso,
+      latestStateAfterSweep: 'completed',
+    });
+    const sweptAbort = await updateProgress(
+      makeRequest(`/api/multiplayer/matches/${MATCH_ID}/progress`, { heartbeat: true }),
+      { params: Promise.resolve({ matchId: MATCH_ID }) }
+    );
+    expect(sweptAbort.status).toBe(200);
+    expect(await sweptAbort.json()).toEqual({ status: 'aborted', results: [] });
+
+    mockAdminRpc.mockResolvedValueOnce({
+      data: null,
+      error: { code: '42883', message: 'function does not exist' },
+    });
+    setupHeartbeatMocks({
+      state: 'in-progress',
+      opponentLastSeen: staleInProgressIso,
+      missingLastSeenColumn: true,
+    });
+    const preMigration = await updateProgress(
+      makeRequest(`/api/multiplayer/matches/${MATCH_ID}/progress`, { heartbeat: true }),
+      { params: Promise.resolve({ matchId: MATCH_ID }) }
+    );
+    expect(preMigration.status).toBe(200);
+    expect(await preMigration.json()).toEqual({ status: 'alive' });
   });
 
   it('finalize enforces participant membership and readiness before calling RPC', async () => {
