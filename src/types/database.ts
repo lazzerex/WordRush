@@ -89,5 +89,6 @@ export interface MultiplayerMatchPlayer {
   result: 'win' | 'loss' | 'draw' | null;
   created_at: string;
   updated_at: string;
+  last_seen_at?: string | null;
   display_name?: string | null;
 }

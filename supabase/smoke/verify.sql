@@ -10,8 +10,11 @@ DECLARE
   v_new_balance integer;
   v_match_id uuid;
   v_forfeit_match_id uuid;
+  v_sweep_match_id uuid;
+  v_abort_match_id uuid;
   v_finalize_rows integer;
   v_forfeit_rows integer;
+  v_sweep_rows integer;
   v_stats jsonb;
   v_anon_profiles integer;
   v_anon_public_profiles integer;
@@ -87,6 +90,16 @@ BEGIN
   END;
   IF NOT v_denied THEN
     RAISE EXCEPTION 'Expected authenticated EXECUTE on enqueue_ranked_match to be revoked';
+  END IF;
+
+  v_denied := false;
+  BEGIN
+    PERFORM public.sweep_stale_multiplayer_match(v_user1, 20);
+  EXCEPTION WHEN insufficient_privilege THEN
+    v_denied := true;
+  END;
+  IF NOT v_denied THEN
+    RAISE EXCEPTION 'Expected authenticated EXECUTE on sweep_stale_multiplayer_match to be revoked';
   END IF;
   RESET ROLE;
 
@@ -175,6 +188,71 @@ BEGIN
 
   IF (SELECT result FROM public.multiplayer_match_players WHERE match_id = v_forfeit_match_id AND user_id = v_user1) <> 'win' THEN
     RAISE EXCEPTION 'Expected non-forfeiting player to win on forfeit';
+  END IF;
+
+  PERFORM public.enqueue_ranked_match(v_user1, 800, 1500);
+  SELECT match_id INTO v_sweep_match_id FROM public.enqueue_ranked_match(v_user2, 800, 1500);
+  IF v_sweep_match_id IS NULL THEN
+    RAISE EXCEPTION 'Expected third match for stale sweeper smoke test';
+  END IF;
+
+  UPDATE public.multiplayer_matches
+  SET state = 'in-progress', started_at = NOW() - INTERVAL '10 seconds'
+  WHERE id = v_sweep_match_id;
+
+  SELECT COUNT(*) INTO v_sweep_rows
+  FROM public.sweep_stale_multiplayer_match(v_sweep_match_id, 20);
+  IF v_sweep_rows <> 0 THEN
+    RAISE EXCEPTION 'Expected fresh match sweep to be a no-op, got % rows', v_sweep_rows;
+  END IF;
+
+  IF (SELECT state FROM public.multiplayer_matches WHERE id = v_sweep_match_id) <> 'in-progress' THEN
+    RAISE EXCEPTION 'Expected fresh match to remain in-progress after sweep';
+  END IF;
+
+  UPDATE public.multiplayer_match_players
+  SET last_seen_at = NOW() - INTERVAL '30 seconds'
+  WHERE match_id = v_sweep_match_id AND user_id = v_user2;
+
+  SELECT COUNT(*) INTO v_sweep_rows
+  FROM public.sweep_stale_multiplayer_match(v_sweep_match_id, 20);
+  IF v_sweep_rows <> 2 THEN
+    RAISE EXCEPTION 'Expected stale in-progress sweep to settle 2 rows, got %', v_sweep_rows;
+  END IF;
+
+  IF (SELECT state FROM public.multiplayer_matches WHERE id = v_sweep_match_id) <> 'completed' THEN
+    RAISE EXCEPTION 'Expected swept stale match to be completed';
+  END IF;
+
+  IF (SELECT result FROM public.multiplayer_match_players WHERE match_id = v_sweep_match_id AND user_id = v_user1) <> 'win' THEN
+    RAISE EXCEPTION 'Expected active player to win when opponent goes stale';
+  END IF;
+
+  PERFORM public.enqueue_ranked_match(v_user1, 800, 1500);
+  SELECT match_id INTO v_abort_match_id FROM public.enqueue_ranked_match(v_user2, 800, 1500);
+  IF v_abort_match_id IS NULL THEN
+    RAISE EXCEPTION 'Expected fourth match for pregame stale abort smoke test';
+  END IF;
+
+  UPDATE public.multiplayer_match_players
+  SET last_seen_at = NOW() - INTERVAL '60 seconds'
+  WHERE match_id = v_abort_match_id AND user_id = v_user2;
+
+  SELECT COUNT(*) INTO v_sweep_rows
+  FROM public.sweep_stale_multiplayer_match(v_abort_match_id, 45);
+  IF v_sweep_rows <> 0 THEN
+    RAISE EXCEPTION 'Expected pregame stale abort to return 0 ELO rows, got %', v_sweep_rows;
+  END IF;
+
+  IF (SELECT state FROM public.multiplayer_matches WHERE id = v_abort_match_id) <> 'completed' THEN
+    RAISE EXCEPTION 'Expected stale waiting match to be aborted to completed';
+  END IF;
+
+  IF EXISTS (
+    SELECT 1 FROM public.multiplayer_match_players
+    WHERE match_id = v_abort_match_id AND result IS NOT NULL
+  ) THEN
+    RAISE EXCEPTION 'Expected aborted waiting match to leave player results null';
   END IF;
 
   SELECT public.get_admin_dashboard_stats() INTO v_stats;

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   canFinalizeMatch,
   classifyMatchCompletion,
+  findStaleMatchPlayer,
   isCountdownElapsed,
   isValidMatchId,
   parseWordStatusDiffs,
@@ -304,5 +305,142 @@ describe('parseWordStatusDiffs', () => {
     ]);
 
     expect(parseWordStatusDiffs('not-an-array')).toEqual([]);
+  });
+});
+
+describe('findStaleMatchPlayer', () => {
+  const now = 1_000_000;
+
+  it('returns stale=false for completed matches, missing opponents, finished opponents, and invalid timestamps', () => {
+    expect(
+      findStaleMatchPlayer({
+        state: 'completed',
+        callerUserId: 'p1',
+        nowMs: now,
+        players: [
+          { user_id: 'p1', is_finished: false, last_seen_at: new Date(now).toISOString() },
+          {
+            user_id: 'p2',
+            is_finished: false,
+            last_seen_at: new Date(now - 60_000).toISOString(),
+          },
+        ],
+      })
+    ).toEqual({ stale: false });
+
+    expect(
+      findStaleMatchPlayer({
+        state: 'in-progress',
+        callerUserId: 'p1',
+        nowMs: now,
+        players: [{ user_id: 'p1', is_finished: false, last_seen_at: new Date(now).toISOString() }],
+      })
+    ).toEqual({ stale: false });
+
+    expect(
+      findStaleMatchPlayer({
+        state: 'in-progress',
+        callerUserId: 'p1',
+        nowMs: now,
+        players: [
+          { user_id: 'p1', is_finished: false, last_seen_at: new Date(now).toISOString() },
+          {
+            user_id: 'p2',
+            is_finished: true,
+            last_seen_at: new Date(now - 60_000).toISOString(),
+          },
+        ],
+      })
+    ).toEqual({ stale: false });
+
+    expect(
+      findStaleMatchPlayer({
+        state: 'in-progress',
+        callerUserId: 'p1',
+        nowMs: now,
+        players: [
+          { user_id: 'p1', is_finished: false },
+          { user_id: 'p2', is_finished: false, last_seen_at: null, updated_at: null },
+        ],
+      })
+    ).toEqual({ stale: false });
+
+    expect(
+      findStaleMatchPlayer({
+        state: 'in-progress',
+        callerUserId: 'p1',
+        nowMs: now,
+        players: [
+          { user_id: 'p1', is_finished: false },
+          { user_id: 'p2', is_finished: false, last_seen_at: 'invalid-date' },
+        ],
+      })
+    ).toEqual({ stale: false });
+  });
+
+  it('detects stale opponents in-progress as forfeit and pregame as abort, respecting updated_at fallback', () => {
+    expect(
+      findStaleMatchPlayer({
+        state: 'in-progress',
+        callerUserId: 'p1',
+        nowMs: now,
+        players: [
+          { user_id: 'p1', is_finished: false, last_seen_at: new Date(now).toISOString() },
+          {
+            user_id: 'p2',
+            is_finished: false,
+            last_seen_at: new Date(now - 19_999).toISOString(),
+          },
+        ],
+      })
+    ).toEqual({ stale: false });
+
+    expect(
+      findStaleMatchPlayer({
+        state: 'in-progress',
+        callerUserId: 'p1',
+        nowMs: now,
+        players: [
+          { user_id: 'p1', is_finished: false, last_seen_at: new Date(now).toISOString() },
+          {
+            user_id: 'p2',
+            is_finished: false,
+            last_seen_at: new Date(now - 20_000).toISOString(),
+          },
+        ],
+      })
+    ).toEqual({ stale: true, staleUserId: 'p2', thresholdSeconds: 20, mode: 'forfeit' });
+
+    expect(
+      findStaleMatchPlayer({
+        state: 'waiting',
+        callerUserId: 'p1',
+        nowMs: now,
+        players: [
+          { user_id: 'p1', is_finished: false, updated_at: new Date(now).toISOString() },
+          {
+            user_id: 'p2',
+            is_finished: false,
+            updated_at: new Date(now - 45_000).toISOString(),
+          },
+        ],
+      })
+    ).toEqual({ stale: true, staleUserId: 'p2', thresholdSeconds: 45, mode: 'abort' });
+
+    expect(
+      findStaleMatchPlayer({
+        state: 'countdown',
+        callerUserId: 'p1',
+        nowMs: now,
+        players: [
+          { user_id: 'p1', is_finished: false },
+          {
+            user_id: 'p2',
+            is_finished: false,
+            last_seen_at: new Date(now - 10_000).toISOString(),
+          },
+        ],
+      })
+    ).toEqual({ stale: false });
   });
 });
