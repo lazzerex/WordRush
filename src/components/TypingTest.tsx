@@ -11,7 +11,9 @@ import { HiddenInput } from './TypingTest/HiddenInput';
 import {
   buildWpmProgression,
   calculateStats,
+  extractCommittedKeystrokes,
   isPrefetchedSessionUsable,
+  normalizeTypingInput,
 } from './TypingTest/helpers';
 import type {
   DurationOption,
@@ -108,6 +110,8 @@ const TypingTest: React.FC<TypingTestProps> = ({ initialSession = null }) => {
   const sessionRequestIdRef = useRef<number>(0);
   const initialSessionPendingRef = useRef<boolean>(hasInitialSession);
   const prefetchedSessionRef = useRef<(InitialTypingSession & { fetchedAt: number }) | null>(null);
+  const isComposingRef = useRef<boolean>(false);
+  const preCompositionInputRef = useRef<string>('');
 
   useEffect(() => {
     wordsToTypeRef.current = wordsToType;
@@ -144,6 +148,8 @@ const TypingTest: React.FC<TypingTestProps> = ({ initialSession = null }) => {
     keystrokesRef.current = [];
     wordsTypedRef.current = [];
     testStartTimeRef.current = 0;
+    isComposingRef.current = false;
+    preCompositionInputRef.current = '';
   }, []);
 
   const resetAllState = useCallback((duration: DurationOption) => {
@@ -167,6 +173,8 @@ const TypingTest: React.FC<TypingTestProps> = ({ initialSession = null }) => {
     keystrokesRef.current = [];
     wordsTypedRef.current = [];
     testStartTimeRef.current = 0;
+    isComposingRef.current = false;
+    preCompositionInputRef.current = '';
   }, []);
 
   const startServerSession = useCallback(
@@ -468,20 +476,10 @@ const TypingTest: React.FC<TypingTestProps> = ({ initialSession = null }) => {
     void submitResult();
   };
 
-  // Handle input changes
-  const handleInput = (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (isLoadingWords || wordPoolError || wordsToType.length === 0) {
-      return;
-    }
+  const commitTypingValue = (rawValue: string, previousValue: string) => {
+    const normalizedValue = normalizeTypingInput(rawValue);
+    const currentWord = normalizeTypingInput(wordsToType[currentWordIndex] ?? '');
 
-    // Don't accept input if test is complete
-    if (testComplete) {
-      return;
-    }
-
-    const value = e.target.value;
-
-    // Start test on first keystroke
     const isStarting = !testActive && !testComplete;
     if (isStarting) {
       setTestActive(true);
@@ -490,37 +488,24 @@ const TypingTest: React.FC<TypingTestProps> = ({ initialSession = null }) => {
       wordsTypedRef.current = [];
     }
 
-    // Track keystroke for server validation
     if (testActive || isStarting) {
-      if (value.length > currentInput.length) {
-        const newChar = value[value.length - 1] ?? '';
-        const currentWord = wordsToType[currentWordIndex] ?? '';
-        const expectedChar = currentWord[value.length - 1];
-
-        keystrokesRef.current.push({
-          timestamp: Date.now(),
-          key: newChar,
-          wordIndex: currentWordIndex,
-          isCorrect: newChar === expectedChar,
-        });
-      } else if (value.length < currentInput.length) {
-        keystrokesRef.current.push({
-          timestamp: Date.now(),
-          key: 'Backspace',
-          wordIndex: currentWordIndex,
-          isCorrect: true,
-        });
+      const committedKeystrokes = extractCommittedKeystrokes(
+        previousValue,
+        normalizedValue,
+        currentWord,
+        currentWordIndex,
+        Date.now()
+      );
+      if (committedKeystrokes.length > 0) {
+        keystrokesRef.current.push(...committedKeystrokes);
       }
     }
 
-    // Check if user pressed space (word complete)
-    if (value.endsWith(' ')) {
-      const typedWord = value.trim();
-      const currentWord = wordsToType[currentWordIndex] ?? '';
+    if (normalizedValue.endsWith(' ')) {
+      const typedWord = normalizedValue.trim();
 
       wordsTypedRef.current.push(typedWord);
 
-      // Check if word is correct
       if (typedWord === currentWord) {
         setWordStatus((prev) => {
           const newStatus = [...prev];
@@ -548,9 +533,52 @@ const TypingTest: React.FC<TypingTestProps> = ({ initialSession = null }) => {
         return nextIndex;
       });
       setCurrentInput('');
+      preCompositionInputRef.current = '';
     } else {
-      setCurrentInput(value);
+      setCurrentInput(normalizedValue);
     }
+  };
+
+  const handleCompositionStart = () => {
+    isComposingRef.current = true;
+    preCompositionInputRef.current = currentInput;
+  };
+
+  const handleCompositionEnd = (e: React.CompositionEvent<HTMLInputElement>) => {
+    isComposingRef.current = false;
+    if (isLoadingWords || wordPoolError || wordsToType.length === 0 || testComplete) {
+      return;
+    }
+    const previousValue = preCompositionInputRef.current;
+    preCompositionInputRef.current = '';
+    commitTypingValue(e.currentTarget.value, previousValue);
+  };
+
+  // Handle input changes
+  const handleInput = (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (isLoadingWords || wordPoolError || wordsToType.length === 0) {
+      return;
+    }
+
+    // Don't accept input if test is complete
+    if (testComplete) {
+      return;
+    }
+
+    const value = e.target.value;
+    const nativeEvent = e.nativeEvent as InputEvent | undefined;
+    if (isComposingRef.current || nativeEvent?.isComposing) {
+      if (!testActive && !testComplete) {
+        setTestActive(true);
+        testStartTimeRef.current = Date.now();
+        keystrokesRef.current = [];
+        wordsTypedRef.current = [];
+      }
+      setCurrentInput(value);
+      return;
+    }
+
+    commitTypingValue(value, currentInput);
   };
 
   // Reset test
@@ -603,7 +631,7 @@ const TypingTest: React.FC<TypingTestProps> = ({ initialSession = null }) => {
   useEffect(() => {
     if (!testActive && overlayVisible && !testComplete && !isLoadingWords && !wordPoolError) {
       const handleKeyDown = (e: KeyboardEvent) => {
-        if (e.ctrlKey || e.metaKey || e.altKey) {
+        if (e.isComposing || e.key === 'Process' || e.ctrlKey || e.metaKey || e.altKey) {
           return;
         }
         if (
@@ -721,6 +749,8 @@ const TypingTest: React.FC<TypingTestProps> = ({ initialSession = null }) => {
             isLoadingWords={isLoadingWords}
             wordPoolError={wordPoolError}
             onInputChange={handleInput}
+            onCompositionStart={handleCompositionStart}
+            onCompositionEnd={handleCompositionEnd}
           />
         </div>
       ) : (

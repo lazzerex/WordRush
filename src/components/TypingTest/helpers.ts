@@ -109,6 +109,58 @@ export const buildWpmProgression = (
 
 export const PREFETCHED_SESSION_MAX_AGE_MS = 120_000;
 
+export const normalizeTypingInput = (value: string): string => value.normalize('NFC');
+
+export const extractCommittedKeystrokes = (
+  previousValue: string,
+  nextValue: string,
+  expectedWord: string,
+  wordIndex: number,
+  timestamp: number
+): KeystrokeData[] => {
+  const prev = normalizeTypingInput(previousValue);
+  const next = normalizeTypingInput(nextValue);
+  const expected = normalizeTypingInput(expectedWord);
+
+  if (next === prev) {
+    return [];
+  }
+
+  if (next.length < prev.length) {
+    return [
+      {
+        timestamp,
+        key: 'Backspace',
+        wordIndex,
+        isCorrect: true,
+      },
+    ];
+  }
+
+  let prefixLen = 0;
+  const minLen = Math.min(prev.length, next.length);
+  while (prefixLen < minLen && prev[prefixLen] === next[prefixLen]) {
+    prefixLen++;
+  }
+
+  const keystrokes: KeystrokeData[] = [];
+  for (let i = prefixLen; i < next.length; i++) {
+    const ch = next[i] ?? '';
+    if (ch.length === 0) {
+      continue;
+    }
+    const expectedChar = i === expected.length && ch === ' ' ? ' ' : expected[i];
+    keystrokes.push({
+      timestamp,
+      key: ch,
+      wordIndex,
+      isCorrect: ch === expectedChar,
+    });
+  }
+
+  return keystrokes;
+};
+
 export const isPrefetchedSessionUsable = (
   session: (InitialTypingSession & { fetchedAt: number }) | null | undefined,
   duration: DurationOption,

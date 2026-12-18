@@ -11,6 +11,8 @@ interface HiddenInputProps {
   isLoadingWords: boolean;
   wordPoolError: string | null;
   onInputChange: (e: React.ChangeEvent<HTMLInputElement>) => void;
+  onCompositionStart?: (e: React.CompositionEvent<HTMLInputElement>) => void;
+  onCompositionEnd?: (e: React.CompositionEvent<HTMLInputElement>) => void;
 }
 
 export const HiddenInput: React.FC<HiddenInputProps> = ({
@@ -19,6 +21,8 @@ export const HiddenInput: React.FC<HiddenInputProps> = ({
   isLoadingWords,
   wordPoolError,
   onInputChange,
+  onCompositionStart,
+  onCompositionEnd,
 }) => {
   return (
     <input
@@ -26,6 +30,8 @@ export const HiddenInput: React.FC<HiddenInputProps> = ({
       type="text"
       value={currentInput}
       onChange={onInputChange}
+      onCompositionStart={onCompositionStart}
+      onCompositionEnd={onCompositionEnd}
       className="sr-only"
       aria-label="Typing test input"
       autoFocus
