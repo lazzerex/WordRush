@@ -42,7 +42,7 @@ const TestResults = dynamic(
 
 const SUPPORTED_LANGUAGES = [
   { code: 'en', label: 'English' },
-  { code: 'vi', label: 'Tiếng Việt (Beta)' },
+  { code: 'vi', label: 'Tiếng Việt' },
 ];
 
 interface TypingTestProps {
