@@ -387,8 +387,45 @@ dialog::backdrop {
 }
 
 /* Override common zinc utility classes with theme tokens */
+.bg-zinc-950,
 .bg-zinc-900 {
   background-color: var(--color-bg-primary) !important;
+}
+
+.bg-zinc-900\/95 {
+  background-color: color-mix(in srgb, var(--color-bg-primary) 95%, transparent) !important;
+}
+
+.bg-zinc-900\/90 {
+  background-color: color-mix(in srgb, var(--color-bg-primary) 90%, transparent) !important;
+}
+
+.bg-zinc-900\/85 {
+  background-color: color-mix(in srgb, var(--color-bg-primary) 85%, transparent) !important;
+}
+
+.bg-zinc-900\/80 {
+  background-color: color-mix(in srgb, var(--color-bg-primary) 80%, transparent) !important;
+}
+
+.bg-zinc-900\/70 {
+  background-color: color-mix(in srgb, var(--color-bg-primary) 70%, transparent) !important;
+}
+
+.bg-zinc-900\/60 {
+  background-color: color-mix(in srgb, var(--color-bg-primary) 60%, transparent) !important;
+}
+
+.bg-zinc-900\/50 {
+  background-color: color-mix(in srgb, var(--color-bg-primary) 50%, transparent) !important;
+}
+
+.bg-zinc-900\/45 {
+  background-color: color-mix(in srgb, var(--color-bg-primary) 45%, transparent) !important;
+}
+
+.bg-zinc-900\/40 {
+  background-color: color-mix(in srgb, var(--color-bg-primary) 40%, transparent) !important;
 }
 
 .bg-zinc-800 {
@@ -397,6 +434,10 @@ dialog::backdrop {
 
 .bg-zinc-800\/90 {
   background-color: color-mix(in srgb, var(--color-bg-secondary) 96%, transparent) !important;
+}
+
+.bg-zinc-800\/80 {
+  background-color: color-mix(in srgb, var(--color-bg-secondary) 94%, transparent) !important;
 }
 
 .bg-zinc-800\/70 {
@@ -411,6 +452,10 @@ dialog::backdrop {
   background-color: color-mix(in srgb, var(--color-bg-secondary) 80%, transparent) !important;
 }
 
+.bg-zinc-800\/40 {
+  background-color: color-mix(in srgb, var(--color-bg-secondary) 72%, transparent) !important;
+}
+
 .bg-zinc-800\/30 {
   background-color: color-mix(in srgb, var(--color-bg-secondary) 60%, transparent) !important;
 }
@@ -423,8 +468,30 @@ dialog::backdrop {
   background-color: color-mix(in srgb, var(--color-bg-secondary) 32%, transparent) !important;
 }
 
+.bg-zinc-700,
+.bg-zinc-600 {
+  background-color: var(--color-bg-tertiary) !important;
+}
+
+.bg-zinc-700\/70 {
+  background-color: color-mix(in srgb, var(--color-bg-tertiary) 70%, transparent) !important;
+}
+
+.bg-zinc-700\/60 {
+  background-color: color-mix(in srgb, var(--color-bg-tertiary) 60%, transparent) !important;
+}
+
+.bg-zinc-700\/50 {
+  background-color: color-mix(in srgb, var(--color-bg-tertiary) 50%, transparent) !important;
+}
+
+.bg-zinc-700\/40 {
+  background-color: color-mix(in srgb, var(--color-bg-tertiary) 40%, transparent) !important;
+}
+
 .border-zinc-800,
 .border-zinc-700,
+.border-zinc-700\/70,
 .border-zinc-700\/60,
 .border-zinc-700\/50,
 .border-zinc-700\/40,
@@ -434,7 +501,8 @@ dialog::backdrop {
 }
 
 .text-zinc-100,
-.text-zinc-200 {
+.text-zinc-200,
+.text-zinc-300 {
   color: var(--color-text-primary) !important;
 }
 

@@ -5,6 +5,23 @@ import { getDefaultThemeVariables } from './theme';
 
 const GLOBALS_CSS_PATH = path.resolve(process.cwd(), 'src/app/globals.css');
 const DOCK_CSS_PATH = path.resolve(process.cwd(), 'src/components/Dock.css');
+const SEED_SQL_PATH = path.resolve(process.cwd(), 'supabase/seed.sql');
+
+function parseSeededThemes(sql: string): Array<{ name: string; vars: Record<string, string> }> {
+  const firstLine = sql.split(/\r?\n/)[0] ?? '';
+  const regex = /'([a-z-]+)',\s*'[^']+',\s*'[^']*',\s*\d+,\s*'\{[^}]+\}',\s*'(\{[^}]+\})'/g;
+  const themes: Array<{ name: string; vars: Record<string, string> }> = [];
+  let match = regex.exec(firstLine);
+  while (match !== null) {
+    const name = match[1];
+    const varsJson = match[2];
+    if (name && varsJson) {
+      themes.push({ name, vars: JSON.parse(varsJson) as Record<string, string> });
+    }
+    match = regex.exec(firstLine);
+  }
+  return themes;
+}
 
 function hexToRgb(hex: string): [number, number, number] {
   const clean = hex.replace('#', '').trim();
@@ -140,5 +157,61 @@ describe('theme tokens and CSS accessibility contract', () => {
     expect(reducedMotionMatch).not.toBeNull();
     expect(reducedMotionMatch?.[1]).toContain('animation: none !important');
     expect(reducedMotionMatch?.[1]).not.toContain('wrFadeMinimal');
+  });
+
+  it('meets WCAG AA (>= 4.5:1) contrast across all seeded themes and syncs default theme', () => {
+    const seedSql = readFileSync(SEED_SQL_PATH, 'utf8');
+    const seededThemes = parseSeededThemes(seedSql);
+    expect(seededThemes.length).toBeGreaterThanOrEqual(7);
+
+    const defaultSeed = seededThemes.find((theme) => theme.name === 'default');
+    expect(defaultSeed).toBeDefined();
+    expect(defaultSeed?.vars['--color-text-tertiary']).toBe(
+      defaultThemeVars['--color-text-tertiary']
+    );
+    expect(defaultSeed?.vars['--color-text-primary']).toBe(
+      defaultThemeVars['--color-text-primary']
+    );
+
+    for (const theme of seededThemes) {
+      const bgPrimary = theme.vars['--color-bg-primary'] ?? '';
+      const bgSecondary = theme.vars['--color-bg-secondary'] ?? '';
+      const textPrimary = theme.vars['--color-text-primary'] ?? '';
+      const textSecondary = theme.vars['--color-text-secondary'] ?? '';
+      const textTertiary = theme.vars['--color-text-tertiary'] ?? '';
+
+      expect(
+        contrastRatio(textPrimary, bgPrimary),
+        `${theme.name} primary/bg1`
+      ).toBeGreaterThanOrEqual(4.5);
+      expect(
+        contrastRatio(textPrimary, bgSecondary),
+        `${theme.name} primary/bg2`
+      ).toBeGreaterThanOrEqual(4.5);
+      expect(
+        contrastRatio(textSecondary, bgPrimary),
+        `${theme.name} secondary/bg1`
+      ).toBeGreaterThanOrEqual(4.5);
+      expect(
+        contrastRatio(textSecondary, bgSecondary),
+        `${theme.name} secondary/bg2`
+      ).toBeGreaterThanOrEqual(4.5);
+      expect(
+        contrastRatio(textTertiary, bgPrimary),
+        `${theme.name} tertiary/bg1`
+      ).toBeGreaterThanOrEqual(4.5);
+      expect(
+        contrastRatio(textTertiary, bgSecondary),
+        `${theme.name} tertiary/bg2`
+      ).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it('maps unthemed dark zinc utility classes to theme tokens for Light Mode', () => {
+    expect(globalsCss).toContain('.bg-zinc-950');
+    expect(globalsCss).toContain('.bg-zinc-900\\/50');
+    expect(globalsCss).toContain('.bg-zinc-800\\/40');
+    expect(globalsCss).toContain('.bg-zinc-700');
+    expect(globalsCss).toContain('.text-zinc-300');
   });
 });

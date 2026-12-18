@@ -886,7 +886,7 @@ function WordPreview({
           >
             {isCurrent && currentInput !== undefined ? (
               <>
-                <span className="text-white">{currentInput}</span>
+                <span className="text-zinc-100">{currentInput}</span>
                 <span className="opacity-40">{word.slice(currentInput.length)}</span>
               </>
             ) : (
