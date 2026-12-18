@@ -34,6 +34,7 @@ vi.mock('@/components/AppLink', () => ({
 }));
 
 import HomeClient from '@/app/HomeClient';
+import LeaderboardClient from '@/app/leaderboard/LeaderboardClient';
 import NotFound from '@/app/not-found';
 import ChatBox from './ChatBox';
 import Dock from './Dock';
@@ -167,5 +168,28 @@ describe('SSR accessibility invariants', () => {
   it('renders nothing for OfflineBanner during SSR', () => {
     const html = renderToStaticMarkup(React.createElement(OfflineBanner));
     expect(html).toBe('');
+  });
+
+  it('renders LeaderboardClient with valid direct rowgroup children inside role=table', () => {
+    const html = renderToStaticMarkup(
+      React.createElement(LeaderboardClient, {
+        initialTotal: 1,
+        initialEntries: [
+          {
+            id: 'entry-1',
+            user_id: 'user-1',
+            username: 'alice',
+            wpm: 112,
+            accuracy: 98,
+            created_at: '2026-12-18T10:00:00.000Z',
+            rank: 1,
+          },
+        ],
+      })
+    );
+    expect(html).toMatch(/<div role="table" aria-label="Leaderboard"[^>]*><div role="rowgroup">/);
+    expect(html).toContain('role="columnheader"');
+    expect(html).toContain('role="cell"');
+    assertEveryButtonHasAccessibleName(html);
   });
 });

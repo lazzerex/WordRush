@@ -73,7 +73,7 @@ async function fetchLeaderboardChunk(
 export default function LeaderboardClient({
   initialEntries,
   initialTotal,
-}: LeaderboardClientProps = {}) {
+}: LeaderboardClientProps) {
   const PAGE_SIZE = 10;
   const PAGE_CACHE_TTL_MS = 15000;
   const ROW_TRANSITION_MS = 180;
@@ -721,27 +721,29 @@ export default function LeaderboardClient({
               </AppLink>
             </div>
           ) : (
-            <div role="table" aria-label="Leaderboard">
+            <div>
               <div className="overflow-x-auto">
-                <div className="min-w-[720px]">
-                  <div
-                    role="row"
-                    className={`grid ${GRID_COLUMNS} bg-zinc-900/40 text-left text-xs font-medium uppercase tracking-wider text-zinc-400`}
-                  >
-                    <div role="columnheader" className="px-6 py-3.5">
-                      Rank
-                    </div>
-                    <div role="columnheader" className="px-6 py-3.5">
-                      Player
-                    </div>
-                    <div role="columnheader" className="px-6 py-3.5">
-                      WPM
-                    </div>
-                    <div role="columnheader" className="px-6 py-3.5">
-                      Accuracy
-                    </div>
-                    <div role="columnheader" className="px-6 py-3.5">
-                      When
+                <div role="table" aria-label="Leaderboard" className="min-w-[720px]">
+                  <div role="rowgroup">
+                    <div
+                      role="row"
+                      className={`grid ${GRID_COLUMNS} bg-zinc-900/40 text-left text-xs font-medium uppercase tracking-wider text-zinc-400`}
+                    >
+                      <div role="columnheader" className="px-6 py-3.5">
+                        Rank
+                      </div>
+                      <div role="columnheader" className="px-6 py-3.5">
+                        Player
+                      </div>
+                      <div role="columnheader" className="px-6 py-3.5">
+                        WPM
+                      </div>
+                      <div role="columnheader" className="px-6 py-3.5">
+                        Accuracy
+                      </div>
+                      <div role="columnheader" className="px-6 py-3.5">
+                        When
+                      </div>
                     </div>
                   </div>
 
@@ -829,7 +831,7 @@ export default function LeaderboardClient({
                     type="button"
                     onClick={() => setCurrentPage((page) => Math.max(1, page - 1))}
                     disabled={currentPage <= 1 || loading || refreshing}
-                    className="inline-flex items-center gap-1 rounded-lg border border-zinc-700 px-3 py-1.5 text-xs font-semibold text-zinc-200 transition-colors duration-150 hover:border-zinc-500 hover:text-zinc-100 disabled:cursor-not-allowed disabled:opacity-50"
+                    className="min-h-[44px] sm:min-h-0 inline-flex items-center gap-1 rounded-lg border border-zinc-700 px-3.5 py-2 sm:px-3 sm:py-1.5 text-xs font-semibold text-zinc-200 transition-colors duration-150 hover:border-zinc-500 hover:text-zinc-100 disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     <ChevronLeft className="w-3.5 h-3.5" aria-hidden="true" />
                     Previous
@@ -843,7 +845,7 @@ export default function LeaderboardClient({
                       setCurrentPage((page) => Math.min(pageBounds.totalPages, page + 1))
                     }
                     disabled={currentPage >= pageBounds.totalPages || loading || refreshing}
-                    className="inline-flex items-center gap-1 rounded-lg border border-zinc-700 px-3 py-1.5 text-xs font-semibold text-zinc-200 transition-colors duration-150 hover:border-zinc-500 hover:text-zinc-100 disabled:cursor-not-allowed disabled:opacity-50"
+                    className="min-h-[44px] sm:min-h-0 inline-flex items-center gap-1 rounded-lg border border-zinc-700 px-3.5 py-2 sm:px-3 sm:py-1.5 text-xs font-semibold text-zinc-200 transition-colors duration-150 hover:border-zinc-500 hover:text-zinc-100 disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     Next
                     <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
