@@ -77,7 +77,7 @@ jobs:
         run: npm run test:coverage
 
   build:
-    name: Build & Security Audit
+    name: Build
     runs-on: ubuntu-latest
     timeout-minutes: 10
 
@@ -114,6 +114,20 @@ jobs:
 
       - name: Build
         run: npm run build
+
+  audit:
+    name: Security Audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+
+      - name: Setup Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
 
       - name: Audit (fails on critical only)
         run: npm audit --audit-level=critical
@@ -188,3 +202,25 @@ jobs:
             test-results/
           retention-days: 7
           if-no-files-found: ignore
+
+  verify:
+    name: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    needs: [lint, typecheck, test, build, audit, e2e]
+    if: always()
+
+    steps:
+      - name: Check all jobs passed
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+        run: |
+          node -e '
+            const needs = JSON.parse(process.env.NEEDS_JSON);
+            const failed = Object.entries(needs).filter(([, v]) => v.result !== "success");
+            if (failed.length > 0) {
+              console.error("Failed jobs:", failed.map(([k, v]) => `${k}=${v.result}`).join(", "));
+              process.exit(1);
+            }
+            console.log("All checks passed:", Object.keys(needs).join(", "));
+          '
