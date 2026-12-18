@@ -260,6 +260,11 @@ dialog::backdrop {
   animation: caret-blink 1s steps(1) infinite;
 }
 
+.wr-caret {
+  transition: transform 80ms var(--ease-smooth);
+  will-change: transform;
+}
+
 .animate-shake {
   animation: shake 0.2s ease-in-out;
 }
@@ -317,7 +322,8 @@ dialog::backdrop {
     animation: none !important;
   }
 
-  .transition-smooth {
+  .transition-smooth,
+  .wr-caret {
     transition-duration: 0.01ms !important;
   }
 

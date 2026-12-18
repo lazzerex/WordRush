@@ -69,11 +69,9 @@ const WordComponent: React.FC<WordProps> = ({
           )}
 
           <span
-            className="pointer-events-none absolute w-[2px] h-[1.3em] bg-yellow-400 rounded animate-caret"
+            className="pointer-events-none absolute left-0 top-1/2 w-[2px] h-[1.3em] bg-yellow-400 rounded animate-caret wr-caret"
             style={{
-              left: `calc(${cursorPositionCh}ch)`,
-              top: '50%',
-              transform: 'translate(-1px, -50%)',
+              transform: `translate3d(calc(${cursorPositionCh}ch - 1px), -50%, 0)`,
             }}
           />
         </>
