@@ -25,13 +25,16 @@ const SAMPLE_WORDS = [
 ];
 
 async function stubBackendRoutes(page: Page) {
-  await page.route('**/*.supabase.co/**', async (route) => {
-    await route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({ data: null, error: null }),
-    });
-  });
+  await page.route(
+    (url) => url.hostname.endsWith('.supabase.co') || url.host === '127.0.0.1:54321',
+    async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ data: null, error: null }),
+      });
+    }
+  );
 
   await page.route('**/api/typing-session', async (route) => {
     await route.fulfill({
