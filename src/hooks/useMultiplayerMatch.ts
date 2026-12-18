@@ -6,11 +6,13 @@ import {
   type MatchBundle,
   type QueueStatus,
   type PlayerUpdatePayload,
+  type PlayerUpdateResponse,
   type SupabaseMultiplayerService,
   type WordDiffChannelHandle,
 } from '@/services/multiplayerService';
 import {
   classifyMatchCompletion,
+  MULTIPLAYER_HEARTBEAT_INTERVAL_MS,
   type MatchCompletionReason,
   type WordStatusDiff,
 } from '@/lib/multiplayerValidation';
@@ -138,6 +140,7 @@ export function useMultiplayerMatch(currentElo: number | null = null): UseMultip
   const completionReasonRef = useRef<MatchCompletionReason | null>(null);
   const meRef = useRef<MultiplayerMatchPlayer | null>(null);
   const opponentRef = useRef<MultiplayerMatchPlayer | null>(null);
+  const lastActivitySentAtRef = useRef<number>(0);
 
   useEffect(() => {
     currentEloRef.current = currentElo;
@@ -236,6 +239,65 @@ export function useMultiplayerMatch(currentElo: number | null = null): UseMultip
     });
   }, []);
 
+  const settleFromProgressResponse = useCallback(
+    (response: PlayerUpdateResponse) => {
+      if (
+        response.status !== 'opponent_forfeited' &&
+        response.status !== 'aborted' &&
+        response.status !== 'already_completed'
+      ) {
+        return;
+      }
+
+      if (response.results.length > 0) {
+        applyAuthoritativeResults(response.results);
+      }
+
+      clearStoredActiveMatch();
+      finalizeRequested.current = true;
+      setMatch((prev) =>
+        prev && prev.state !== 'completed'
+          ? {
+              ...prev,
+              state: 'completed',
+              completed_at: prev.completed_at ?? new Date().toISOString(),
+            }
+          : prev
+      );
+
+      if (response.status === 'aborted') {
+        setCompletionReason('aborted');
+      } else if (response.status === 'opponent_forfeited') {
+        setCompletionReason('opponent_forfeited');
+      } else {
+        const myId = meRef.current?.user_id;
+        const oppId = opponentRef.current?.user_id;
+        const meResult =
+          (myId ? response.results.find((r) => r.userId === myId)?.result : null) ??
+          meRef.current?.result;
+        const oppResult =
+          (oppId ? response.results.find((r) => r.userId === oppId)?.result : null) ??
+          opponentRef.current?.result;
+        const activeMatch = matchRef.current;
+        setCompletionReason(
+          (prev) =>
+            prev ??
+            classifyMatchCompletion({
+              startedAt: activeMatch?.started_at,
+              completedAt: activeMatch?.completed_at ?? new Date().toISOString(),
+              duration: activeMatch?.duration ?? 30,
+              meResult,
+              opponentResult: oppResult,
+              finishedLocally: localFinishedRef.current,
+            })
+        );
+      }
+
+      setPhase('completed');
+    },
+    [applyAuthoritativeResults]
+  );
+
   const applyBundle = useCallback(
     (bundle: MatchBundle, fallbackWords?: string[]) => {
       const playerMap = new Map(bundle.players.map((player) => [player.user_id, player]));
@@ -283,6 +345,7 @@ export function useMultiplayerMatch(currentElo: number | null = null): UseMultip
       setOpponentWordStatuses({});
       setCompletionReason(null);
       localFinishedRef.current = Boolean(resolvedMe?.is_finished);
+      lastActivitySentAtRef.current = Date.now();
       setPhase(bundle.match.state === 'completed' ? 'completed' : 'playing');
       playerNameMap.current = nextNameMap;
 
@@ -528,15 +591,51 @@ export function useMultiplayerMatch(currentElo: number | null = null): UseMultip
       if (updates.is_finished) {
         localFinishedRef.current = true;
       }
+      lastActivitySentAtRef.current = Date.now();
       try {
-        await service.updatePlayerState(match.id, updates);
+        const response = await service.updatePlayerState(match.id, updates);
+        settleFromProgressResponse(response);
       } catch (err) {
         logger.error('Failed to update player state', err);
         setError((err as Error).message ?? 'Unable to sync progress');
       }
     },
-    [match, service]
+    [match, service, settleFromProgressResponse]
   );
+
+  useEffect(() => {
+    if (phase !== 'playing' || !match || match.state === 'completed') {
+      return;
+    }
+
+    let cancelled = false;
+    const matchId = match.id;
+
+    const timer = setInterval(() => {
+      if (cancelled || phaseRef.current !== 'playing') {
+        return;
+      }
+      if (Date.now() - lastActivitySentAtRef.current < MULTIPLAYER_HEARTBEAT_INTERVAL_MS - 250) {
+        return;
+      }
+      lastActivitySentAtRef.current = Date.now();
+      void service
+        .updatePlayerState(matchId, { heartbeat: true })
+        .then((response) => {
+          if (!cancelled && matchRef.current?.id === matchId) {
+            settleFromProgressResponse(response);
+          }
+        })
+        .catch((err) => {
+          logger.debug('Multiplayer heartbeat failed', err);
+        });
+    }, MULTIPLAYER_HEARTBEAT_INTERVAL_MS);
+
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [phase, match, service, settleFromProgressResponse]);
 
   const broadcastWordDiffs = useCallback((diffs: WordStatusDiff[]) => {
     const userId = meRef.current?.user_id;
