@@ -862,6 +862,9 @@ const TypingTest: React.FC<TypingTestProps> = ({ initialSession = null }) => {
                 cancel
               </span>
             </p>
+            <p className="sm:hidden rounded-lg border border-zinc-700/60 bg-zinc-800/40 px-3 py-1.5 text-xs text-zinc-400">
+              Best on desktop — tap the words above to type on mobile.
+            </p>
           </div>
         </div>
       ) : (
