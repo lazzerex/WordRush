@@ -38,6 +38,7 @@ import NotFound from '@/app/not-found';
 import ChatBox from './ChatBox';
 import Dock from './Dock';
 import Navigation from './Navigation';
+import OfflineBanner from './OfflineBanner';
 import Modal from './ui/Modal';
 
 function assertEveryButtonHasAccessibleName(html: string) {
@@ -161,5 +162,10 @@ describe('SSR accessibility invariants', () => {
     expect(html).toContain('Page not found');
     expect(html).toContain('href="/"');
     assertEveryButtonHasAccessibleName(html);
+  });
+
+  it('renders nothing for OfflineBanner during SSR', () => {
+    const html = renderToStaticMarkup(React.createElement(OfflineBanner));
+    expect(html).toBe('');
   });
 });
