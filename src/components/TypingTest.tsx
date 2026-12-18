@@ -14,6 +14,7 @@ import {
   extractCommittedKeystrokes,
   isPrefetchedSessionUsable,
   normalizeTypingInput,
+  resolveTypingShortcutAction,
 } from './TypingTest/helpers';
 import type {
   DurationOption,
@@ -112,6 +113,7 @@ const TypingTest: React.FC<TypingTestProps> = ({ initialSession = null }) => {
   const prefetchedSessionRef = useRef<(InitialTypingSession & { fetchedAt: number }) | null>(null);
   const isComposingRef = useRef<boolean>(false);
   const preCompositionInputRef = useRef<string>('');
+  const tabArmedAtRef = useRef<number | null>(null);
 
   useEffect(() => {
     wordsToTypeRef.current = wordsToType;
@@ -622,6 +624,74 @@ const TypingTest: React.FC<TypingTestProps> = ({ initialSession = null }) => {
     };
   }, []);
 
+  useEffect(() => {
+    if (typeof window === 'undefined') {
+      return;
+    }
+
+    const handleShortcutKeyDown = (e: KeyboardEvent) => {
+      if (e.isComposing || e.ctrlKey || e.metaKey || e.altKey) {
+        return;
+      }
+      if (e.key !== 'Tab' && e.key !== 'Enter' && e.key !== 'Escape') {
+        tabArmedAtRef.current = null;
+        return;
+      }
+
+      const target = e.target as HTMLElement | null;
+      const isTypingFocused =
+        target === inputRef.current ||
+        target === containerRef.current ||
+        Boolean(containerRef.current && target && containerRef.current.contains(target));
+      const isInteractiveTarget = Boolean(
+        target &&
+          (target.tagName === 'INPUT' ||
+            target.tagName === 'TEXTAREA' ||
+            target.tagName === 'SELECT' ||
+            target.tagName === 'BUTTON' ||
+            target.tagName === 'A' ||
+            target.isContentEditable)
+      );
+      const hasOpenDialog = Boolean(document.querySelector('dialog[open]'));
+
+      const action = resolveTypingShortcutAction({
+        key: e.key,
+        nowMs: Date.now(),
+        tabArmedAtMs: tabArmedAtRef.current,
+        testActive,
+        isTypingFocused,
+        isInteractiveTarget,
+        hasOpenDialog,
+      });
+
+      if (action === 'arm-restart') {
+        tabArmedAtRef.current = Date.now();
+        if (isTypingFocused && testActive) {
+          e.preventDefault();
+        }
+        return;
+      }
+
+      if (action === 'restart') {
+        e.preventDefault();
+        tabArmedAtRef.current = null;
+        handleResetRef.current();
+        return;
+      }
+
+      if (action === 'cancel') {
+        e.preventDefault();
+        tabArmedAtRef.current = null;
+        handleResetRef.current();
+      }
+    };
+
+    window.addEventListener('keydown', handleShortcutKeyDown);
+    return () => {
+      window.removeEventListener('keydown', handleShortcutKeyDown);
+    };
+  }, [testActive]);
+
   // Change duration
   const handleDurationChange = (duration: DurationOption) => {
     if (duration === selectedDuration) {
@@ -772,6 +842,27 @@ const TypingTest: React.FC<TypingTestProps> = ({ initialSession = null }) => {
             onCompositionStart={handleCompositionStart}
             onCompositionEnd={handleCompositionEnd}
           />
+          <div className="flex flex-col items-center gap-2 pt-1 text-center">
+            <p className="hidden sm:flex items-center justify-center gap-2 text-xs text-zinc-400">
+              <span>
+                <kbd className="rounded border border-zinc-700 bg-zinc-800/80 px-1.5 py-0.5 font-mono text-[11px] text-zinc-200">
+                  Tab
+                </kbd>{' '}
+                +{' '}
+                <kbd className="rounded border border-zinc-700 bg-zinc-800/80 px-1.5 py-0.5 font-mono text-[11px] text-zinc-200">
+                  Enter
+                </kbd>{' '}
+                restart
+              </span>
+              <span aria-hidden="true">·</span>
+              <span>
+                <kbd className="rounded border border-zinc-700 bg-zinc-800/80 px-1.5 py-0.5 font-mono text-[11px] text-zinc-200">
+                  Esc
+                </kbd>{' '}
+                cancel
+              </span>
+            </p>
+          </div>
         </div>
       ) : (
         <TestResults

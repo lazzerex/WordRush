@@ -161,6 +161,54 @@ export const extractCommittedKeystrokes = (
   return keystrokes;
 };
 
+export const TAB_RESTART_WINDOW_MS = 1500;
+
+export type TypingShortcutAction = 'arm-restart' | 'restart' | 'cancel' | 'none';
+
+export const resolveTypingShortcutAction = (params: {
+  key: string;
+  nowMs: number;
+  tabArmedAtMs: number | null;
+  testActive: boolean;
+  isTypingFocused: boolean;
+  isInteractiveTarget: boolean;
+  hasOpenDialog: boolean;
+}): TypingShortcutAction => {
+  const {
+    key,
+    nowMs,
+    tabArmedAtMs,
+    testActive,
+    isTypingFocused,
+    isInteractiveTarget,
+    hasOpenDialog,
+  } = params;
+
+  if (hasOpenDialog) {
+    return 'none';
+  }
+
+  if (key === 'Escape' && testActive) {
+    return 'cancel';
+  }
+
+  if (key === 'Tab' && (isTypingFocused || !isInteractiveTarget)) {
+    return 'arm-restart';
+  }
+
+  if (
+    key === 'Enter' &&
+    tabArmedAtMs !== null &&
+    nowMs - tabArmedAtMs >= 0 &&
+    nowMs - tabArmedAtMs <= TAB_RESTART_WINDOW_MS &&
+    (isTypingFocused || !isInteractiveTarget)
+  ) {
+    return 'restart';
+  }
+
+  return 'none';
+};
+
 export const isPrefetchedSessionUsable = (
   session: (InitialTypingSession & { fetchedAt: number }) | null | undefined,
   duration: DurationOption,

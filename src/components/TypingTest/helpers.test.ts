@@ -6,6 +6,7 @@ import {
   generateRandomWords,
   isPrefetchedSessionUsable,
   normalizeTypingInput,
+  resolveTypingShortcutAction,
 } from './helpers';
 
 describe('calculateStats', () => {
@@ -136,5 +137,69 @@ describe('extractCommittedKeystrokes and Vietnamese NFC normalization', () => {
     expect(extractCommittedKeystrokes('được', 'được ', 'được', 2, 2100)).toEqual([
       { timestamp: 2100, key: ' ', wordIndex: 2, isCorrect: true },
     ]);
+  });
+});
+
+describe('resolveTypingShortcutAction', () => {
+  it('arms restart on Tab, restarts on Enter within window, and cancels on Esc', () => {
+    expect(
+      resolveTypingShortcutAction({
+        key: 'Tab',
+        nowMs: 1000,
+        tabArmedAtMs: null,
+        testActive: true,
+        isTypingFocused: true,
+        isInteractiveTarget: true,
+        hasOpenDialog: false,
+      })
+    ).toBe('arm-restart');
+
+    expect(
+      resolveTypingShortcutAction({
+        key: 'Enter',
+        nowMs: 1800,
+        tabArmedAtMs: 1000,
+        testActive: true,
+        isTypingFocused: true,
+        isInteractiveTarget: true,
+        hasOpenDialog: false,
+      })
+    ).toBe('restart');
+
+    expect(
+      resolveTypingShortcutAction({
+        key: 'Enter',
+        nowMs: 3000,
+        tabArmedAtMs: 1000,
+        testActive: true,
+        isTypingFocused: true,
+        isInteractiveTarget: true,
+        hasOpenDialog: false,
+      })
+    ).toBe('none');
+
+    expect(
+      resolveTypingShortcutAction({
+        key: 'Escape',
+        nowMs: 2000,
+        tabArmedAtMs: null,
+        testActive: true,
+        isTypingFocused: false,
+        isInteractiveTarget: false,
+        hasOpenDialog: false,
+      })
+    ).toBe('cancel');
+
+    expect(
+      resolveTypingShortcutAction({
+        key: 'Escape',
+        nowMs: 2000,
+        tabArmedAtMs: null,
+        testActive: true,
+        isTypingFocused: true,
+        isInteractiveTarget: false,
+        hasOpenDialog: true,
+      })
+    ).toBe('none');
   });
 });
