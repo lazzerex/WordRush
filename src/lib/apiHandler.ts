@@ -22,11 +22,12 @@ export class ApiError extends Error {
   readonly status: number;
   readonly details?: unknown;
   readonly retryAfter?: number;
+  readonly headers?: Record<string, string>;
 
   constructor(
     code: ApiErrorCode,
     message?: string,
-    options?: { details?: unknown; retryAfter?: number }
+    options?: { details?: unknown; retryAfter?: number; headers?: Record<string, string> }
   ) {
     const entry = API_ERROR_REGISTRY[code];
     super(message || entry.defaultMessage);
@@ -35,7 +36,23 @@ export class ApiError extends Error {
     this.status = entry.status;
     this.details = options?.details;
     this.retryAfter = options?.retryAfter;
+    this.headers = options?.headers;
   }
+}
+
+export function createRateLimitApiError(
+  result: { limit?: number; remaining?: number; reset?: number; error?: string },
+  message?: string
+): ApiError {
+  const retryAfter = result.reset ? Math.max(1, Math.ceil((result.reset - Date.now()) / 1000)) : 60;
+  return new ApiError('RATE_LIMITED', message || result.error, {
+    retryAfter,
+    headers: {
+      'X-RateLimit-Limit': String(result.limit ?? 0),
+      'X-RateLimit-Remaining': String(result.remaining ?? 0),
+      'X-RateLimit-Reset': String(result.reset ?? 0),
+    },
+  });
 }
 
 const REQUEST_ID_REGEX = /^[a-zA-Z0-9._-]{8,64}$/;
@@ -106,6 +123,7 @@ export function errorResponse(
   options?: { noStore?: boolean }
 ): NextResponse {
   const headers: Record<string, string> = {
+    ...(error.headers ?? {}),
     'X-Request-Id': requestId,
   };
 
@@ -130,15 +148,19 @@ export function errorResponse(
   );
 }
 
-export interface ApiHandlerContext {
+export interface ApiHandlerContext<TParams = Record<string, string>> {
   requestId: string;
+  params: Promise<TParams>;
 }
 
-export function withApiHandler(
-  handler: (request: NextRequest, context: ApiHandlerContext) => Promise<NextResponse>,
+export function withApiHandler<TParams = Record<string, string>>(
+  handler: (request: NextRequest, context: ApiHandlerContext<TParams>) => Promise<NextResponse>,
   options?: { noStore?: boolean; checkOrigin?: boolean }
 ) {
-  return async (request: NextRequest): Promise<NextResponse> => {
+  return async (
+    request: NextRequest,
+    routeContext?: { params: Promise<TParams> }
+  ): Promise<NextResponse> => {
     const requestId = resolveRequestId(request);
 
     if (options?.checkOrigin && !verifyOrigin(request)) {
@@ -146,7 +168,10 @@ export function withApiHandler(
     }
 
     try {
-      const response = await handler(request, { requestId });
+      const response = await handler(request, {
+        requestId,
+        params: routeContext?.params ?? Promise.resolve({} as TParams),
+      });
       response.headers.set('X-Request-Id', requestId);
       if (options?.noStore) {
         response.headers.set('Cache-Control', 'no-store');
