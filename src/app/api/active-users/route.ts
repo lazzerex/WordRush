@@ -88,6 +88,11 @@ export async function GET(request: NextRequest) {
  *               properties:
  *                 success:
  *                   type: boolean
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     activeUsers:
+ *                       type: integer
  *       400:
  *         description: Missing/invalid guestId for a guest caller
  *       429:
@@ -137,8 +142,13 @@ export async function POST(request: NextRequest) {
       }
     }
 
+    const activeUsers = await getActiveUsersCount();
+
     return NextResponse.json({
       success: true,
+      data: {
+        activeUsers,
+      },
     });
   } catch (error) {
     logger.error('Error marking user active:', error);

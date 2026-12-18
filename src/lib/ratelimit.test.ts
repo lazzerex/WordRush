@@ -1,6 +1,12 @@
 import type { Ratelimit } from '@upstash/ratelimit';
 import { describe, expect, it, vi } from 'vitest';
-import { checkRateLimit, createRateLimitResponse, getRateLimitIdentifier } from './ratelimit';
+import {
+  checkRateLimit,
+  createRateLimitResponse,
+  generalLimiter,
+  getRateLimitIdentifier,
+  leaderboardLimiter,
+} from './ratelimit';
 
 describe('checkRateLimit fallback', () => {
   it('enforces the in-memory limit when Redis limiter is null', async () => {
@@ -29,6 +35,19 @@ describe('checkRateLimit fallback', () => {
 
     expect(blockedA.success).toBe(false);
     expect(allowedB.success).toBe(true);
+  });
+
+  it('isolates fallback buckets per limiter prefix when Redis is off', async () => {
+    const id = `ip:shared-${Date.now()}-${Math.random()}`;
+
+    await checkRateLimit(generalLimiter, id, 2);
+    await checkRateLimit(generalLimiter, id, 2);
+    const blockedGeneral = await checkRateLimit(generalLimiter, id, 2);
+    const allowedLeaderboard = await checkRateLimit(leaderboardLimiter, id, 2);
+
+    expect(blockedGeneral.success).toBe(false);
+    expect(allowedLeaderboard.success).toBe(true);
+    expect(allowedLeaderboard.remaining).toBe(1);
   });
 
   it('falls back to in-memory limiter when Redis throws', async () => {
@@ -134,9 +153,12 @@ describe('createRateLimitResponse', () => {
       redis: {},
     }));
     const mod = await import('./ratelimit');
-    expect(mod.testSubmissionLimiter).not.toBeNull();
-    expect(mod.adminLimiter).not.toBeNull();
-    expect(mod.multiplayerProgressLimiter).not.toBeNull();
+    expect(mod.testSubmissionLimiter.client).not.toBeNull();
+    expect(mod.adminLimiter.client).not.toBeNull();
+    expect(mod.multiplayerProgressLimiter.client).not.toBeNull();
+    expect(
+      (mod.generalLimiter.client as unknown as { analytics?: unknown })?.analytics
+    ).toBeUndefined();
     vi.doUnmock('./redis');
     vi.resetModules();
   });

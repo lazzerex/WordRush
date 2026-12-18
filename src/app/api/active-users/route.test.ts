@@ -57,5 +57,9 @@ describe('POST /api/active-users', () => {
     );
     expect(res.status).toBe(200);
     expect(mockMarkUserActive).toHaveBeenCalledWith('u-1');
+    await expect(res.json()).resolves.toEqual({
+      success: true,
+      data: { activeUsers: 3 },
+    });
   });
 });

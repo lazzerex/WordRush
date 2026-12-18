@@ -207,8 +207,8 @@ export async function getUserStreak(userId: string): Promise<UserStreak | null> 
  */
 const ACTIVE_USERS_KEY = 'active:users';
 const ACTIVE_IP_GUESTS_PREFIX = 'active:ip-guests';
-const ACTIVE_WINDOW_MS = 120000;
-const ACTIVE_IP_TTL_SECONDS = 120;
+const ACTIVE_WINDOW_MS = 150000;
+const ACTIVE_IP_TTL_SECONDS = 150;
 export const MAX_GUESTS_PER_IP = 5;
 
 export function canTrackGuestForIp(
