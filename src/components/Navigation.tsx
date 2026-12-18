@@ -19,6 +19,7 @@ import { logger } from '@/lib/logger';
 import AppLink from '@/components/AppLink';
 import OnlinePlayersCounter from '@/components/OnlinePlayersCounter';
 import { useSupabase } from '@/components/SupabaseProvider';
+import { useAnimatedNumber } from '@/hooks/useAnimatedNumber';
 
 export type UserInfo = {
   id: string;
@@ -101,6 +102,7 @@ export default function Navigation() {
   const requestIdRef = useRef(0);
   const pathname = usePathname();
   const { supabase } = useSupabase();
+  const { value: animatedCoins, trend: coinTrend } = useAnimatedNumber(coins, 400);
 
   const loadUserProfile = useCallback(async (background = false) => {
     const requestId = ++requestIdRef.current;
@@ -239,8 +241,12 @@ export default function Navigation() {
                 aria-label={`${coins} coins`}
               >
                 <Coins className="w-4 h-4 text-yellow-500 wr-accent" aria-hidden="true" />
-                <span className="text-xs sm:text-sm font-semibold text-yellow-500 wr-accent tabular-nums">
-                  {coins}
+                <span
+                  className={`text-xs sm:text-sm font-semibold tabular-nums transition-colors duration-200 ${
+                    coinTrend === 'up' ? 'text-green-400' : 'text-yellow-500 wr-accent'
+                  }`}
+                >
+                  {Math.round(animatedCoins)}
                 </span>
               </div>
             )}

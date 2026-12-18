@@ -12,6 +12,7 @@ import {
 } from 'recharts';
 
 import type { WpmBucket } from './TypingTest/types';
+import { useAnimatedNumber } from '@/hooks/useAnimatedNumber';
 
 interface StatsChartProps {
   wpm: number;
@@ -49,6 +50,8 @@ const StatsChart: React.FC<StatsChartProps> = ({
   wpmHistory,
 }) => {
   const [mounted, setMounted] = useState(false);
+  const { value: animatedWpm } = useAnimatedNumber(wpm, 420, 0);
+  const { value: animatedAccuracy } = useAnimatedNumber(accuracy, 420, 0);
 
   useEffect(() => {
     setMounted(true);
@@ -79,7 +82,7 @@ const StatsChart: React.FC<StatsChartProps> = ({
         <div className="bg-zinc-800/50 rounded-xl p-4 border border-zinc-700/50">
           <div className="text-zinc-400 text-xs uppercase tracking-wider mb-1">wpm</div>
           <div className="text-4xl sm:text-5xl font-bold text-yellow-500 leading-none mb-2 tabular-nums">
-            {wpm}
+            {Math.round(animatedWpm)}
           </div>
           <div className="text-zinc-400 text-xs">
             {wpm >= 100
@@ -97,7 +100,7 @@ const StatsChart: React.FC<StatsChartProps> = ({
         <div className="bg-zinc-800/50 rounded-xl p-4 border border-zinc-700/50">
           <div className="text-zinc-400 text-xs uppercase tracking-wider mb-1">acc</div>
           <div className="text-3xl sm:text-4xl font-bold text-green-400 leading-none mb-2 tabular-nums">
-            {accuracy}%
+            {Math.round(animatedAccuracy)}%
           </div>
           <div className="text-zinc-400 text-xs">
             {accuracy >= 95

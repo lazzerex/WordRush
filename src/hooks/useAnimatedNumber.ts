@@ -5,19 +5,42 @@ export type AnimatedTrend = 'up' | 'down' | null;
 /**
  * Smoothly animates a numeric value and exposes the current motion trend (up/down).
  */
-export function useAnimatedNumber(targetValue: number | null | undefined, duration = 600) {
-  const [displayValue, setDisplayValue] = useState<number>(() =>
-    typeof targetValue === 'number' ? targetValue : 0
-  );
+export function useAnimatedNumber(
+  targetValue: number | null | undefined,
+  duration = 600,
+  initialValue?: number
+) {
+  const [displayValue, setDisplayValue] = useState<number>(() => {
+    if (typeof initialValue === 'number') {
+      return initialValue;
+    }
+    return typeof targetValue === 'number' ? targetValue : 0;
+  });
   const [trend, setTrend] = useState<AnimatedTrend>(null);
   const previousValueRef = useRef<number | null>(
-    typeof targetValue === 'number' ? targetValue : null
+    typeof initialValue === 'number'
+      ? initialValue
+      : typeof targetValue === 'number'
+        ? targetValue
+        : null
   );
   const rafRef = useRef<number | null>(null);
   const resetTrendTimeout = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     if (typeof targetValue !== 'number') {
+      return undefined;
+    }
+
+    const prefersReducedMotion =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    if (prefersReducedMotion || duration <= 0) {
+      previousValueRef.current = targetValue;
+      setDisplayValue(targetValue);
+      setTrend(null);
       return undefined;
     }
 
