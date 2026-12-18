@@ -34,9 +34,12 @@ vi.mock('@/components/AppLink', () => ({
 }));
 
 import HomeClient from '@/app/HomeClient';
+import LeaderboardClient from '@/app/leaderboard/LeaderboardClient';
+import NotFound from '@/app/not-found';
 import ChatBox from './ChatBox';
 import Dock from './Dock';
 import Navigation from './Navigation';
+import OfflineBanner from './OfflineBanner';
 import Modal from './ui/Modal';
 
 function assertEveryButtonHasAccessibleName(html: string) {
@@ -150,5 +153,43 @@ describe('SSR accessibility invariants', () => {
       )
     );
     expect(html).toBe('');
+  });
+
+  it('renders custom NotFound page with one h1, main landmark, and home link', () => {
+    const html = renderToStaticMarkup(React.createElement(NotFound));
+    const h1Matches = html.match(/<h1[\s>]/gi) ?? [];
+    expect(h1Matches.length).toBe(1);
+    expect(html).toContain('<main');
+    expect(html).toContain('Page not found');
+    expect(html).toContain('href="/"');
+    assertEveryButtonHasAccessibleName(html);
+  });
+
+  it('renders nothing for OfflineBanner during SSR', () => {
+    const html = renderToStaticMarkup(React.createElement(OfflineBanner));
+    expect(html).toBe('');
+  });
+
+  it('renders LeaderboardClient with valid direct rowgroup children inside role=table', () => {
+    const html = renderToStaticMarkup(
+      React.createElement(LeaderboardClient, {
+        initialTotal: 1,
+        initialEntries: [
+          {
+            id: 'entry-1',
+            user_id: 'user-1',
+            username: 'alice',
+            wpm: 112,
+            accuracy: 98,
+            created_at: '2026-12-18T10:00:00.000Z',
+            rank: 1,
+          },
+        ],
+      })
+    );
+    expect(html).toMatch(/<div role="table" aria-label="Leaderboard"[^>]*><div role="rowgroup">/);
+    expect(html).toContain('role="columnheader"');
+    expect(html).toContain('role="cell"');
+    assertEveryButtonHasAccessibleName(html);
   });
 });

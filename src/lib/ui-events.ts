@@ -1,6 +1,7 @@
 export const COINS_EVENT = 'wrcoins:update';
 export const THEME_EVENT = 'wrtheme:update';
 export const LOADING_EVENT = 'wrloading:update';
+export const RESET_TEST_EVENT = 'wordrush:resetTest';
 
 export interface CoinsEventDetail {
   coins: number;
@@ -75,4 +76,12 @@ export const broadcastLoadingEvent = (detail: LoadingEventDetail) => {
   } else {
     setTimeout(emit, 0);
   }
+};
+
+export const broadcastResetTestEvent = () => {
+  if (typeof window === 'undefined') {
+    return;
+  }
+
+  window.dispatchEvent(new CustomEvent(RESET_TEST_EVENT));
 };

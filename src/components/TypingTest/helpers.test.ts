@@ -2,8 +2,11 @@ import { describe, expect, it } from 'vitest';
 import {
   buildWpmProgression,
   calculateStats,
+  extractCommittedKeystrokes,
   generateRandomWords,
   isPrefetchedSessionUsable,
+  normalizeTypingInput,
+  resolveTypingShortcutAction,
 } from './helpers';
 
 describe('calculateStats', () => {
@@ -107,5 +110,96 @@ describe('isPrefetchedSessionUsable', () => {
       false
     );
     expect(isPrefetchedSessionUsable(baseSession, 30, 'en', 250_000)).toBe(false);
+  });
+});
+
+describe('extractCommittedKeystrokes and Vietnamese NFC normalization', () => {
+  it('records same-length Telex diacritic transforms and Backspace events', () => {
+    expect(normalizeTypingInput('thế'.normalize('NFD'))).toBe('thế');
+    expect(extractCommittedKeystrokes('thê', 'thế', 'thế', 0, 1000)).toEqual([
+      { timestamp: 1000, key: 'ế', wordIndex: 0, isCorrect: true },
+    ]);
+    expect(extractCommittedKeystrokes('ab', 'a', 'abc', 0, 1100)).toEqual([
+      { timestamp: 1100, key: 'Backspace', wordIndex: 0, isCorrect: true },
+    ]);
+    expect(extractCommittedKeystrokes('same', 'same', 'same', 0, 1200)).toEqual([]);
+  });
+
+  it('normalizes NFD composition commits and marks trailing space correctly', () => {
+    const committed = extractCommittedKeystrokes('', 'được'.normalize('NFD'), 'được', 2, 2000);
+    expect(committed).toEqual([
+      { timestamp: 2000, key: 'đ', wordIndex: 2, isCorrect: true },
+      { timestamp: 2000, key: 'ư', wordIndex: 2, isCorrect: true },
+      { timestamp: 2000, key: 'ợ', wordIndex: 2, isCorrect: true },
+      { timestamp: 2000, key: 'c', wordIndex: 2, isCorrect: true },
+    ]);
+
+    expect(extractCommittedKeystrokes('được', 'được ', 'được', 2, 2100)).toEqual([
+      { timestamp: 2100, key: ' ', wordIndex: 2, isCorrect: true },
+    ]);
+  });
+});
+
+describe('resolveTypingShortcutAction', () => {
+  it('arms restart on Tab, restarts on Enter within window, and cancels on Esc', () => {
+    expect(
+      resolveTypingShortcutAction({
+        key: 'Tab',
+        nowMs: 1000,
+        tabArmedAtMs: null,
+        testActive: true,
+        isTypingFocused: true,
+        isInteractiveTarget: true,
+        hasOpenDialog: false,
+      })
+    ).toBe('arm-restart');
+
+    expect(
+      resolveTypingShortcutAction({
+        key: 'Enter',
+        nowMs: 1800,
+        tabArmedAtMs: 1000,
+        testActive: true,
+        isTypingFocused: true,
+        isInteractiveTarget: true,
+        hasOpenDialog: false,
+      })
+    ).toBe('restart');
+
+    expect(
+      resolveTypingShortcutAction({
+        key: 'Enter',
+        nowMs: 3000,
+        tabArmedAtMs: 1000,
+        testActive: true,
+        isTypingFocused: true,
+        isInteractiveTarget: true,
+        hasOpenDialog: false,
+      })
+    ).toBe('none');
+
+    expect(
+      resolveTypingShortcutAction({
+        key: 'Escape',
+        nowMs: 2000,
+        tabArmedAtMs: null,
+        testActive: true,
+        isTypingFocused: false,
+        isInteractiveTarget: false,
+        hasOpenDialog: false,
+      })
+    ).toBe('cancel');
+
+    expect(
+      resolveTypingShortcutAction({
+        key: 'Escape',
+        nowMs: 2000,
+        tabArmedAtMs: null,
+        testActive: true,
+        isTypingFocused: true,
+        isInteractiveTarget: false,
+        hasOpenDialog: true,
+      })
+    ).toBe('none');
   });
 });

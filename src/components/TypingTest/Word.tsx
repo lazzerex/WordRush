@@ -23,12 +23,14 @@ const WordComponent: React.FC<WordProps> = ({
 }) => {
   const isCurrentWord = index === currentWordIndex;
   const isPastWord = index < currentWordIndex;
+  const normalizedWord = word.normalize('NFC');
+  const normalizedInput = currentInput.normalize('NFC');
 
-  const baseWidthCh = Math.max(word.length, 1);
+  const baseWidthCh = Math.max(normalizedWord.length, 1);
   const displayWidthCh = isCurrentWord
-    ? Math.max(baseWidthCh, Math.max(currentInput.length, 1))
+    ? Math.max(baseWidthCh, Math.max(normalizedInput.length, 1))
     : baseWidthCh;
-  const cursorPositionCh = isCurrentWord ? Math.min(currentInput.length, displayWidthCh) : 0;
+  const cursorPositionCh = isCurrentWord ? Math.min(normalizedInput.length, displayWidthCh) : 0;
 
   return (
     <span
@@ -42,14 +44,14 @@ const WordComponent: React.FC<WordProps> = ({
     >
       {isCurrentWord ? (
         <>
-          {word.split('').map((char, charIndex) => {
-            const typedChar = currentInput[charIndex];
+          {normalizedWord.split('').map((char, charIndex) => {
+            const typedChar = normalizedInput[charIndex];
             let className = 'wr-text-tertiary transition-colors duration-150';
             let highlightClass = '';
 
             if (typedChar !== undefined) {
               className = typedChar === char ? 'wr-text-primary' : 'text-red-400';
-            } else if (charIndex === currentInput.length) {
+            } else if (charIndex === normalizedInput.length) {
               highlightClass = 'bg-zinc-700/70 rounded-sm outline outline-1 outline-zinc-600/60';
             }
 
@@ -60,16 +62,16 @@ const WordComponent: React.FC<WordProps> = ({
             );
           })}
 
-          {currentInput.length > word.length && (
-            <span className="text-red-400 animate-shake">{currentInput.slice(word.length)}</span>
+          {normalizedInput.length > normalizedWord.length && (
+            <span className="text-red-400 animate-shake">
+              {normalizedInput.slice(normalizedWord.length)}
+            </span>
           )}
 
           <span
-            className="pointer-events-none absolute w-[2px] h-[1.3em] bg-yellow-400 rounded animate-caret"
+            className="pointer-events-none absolute left-0 top-1/2 w-[2px] h-[1.3em] bg-yellow-400 rounded animate-caret wr-caret"
             style={{
-              left: `calc(${cursorPositionCh}ch)`,
-              top: '50%',
-              transform: 'translate(-1px, -50%)',
+              transform: `translate3d(calc(${cursorPositionCh}ch - 1px), -50%, 0)`,
             }}
           />
         </>

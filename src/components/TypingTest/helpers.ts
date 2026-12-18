@@ -109,6 +109,106 @@ export const buildWpmProgression = (
 
 export const PREFETCHED_SESSION_MAX_AGE_MS = 120_000;
 
+export const normalizeTypingInput = (value: string): string => value.normalize('NFC');
+
+export const extractCommittedKeystrokes = (
+  previousValue: string,
+  nextValue: string,
+  expectedWord: string,
+  wordIndex: number,
+  timestamp: number
+): KeystrokeData[] => {
+  const prev = normalizeTypingInput(previousValue);
+  const next = normalizeTypingInput(nextValue);
+  const expected = normalizeTypingInput(expectedWord);
+
+  if (next === prev) {
+    return [];
+  }
+
+  if (next.length < prev.length) {
+    return [
+      {
+        timestamp,
+        key: 'Backspace',
+        wordIndex,
+        isCorrect: true,
+      },
+    ];
+  }
+
+  let prefixLen = 0;
+  const minLen = Math.min(prev.length, next.length);
+  while (prefixLen < minLen && prev[prefixLen] === next[prefixLen]) {
+    prefixLen++;
+  }
+
+  const keystrokes: KeystrokeData[] = [];
+  for (let i = prefixLen; i < next.length; i++) {
+    const ch = next[i] ?? '';
+    if (ch.length === 0) {
+      continue;
+    }
+    const expectedChar = i === expected.length && ch === ' ' ? ' ' : expected[i];
+    keystrokes.push({
+      timestamp,
+      key: ch,
+      wordIndex,
+      isCorrect: ch === expectedChar,
+    });
+  }
+
+  return keystrokes;
+};
+
+export const TAB_RESTART_WINDOW_MS = 1500;
+
+export type TypingShortcutAction = 'arm-restart' | 'restart' | 'cancel' | 'none';
+
+export const resolveTypingShortcutAction = (params: {
+  key: string;
+  nowMs: number;
+  tabArmedAtMs: number | null;
+  testActive: boolean;
+  isTypingFocused: boolean;
+  isInteractiveTarget: boolean;
+  hasOpenDialog: boolean;
+}): TypingShortcutAction => {
+  const {
+    key,
+    nowMs,
+    tabArmedAtMs,
+    testActive,
+    isTypingFocused,
+    isInteractiveTarget,
+    hasOpenDialog,
+  } = params;
+
+  if (hasOpenDialog) {
+    return 'none';
+  }
+
+  if (key === 'Escape' && testActive) {
+    return 'cancel';
+  }
+
+  if (key === 'Tab' && (isTypingFocused || !isInteractiveTarget)) {
+    return 'arm-restart';
+  }
+
+  if (
+    key === 'Enter' &&
+    tabArmedAtMs !== null &&
+    nowMs - tabArmedAtMs >= 0 &&
+    nowMs - tabArmedAtMs <= TAB_RESTART_WINDOW_MS &&
+    (isTypingFocused || !isInteractiveTarget)
+  ) {
+    return 'restart';
+  }
+
+  return 'none';
+};
+
 export const isPrefetchedSessionUsable = (
   session: (InitialTypingSession & { fetchedAt: number }) | null | undefined,
   duration: DurationOption,

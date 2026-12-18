@@ -14,11 +14,12 @@ import {
   FileText,
   Swords,
 } from 'lucide-react';
-import { COINS_EVENT, CoinsEventDetail } from '@/lib/ui-events';
+import { COINS_EVENT, CoinsEventDetail, broadcastResetTestEvent } from '@/lib/ui-events';
 import { logger } from '@/lib/logger';
 import AppLink from '@/components/AppLink';
 import OnlinePlayersCounter from '@/components/OnlinePlayersCounter';
 import { useSupabase } from '@/components/SupabaseProvider';
+import { useAnimatedNumber } from '@/hooks/useAnimatedNumber';
 
 export type UserInfo = {
   id: string;
@@ -53,6 +54,10 @@ export const INITIAL_NAV_AUTH_STATE: NavAuthState = {
 
 export function shouldReloadNavProfileOnAuthEvent(event: string): boolean {
   return event !== 'INITIAL_SESSION' && event !== 'SIGNED_OUT';
+}
+
+export function shouldResetTypingTestOnLogoClick(pathname: string | null): boolean {
+  return pathname === '/';
 }
 
 export function navigationAuthReducer(state: NavAuthState, action: NavAuthAction): NavAuthState {
@@ -97,6 +102,7 @@ export default function Navigation() {
   const requestIdRef = useRef(0);
   const pathname = usePathname();
   const { supabase } = useSupabase();
+  const { value: animatedCoins, trend: coinTrend } = useAnimatedNumber(coins, 400);
 
   const loadUserProfile = useCallback(async (background = false) => {
     const requestId = ++requestIdRef.current;
@@ -202,6 +208,19 @@ export default function Navigation() {
             <AppLink
               href="/"
               loadingMessage="Loading typing test…"
+              onClick={(event) => {
+                if (
+                  shouldResetTypingTestOnLogoClick(pathname) &&
+                  event.button === 0 &&
+                  !event.metaKey &&
+                  !event.ctrlKey &&
+                  !event.shiftKey &&
+                  !event.altKey
+                ) {
+                  event.preventDefault();
+                  broadcastResetTestEvent();
+                }
+              }}
               className="flex items-center gap-2 rounded-lg py-0.5 shrink-0"
             >
               <Keyboard
@@ -222,8 +241,12 @@ export default function Navigation() {
                 aria-label={`${coins} coins`}
               >
                 <Coins className="w-4 h-4 text-yellow-500 wr-accent" aria-hidden="true" />
-                <span className="text-xs sm:text-sm font-semibold text-yellow-500 wr-accent tabular-nums">
-                  {coins}
+                <span
+                  className={`text-xs sm:text-sm font-semibold tabular-nums transition-colors duration-200 ${
+                    coinTrend === 'up' ? 'text-green-400' : 'text-yellow-500 wr-accent'
+                  }`}
+                >
+                  {Math.round(animatedCoins)}
                 </span>
               </div>
             )}

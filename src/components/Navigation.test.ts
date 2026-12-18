@@ -3,6 +3,7 @@ import {
   INITIAL_NAV_AUTH_STATE,
   navigationAuthReducer,
   shouldReloadNavProfileOnAuthEvent,
+  shouldResetTypingTestOnLogoClick,
   type UserInfo,
 } from './Navigation';
 
@@ -115,5 +116,12 @@ describe('navigationAuthReducer', () => {
     expect(shouldReloadNavProfileOnAuthEvent('SIGNED_IN')).toBe(true);
     expect(shouldReloadNavProfileOnAuthEvent('TOKEN_REFRESHED')).toBe(true);
     expect(shouldReloadNavProfileOnAuthEvent('USER_UPDATED')).toBe(true);
+  });
+
+  it('resets typing test on logo click only when already on home route', () => {
+    expect(shouldResetTypingTestOnLogoClick('/')).toBe(true);
+    expect(shouldResetTypingTestOnLogoClick('/leaderboard')).toBe(false);
+    expect(shouldResetTypingTestOnLogoClick('/multiplayer')).toBe(false);
+    expect(shouldResetTypingTestOnLogoClick(null)).toBe(false);
   });
 });

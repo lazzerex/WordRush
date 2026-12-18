@@ -16,6 +16,7 @@ import {
 import { logger } from '@/lib/logger';
 import type { LeaderboardEntry } from '@/types/leaderboard';
 import type { WpmBucket } from './types';
+import { useAnimatedNumber } from '@/hooks/useAnimatedNumber';
 
 interface TestResultsProps {
   wpm: number;
@@ -67,6 +68,7 @@ export const TestResults: React.FC<TestResultsProps> = ({
   const [rowDeltas, setRowDeltas] = useState<Record<string, LeaderboardRowDelta>>({});
   const [removedRowsCount, setRemovedRowsCount] = useState(0);
   const [prefersReducedMotion, setPrefersReducedMotion] = useState(false);
+  const { value: animatedCoinsEarned } = useAnimatedNumber(coinsEarned ?? 0, 420, 0);
 
   const inFlightRef = useRef(false);
   const pendingRefreshRef = useRef(false);
@@ -377,7 +379,7 @@ export const TestResults: React.FC<TestResultsProps> = ({
                   <Coins className="w-6 h-6 text-yellow-500" aria-hidden="true" />
                   <div className="text-center">
                     <div className="text-2xl font-bold text-yellow-500 tabular-nums">
-                      +{coinsEarned} WRCoins
+                      +{Math.round(animatedCoinsEarned)} WRCoins
                     </div>
                     <div className="text-xs text-zinc-400">Added to your balance</div>
                   </div>

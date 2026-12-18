@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   computeSubmissionFingerprint,
   evaluateIdempotencyState,
+  normalizeTypingText,
   scoreTypingSubmission,
   validateServerSessionSubmission,
   validateSubmitResultPayload,
@@ -315,5 +316,51 @@ describe('scoreTypingSubmission', () => {
     expect(score.incorrectChars).toBe(2);
     expect(score.wpm).toBe(4);
     expect(score.accuracy).toBe(83);
+  });
+
+  it('normalizes NFD and NFC Vietnamese words identically in scoring, validation, and fingerprints', () => {
+    const nfcWords = ['tiếng', 'được', 'thế'];
+    const nfdWords = nfcWords.map((word) => word.normalize('NFD'));
+
+    expect(nfdWords[0]).not.toBe(nfcWords[0]);
+    expect(normalizeTypingText(nfdWords[0] ?? '')).toBe(nfcWords[0]);
+
+    const score = scoreTypingSubmission(nfdWords, nfcWords, 30);
+    expect(score.correctChars).toBe('tiếng'.length + 1 + 'được'.length + 1 + 'thế'.length + 1);
+    expect(score.incorrectChars).toBe(0);
+    expect(score.accuracy).toBe(100);
+
+    const session = {
+      ...baseSession(),
+      language: 'vi',
+      wordList: nfcWords,
+      expectedWords: nfcWords,
+    };
+    const validated = validateServerSessionSubmission({
+      session,
+      userId: 'user-1',
+      duration: 30,
+      language: 'vi',
+      wordsTyped: nfdWords,
+      expectedWords: nfdWords,
+      now: 40_000,
+    });
+    expect(validated).toEqual({ valid: true, expectedWords: nfcWords });
+
+    const fpNfc = computeSubmissionFingerprint('user-1', {
+      sessionId: VALID_UUID,
+      duration: 30,
+      language: 'vi',
+      wordsTyped: nfcWords,
+      keystrokes: [{ timestamp: 1000, key: 'ế', wordIndex: 0, isCorrect: true }],
+    });
+    const fpNfd = computeSubmissionFingerprint('user-1', {
+      sessionId: VALID_UUID,
+      duration: 30,
+      language: 'vi',
+      wordsTyped: nfdWords,
+      keystrokes: [{ timestamp: 1000, key: 'ế', wordIndex: 0, isCorrect: true }],
+    });
+    expect(fpNfd).toBe(fpNfc);
   });
 });

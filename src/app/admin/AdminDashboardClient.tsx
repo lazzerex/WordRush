@@ -83,7 +83,9 @@ export default function AdminDashboard() {
   const [currentPage, setCurrentPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [error, setError] = useState<string | null>(null);
+  const [tabLoading, setTabLoading] = useState(false);
   const [tabError, setTabError] = useState<string | null>(null);
+  const tabRequestIdRef = useRef(0);
   const [actionError, setActionError] = useState<string | null>(null);
   const [confirmAction, setConfirmAction] = useState<
     | { kind: 'delete-user'; id: string; label: string }
@@ -126,12 +128,15 @@ export default function AdminDashboard() {
   }, [router]);
 
   const loadUsers = useCallback(async () => {
+    const requestId = ++tabRequestIdRef.current;
     try {
+      setTabLoading(true);
       setTabError(null);
       const response = await fetch(
         `/api/admin/users?page=${currentPage}&pageSize=20&search=${encodeURIComponent(debouncedSearchQuery)}`
       );
       const data = await response.json();
+      if (requestId !== tabRequestIdRef.current) return;
       if (response.ok && data.success) {
         setUsers(data.data.users);
         setTotalPages(data.data.totalPages);
@@ -143,16 +148,24 @@ export default function AdminDashboard() {
         );
       }
     } catch (err) {
+      if (requestId !== tabRequestIdRef.current) return;
       logger.error('Error loading users:', err);
       setTabError('Failed to load users. Please try again.');
+    } finally {
+      if (requestId === tabRequestIdRef.current) {
+        setTabLoading(false);
+      }
     }
   }, [currentPage, debouncedSearchQuery]);
 
   const loadResults = useCallback(async () => {
+    const requestId = ++tabRequestIdRef.current;
     try {
+      setTabLoading(true);
       setTabError(null);
-      const response = await fetch(`/api/admin/results?page=${currentPage}&pageSize=50`);
+      const response = await fetch(`/api/admin/results?page=${currentPage}&pageSize=25`);
       const data = await response.json();
+      if (requestId !== tabRequestIdRef.current) return;
       if (response.ok && data.success) {
         setResults(data.data.results);
         setTotalPages(data.data.totalPages);
@@ -164,16 +177,24 @@ export default function AdminDashboard() {
         );
       }
     } catch (err) {
+      if (requestId !== tabRequestIdRef.current) return;
       logger.error('Error loading results:', err);
       setTabError('Failed to load results. Please try again.');
+    } finally {
+      if (requestId === tabRequestIdRef.current) {
+        setTabLoading(false);
+      }
     }
   }, [currentPage]);
 
   const loadLogs = useCallback(async () => {
+    const requestId = ++tabRequestIdRef.current;
     try {
+      setTabLoading(true);
       setTabError(null);
-      const response = await fetch(`/api/admin/logs?page=${currentPage}&pageSize=50`);
+      const response = await fetch(`/api/admin/logs?page=${currentPage}&pageSize=25`);
       const data = await response.json();
+      if (requestId !== tabRequestIdRef.current) return;
       if (response.ok && data.success) {
         setLogs(data.data.logs);
         setTotalPages(data.data.totalPages);
@@ -185,8 +206,13 @@ export default function AdminDashboard() {
         );
       }
     } catch (err) {
+      if (requestId !== tabRequestIdRef.current) return;
       logger.error('Error loading logs:', err);
       setTabError('Failed to load audit logs. Please try again.');
+    } finally {
+      if (requestId === tabRequestIdRef.current) {
+        setTabLoading(false);
+      }
     }
   }, [currentPage]);
 
@@ -488,61 +514,71 @@ export default function AdminDashboard() {
                     </tr>
                   </thead>
                   <tbody className="tabular-nums">
-                    {users.map((user) => (
-                      <tr key={user.id} className="border-b border-zinc-800 hover:bg-zinc-800/40">
-                        <td className="py-3 px-4 font-medium text-zinc-100">
-                          {user.username || 'N/A'}
-                        </td>
-                        <td className="py-3 px-4 text-zinc-400 text-sm">{user.email}</td>
-                        <td className="py-3 px-4 text-zinc-200">{user.coins.toLocaleString()}</td>
-                        <td className="py-3 px-4 text-zinc-200">{user.elo_rating}</td>
-                        <td className="py-3 px-4 text-sm text-zinc-400">
-                          {new Date(user.created_at).toLocaleDateString()}
-                        </td>
-                        <td className="py-3 px-4">
-                          {user.is_admin ? (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-yellow-500/15 border border-yellow-500/30 rounded-full text-xs text-yellow-300 font-medium">
-                              <Shield className="w-3 h-3" aria-hidden="true" />
-                              Admin
-                            </span>
-                          ) : (
-                            <span className="text-zinc-400 text-xs">User</span>
-                          )}
-                        </td>
-                        <td className="py-3 px-4">
-                          <div className="flex items-center justify-end gap-2">
-                            <button
-                              type="button"
-                              onClick={() => toggleAdminRole(user.id, user.is_admin)}
-                              className="p-2 hover:bg-zinc-700/60 rounded-lg transition-colors duration-150 text-zinc-300 hover:text-zinc-100"
-                              title={user.is_admin ? 'Remove admin' : 'Make admin'}
-                              aria-label={
-                                user.is_admin
-                                  ? `Remove admin from ${user.username || user.email}`
-                                  : `Make ${user.username || user.email} admin`
-                              }
-                            >
-                              <Shield className="w-4 h-4" aria-hidden="true" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setConfirmAction({
-                                  kind: 'delete-user',
-                                  id: user.id,
-                                  label: user.username || user.email,
-                                })
-                              }
-                              className="p-2 hover:bg-red-500/15 text-red-400 rounded-lg transition-colors duration-150"
-                              title="Delete user"
-                              aria-label={`Delete user ${user.username || user.email}`}
-                            >
-                              <Trash2 className="w-4 h-4" aria-hidden="true" />
-                            </button>
-                          </div>
+                    {tabLoading ? (
+                      <TableSkeletonRows columns={7} />
+                    ) : users.length === 0 ? (
+                      <tr>
+                        <td colSpan={7} className="py-10 px-4 text-center text-sm text-zinc-400">
+                          No users found.
                         </td>
                       </tr>
-                    ))}
+                    ) : (
+                      users.map((user) => (
+                        <tr key={user.id} className="border-b border-zinc-800 hover:bg-zinc-800/40">
+                          <td className="py-3 px-4 font-medium text-zinc-100">
+                            {user.username || 'N/A'}
+                          </td>
+                          <td className="py-3 px-4 text-zinc-400 text-sm">{user.email}</td>
+                          <td className="py-3 px-4 text-zinc-200">{user.coins.toLocaleString()}</td>
+                          <td className="py-3 px-4 text-zinc-200">{user.elo_rating}</td>
+                          <td className="py-3 px-4 text-sm text-zinc-400">
+                            {new Date(user.created_at).toLocaleDateString()}
+                          </td>
+                          <td className="py-3 px-4">
+                            {user.is_admin ? (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-yellow-500/15 border border-yellow-500/30 rounded-full text-xs text-yellow-300 font-medium">
+                                <Shield className="w-3 h-3" aria-hidden="true" />
+                                Admin
+                              </span>
+                            ) : (
+                              <span className="text-zinc-400 text-xs">User</span>
+                            )}
+                          </td>
+                          <td className="py-3 px-4">
+                            <div className="flex items-center justify-end gap-2">
+                              <button
+                                type="button"
+                                onClick={() => toggleAdminRole(user.id, user.is_admin)}
+                                className="p-2 hover:bg-zinc-700/60 rounded-lg transition-colors duration-150 text-zinc-300 hover:text-zinc-100"
+                                title={user.is_admin ? 'Remove admin' : 'Make admin'}
+                                aria-label={
+                                  user.is_admin
+                                    ? `Remove admin from ${user.username || user.email}`
+                                    : `Make ${user.username || user.email} admin`
+                                }
+                              >
+                                <Shield className="w-4 h-4" aria-hidden="true" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setConfirmAction({
+                                    kind: 'delete-user',
+                                    id: user.id,
+                                    label: user.username || user.email,
+                                  })
+                                }
+                                className="p-2 hover:bg-red-500/15 text-red-400 rounded-lg transition-colors duration-150"
+                                title="Delete user"
+                                aria-label={`Delete user ${user.username || user.email}`}
+                              >
+                                <Trash2 className="w-4 h-4" aria-hidden="true" />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))
+                    )}
                   </tbody>
                 </table>
               </div>
@@ -570,45 +606,55 @@ export default function AdminDashboard() {
                   </tr>
                 </thead>
                 <tbody className="tabular-nums">
-                  {results.map((result) => (
-                    <tr key={result.id} className="border-b border-zinc-800 hover:bg-zinc-800/40">
-                      <td className="py-3 px-4">
-                        <div>
-                          <div className="font-medium text-zinc-100">
-                            {result.profiles?.username || 'Unknown'}
-                          </div>
-                          <div className="text-xs text-zinc-400">
-                            {result.profiles?.email || ''}
-                          </div>
-                        </div>
-                      </td>
-                      <td className="py-3 px-4 font-semibold text-yellow-400">{result.wpm}</td>
-                      <td className="py-3 px-4 text-zinc-200">{result.accuracy}%</td>
-                      <td className="py-3 px-4 text-zinc-300">{result.duration}s</td>
-                      <td className="py-3 px-4 text-sm text-zinc-400">
-                        {new Date(result.created_at).toLocaleString()}
-                      </td>
-                      <td className="py-3 px-4">
-                        <div className="flex justify-end">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setConfirmAction({
-                                kind: 'delete-result',
-                                id: result.id,
-                                label: `${result.wpm} WPM by ${result.profiles?.username || 'user'}`,
-                              })
-                            }
-                            className="p-2 hover:bg-red-500/15 text-red-400 rounded-lg transition-colors duration-150"
-                            title="Delete result"
-                            aria-label={`Delete result ${result.id}`}
-                          >
-                            <Trash2 className="w-4 h-4" aria-hidden="true" />
-                          </button>
-                        </div>
+                  {tabLoading ? (
+                    <TableSkeletonRows columns={6} />
+                  ) : results.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} className="py-10 px-4 text-center text-sm text-zinc-400">
+                        No results found.
                       </td>
                     </tr>
-                  ))}
+                  ) : (
+                    results.map((result) => (
+                      <tr key={result.id} className="border-b border-zinc-800 hover:bg-zinc-800/40">
+                        <td className="py-3 px-4">
+                          <div>
+                            <div className="font-medium text-zinc-100">
+                              {result.profiles?.username || 'Unknown'}
+                            </div>
+                            <div className="text-xs text-zinc-400">
+                              {result.profiles?.email || ''}
+                            </div>
+                          </div>
+                        </td>
+                        <td className="py-3 px-4 font-semibold text-yellow-400">{result.wpm}</td>
+                        <td className="py-3 px-4 text-zinc-200">{result.accuracy}%</td>
+                        <td className="py-3 px-4 text-zinc-300">{result.duration}s</td>
+                        <td className="py-3 px-4 text-sm text-zinc-400">
+                          {new Date(result.created_at).toLocaleString()}
+                        </td>
+                        <td className="py-3 px-4">
+                          <div className="flex justify-end">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setConfirmAction({
+                                  kind: 'delete-result',
+                                  id: result.id,
+                                  label: `${result.wpm} WPM by ${result.profiles?.username || 'user'}`,
+                                })
+                              }
+                              className="p-2 hover:bg-red-500/15 text-red-400 rounded-lg transition-colors duration-150"
+                              title="Delete result"
+                              aria-label={`Delete result ${result.id}`}
+                            >
+                              <Trash2 className="w-4 h-4" aria-hidden="true" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))
+                  )}
                 </tbody>
               </table>
             </div>
@@ -633,29 +679,39 @@ export default function AdminDashboard() {
                   </tr>
                 </thead>
                 <tbody>
-                  {logs.map((log) => (
-                    <tr key={log.id} className="border-b border-zinc-800 hover:bg-zinc-800/40">
-                      <td className="py-3 px-4">
-                        <div>
-                          <div className="font-medium text-zinc-100">
-                            {log.profiles?.username || 'Unknown'}
-                          </div>
-                          <div className="text-xs text-zinc-400">{log.profiles?.email || ''}</div>
-                        </div>
-                      </td>
-                      <td className="py-3 px-4">
-                        <span className="px-2.5 py-0.5 bg-zinc-700/60 rounded-lg text-xs font-medium text-zinc-200">
-                          {log.action}
-                        </span>
-                      </td>
-                      <td className="py-3 px-4 text-sm text-zinc-400">
-                        {log.target_type ? `${log.target_type}` : 'N/A'}
-                      </td>
-                      <td className="py-3 px-4 text-sm text-zinc-400 tabular-nums">
-                        {new Date(log.created_at).toLocaleString()}
+                  {tabLoading ? (
+                    <TableSkeletonRows columns={4} />
+                  ) : logs.length === 0 ? (
+                    <tr>
+                      <td colSpan={4} className="py-10 px-4 text-center text-sm text-zinc-400">
+                        No audit logs found.
                       </td>
                     </tr>
-                  ))}
+                  ) : (
+                    logs.map((log) => (
+                      <tr key={log.id} className="border-b border-zinc-800 hover:bg-zinc-800/40">
+                        <td className="py-3 px-4">
+                          <div>
+                            <div className="font-medium text-zinc-100">
+                              {log.profiles?.username || 'Unknown'}
+                            </div>
+                            <div className="text-xs text-zinc-400">{log.profiles?.email || ''}</div>
+                          </div>
+                        </td>
+                        <td className="py-3 px-4">
+                          <span className="px-2.5 py-0.5 bg-zinc-700/60 rounded-lg text-xs font-medium text-zinc-200">
+                            {log.action}
+                          </span>
+                        </td>
+                        <td className="py-3 px-4 text-sm text-zinc-400">
+                          {log.target_type ? `${log.target_type}` : 'N/A'}
+                        </td>
+                        <td className="py-3 px-4 text-sm text-zinc-400 tabular-nums">
+                          {new Date(log.created_at).toLocaleString()}
+                        </td>
+                      </tr>
+                    ))
+                  )}
                 </tbody>
               </table>
             </div>
@@ -739,7 +795,7 @@ function Pagination({ currentPage, totalPages, onPageChange }: PaginationProps) 
         type="button"
         onClick={() => onPageChange(currentPage - 1)}
         disabled={currentPage === 1}
-        className="px-4 py-2 bg-zinc-800 border border-zinc-700 hover:bg-zinc-700 disabled:opacity-50 disabled:cursor-not-allowed rounded-lg text-sm font-medium text-zinc-200 transition-colors duration-150"
+        className="min-h-[44px] sm:min-h-0 px-4 py-2 bg-zinc-800 border border-zinc-700 hover:bg-zinc-700 disabled:opacity-50 disabled:cursor-not-allowed rounded-lg text-sm font-medium text-zinc-200 transition-colors duration-150"
       >
         Previous
       </button>
@@ -750,10 +806,26 @@ function Pagination({ currentPage, totalPages, onPageChange }: PaginationProps) 
         type="button"
         onClick={() => onPageChange(currentPage + 1)}
         disabled={currentPage >= totalPages || totalPages <= 1}
-        className="px-4 py-2 bg-zinc-800 border border-zinc-700 hover:bg-zinc-700 disabled:opacity-50 disabled:cursor-not-allowed rounded-lg text-sm font-medium text-zinc-200 transition-colors duration-150"
+        className="min-h-[44px] sm:min-h-0 px-4 py-2 bg-zinc-800 border border-zinc-700 hover:bg-zinc-700 disabled:opacity-50 disabled:cursor-not-allowed rounded-lg text-sm font-medium text-zinc-200 transition-colors duration-150"
       >
         Next
       </button>
     </div>
+  );
+}
+
+function TableSkeletonRows({ columns }: { columns: number }) {
+  return (
+    <>
+      {Array.from({ length: 6 }, (_, rowIdx) => (
+        <tr key={rowIdx} className="border-b border-zinc-800 animate-pulse">
+          {Array.from({ length: columns }, (_, colIdx) => (
+            <td key={colIdx} className="py-3.5 px-4">
+              <div className="h-4 w-full max-w-[140px] rounded bg-zinc-800/80" />
+            </td>
+          ))}
+        </tr>
+      ))}
+    </>
   );
 }

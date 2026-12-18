@@ -175,7 +175,7 @@ export default function MultiplayerPage() {
 
   if (inMatch && match && me) {
     return (
-      <div className="min-h-screen bg-zinc-900 text-white">
+      <div className="min-h-screen bg-zinc-900 text-zinc-100">
         <MatchArena
           match={match}
           me={me}

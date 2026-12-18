@@ -11,7 +11,10 @@ import { HiddenInput } from './TypingTest/HiddenInput';
 import {
   buildWpmProgression,
   calculateStats,
+  extractCommittedKeystrokes,
   isPrefetchedSessionUsable,
+  normalizeTypingInput,
+  resolveTypingShortcutAction,
 } from './TypingTest/helpers';
 import type {
   DurationOption,
@@ -20,7 +23,7 @@ import type {
   KeystrokeData,
   WpmBucket,
 } from './TypingTest/types';
-import { broadcastCoinsEvent } from '@/lib/ui-events';
+import { RESET_TEST_EVENT, broadcastCoinsEvent } from '@/lib/ui-events';
 import { getStoredThemePreference } from '@/lib/theme';
 import { useSupabase } from '@/components/SupabaseProvider';
 import { logger } from '@/lib/logger';
@@ -108,6 +111,9 @@ const TypingTest: React.FC<TypingTestProps> = ({ initialSession = null }) => {
   const sessionRequestIdRef = useRef<number>(0);
   const initialSessionPendingRef = useRef<boolean>(hasInitialSession);
   const prefetchedSessionRef = useRef<(InitialTypingSession & { fetchedAt: number }) | null>(null);
+  const isComposingRef = useRef<boolean>(false);
+  const preCompositionInputRef = useRef<string>('');
+  const tabArmedAtRef = useRef<number | null>(null);
 
   useEffect(() => {
     wordsToTypeRef.current = wordsToType;
@@ -144,6 +150,8 @@ const TypingTest: React.FC<TypingTestProps> = ({ initialSession = null }) => {
     keystrokesRef.current = [];
     wordsTypedRef.current = [];
     testStartTimeRef.current = 0;
+    isComposingRef.current = false;
+    preCompositionInputRef.current = '';
   }, []);
 
   const resetAllState = useCallback((duration: DurationOption) => {
@@ -167,6 +175,8 @@ const TypingTest: React.FC<TypingTestProps> = ({ initialSession = null }) => {
     keystrokesRef.current = [];
     wordsTypedRef.current = [];
     testStartTimeRef.current = 0;
+    isComposingRef.current = false;
+    preCompositionInputRef.current = '';
   }, []);
 
   const startServerSession = useCallback(
@@ -468,20 +478,10 @@ const TypingTest: React.FC<TypingTestProps> = ({ initialSession = null }) => {
     void submitResult();
   };
 
-  // Handle input changes
-  const handleInput = (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (isLoadingWords || wordPoolError || wordsToType.length === 0) {
-      return;
-    }
+  const commitTypingValue = (rawValue: string, previousValue: string) => {
+    const normalizedValue = normalizeTypingInput(rawValue);
+    const currentWord = normalizeTypingInput(wordsToType[currentWordIndex] ?? '');
 
-    // Don't accept input if test is complete
-    if (testComplete) {
-      return;
-    }
-
-    const value = e.target.value;
-
-    // Start test on first keystroke
     const isStarting = !testActive && !testComplete;
     if (isStarting) {
       setTestActive(true);
@@ -490,37 +490,24 @@ const TypingTest: React.FC<TypingTestProps> = ({ initialSession = null }) => {
       wordsTypedRef.current = [];
     }
 
-    // Track keystroke for server validation
     if (testActive || isStarting) {
-      if (value.length > currentInput.length) {
-        const newChar = value[value.length - 1] ?? '';
-        const currentWord = wordsToType[currentWordIndex] ?? '';
-        const expectedChar = currentWord[value.length - 1];
-
-        keystrokesRef.current.push({
-          timestamp: Date.now(),
-          key: newChar,
-          wordIndex: currentWordIndex,
-          isCorrect: newChar === expectedChar,
-        });
-      } else if (value.length < currentInput.length) {
-        keystrokesRef.current.push({
-          timestamp: Date.now(),
-          key: 'Backspace',
-          wordIndex: currentWordIndex,
-          isCorrect: true,
-        });
+      const committedKeystrokes = extractCommittedKeystrokes(
+        previousValue,
+        normalizedValue,
+        currentWord,
+        currentWordIndex,
+        Date.now()
+      );
+      if (committedKeystrokes.length > 0) {
+        keystrokesRef.current.push(...committedKeystrokes);
       }
     }
 
-    // Check if user pressed space (word complete)
-    if (value.endsWith(' ')) {
-      const typedWord = value.trim();
-      const currentWord = wordsToType[currentWordIndex] ?? '';
+    if (normalizedValue.endsWith(' ')) {
+      const typedWord = normalizedValue.trim();
 
       wordsTypedRef.current.push(typedWord);
 
-      // Check if word is correct
       if (typedWord === currentWord) {
         setWordStatus((prev) => {
           const newStatus = [...prev];
@@ -548,9 +535,52 @@ const TypingTest: React.FC<TypingTestProps> = ({ initialSession = null }) => {
         return nextIndex;
       });
       setCurrentInput('');
+      preCompositionInputRef.current = '';
     } else {
-      setCurrentInput(value);
+      setCurrentInput(normalizedValue);
     }
+  };
+
+  const handleCompositionStart = () => {
+    isComposingRef.current = true;
+    preCompositionInputRef.current = currentInput;
+  };
+
+  const handleCompositionEnd = (e: React.CompositionEvent<HTMLInputElement>) => {
+    isComposingRef.current = false;
+    if (isLoadingWords || wordPoolError || wordsToType.length === 0 || testComplete) {
+      return;
+    }
+    const previousValue = preCompositionInputRef.current;
+    preCompositionInputRef.current = '';
+    commitTypingValue(e.currentTarget.value, previousValue);
+  };
+
+  // Handle input changes
+  const handleInput = (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (isLoadingWords || wordPoolError || wordsToType.length === 0) {
+      return;
+    }
+
+    // Don't accept input if test is complete
+    if (testComplete) {
+      return;
+    }
+
+    const value = e.target.value;
+    const nativeEvent = e.nativeEvent as InputEvent | undefined;
+    if (isComposingRef.current || nativeEvent?.isComposing) {
+      if (!testActive && !testComplete) {
+        setTestActive(true);
+        testStartTimeRef.current = Date.now();
+        keystrokesRef.current = [];
+        wordsTypedRef.current = [];
+      }
+      setCurrentInput(value);
+      return;
+    }
+
+    commitTypingValue(value, currentInput);
   };
 
   // Reset test
@@ -573,6 +603,94 @@ const TypingTest: React.FC<TypingTestProps> = ({ initialSession = null }) => {
 
     void startServerSession(selectedDuration, selectedLanguage, true);
   };
+
+  const handleResetRef = useRef<() => void>(() => {});
+  useEffect(() => {
+    handleResetRef.current = handleReset;
+  });
+
+  useEffect(() => {
+    if (typeof window === 'undefined') {
+      return;
+    }
+
+    const onResetEvent = () => {
+      handleResetRef.current();
+    };
+
+    window.addEventListener(RESET_TEST_EVENT, onResetEvent);
+    return () => {
+      window.removeEventListener(RESET_TEST_EVENT, onResetEvent);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') {
+      return;
+    }
+
+    const handleShortcutKeyDown = (e: KeyboardEvent) => {
+      if (e.isComposing || e.ctrlKey || e.metaKey || e.altKey) {
+        return;
+      }
+      if (e.key !== 'Tab' && e.key !== 'Enter' && e.key !== 'Escape') {
+        tabArmedAtRef.current = null;
+        return;
+      }
+
+      const target = e.target as HTMLElement | null;
+      const isTypingFocused =
+        target === inputRef.current ||
+        target === containerRef.current ||
+        Boolean(containerRef.current && target && containerRef.current.contains(target));
+      const isInteractiveTarget = Boolean(
+        target &&
+          (target.tagName === 'INPUT' ||
+            target.tagName === 'TEXTAREA' ||
+            target.tagName === 'SELECT' ||
+            target.tagName === 'BUTTON' ||
+            target.tagName === 'A' ||
+            target.isContentEditable)
+      );
+      const hasOpenDialog = Boolean(document.querySelector('dialog[open]'));
+
+      const action = resolveTypingShortcutAction({
+        key: e.key,
+        nowMs: Date.now(),
+        tabArmedAtMs: tabArmedAtRef.current,
+        testActive,
+        isTypingFocused,
+        isInteractiveTarget,
+        hasOpenDialog,
+      });
+
+      if (action === 'arm-restart') {
+        tabArmedAtRef.current = Date.now();
+        if (isTypingFocused && testActive) {
+          e.preventDefault();
+        }
+        return;
+      }
+
+      if (action === 'restart') {
+        e.preventDefault();
+        tabArmedAtRef.current = null;
+        handleResetRef.current();
+        return;
+      }
+
+      if (action === 'cancel') {
+        e.preventDefault();
+        tabArmedAtRef.current = null;
+        handleResetRef.current();
+      }
+    };
+
+    window.addEventListener('keydown', handleShortcutKeyDown);
+    return () => {
+      window.removeEventListener('keydown', handleShortcutKeyDown);
+    };
+  }, [testActive]);
 
   // Change duration
   const handleDurationChange = (duration: DurationOption) => {
@@ -603,7 +721,7 @@ const TypingTest: React.FC<TypingTestProps> = ({ initialSession = null }) => {
   useEffect(() => {
     if (!testActive && overlayVisible && !testComplete && !isLoadingWords && !wordPoolError) {
       const handleKeyDown = (e: KeyboardEvent) => {
-        if (e.ctrlKey || e.metaKey || e.altKey) {
+        if (e.isComposing || e.key === 'Process' || e.ctrlKey || e.metaKey || e.altKey) {
           return;
         }
         if (
@@ -721,7 +839,33 @@ const TypingTest: React.FC<TypingTestProps> = ({ initialSession = null }) => {
             isLoadingWords={isLoadingWords}
             wordPoolError={wordPoolError}
             onInputChange={handleInput}
+            onCompositionStart={handleCompositionStart}
+            onCompositionEnd={handleCompositionEnd}
           />
+          <div className="flex flex-col items-center gap-2 pt-1 text-center">
+            <p className="hidden sm:flex items-center justify-center gap-2 text-xs text-zinc-400">
+              <span>
+                <kbd className="rounded border border-zinc-700 bg-zinc-800/80 px-1.5 py-0.5 font-mono text-[11px] text-zinc-200">
+                  Tab
+                </kbd>{' '}
+                +{' '}
+                <kbd className="rounded border border-zinc-700 bg-zinc-800/80 px-1.5 py-0.5 font-mono text-[11px] text-zinc-200">
+                  Enter
+                </kbd>{' '}
+                restart
+              </span>
+              <span aria-hidden="true">·</span>
+              <span>
+                <kbd className="rounded border border-zinc-700 bg-zinc-800/80 px-1.5 py-0.5 font-mono text-[11px] text-zinc-200">
+                  Esc
+                </kbd>{' '}
+                cancel
+              </span>
+            </p>
+            <p className="sm:hidden rounded-lg border border-zinc-700/60 bg-zinc-800/40 px-3 py-1.5 text-xs text-zinc-400">
+              Best on desktop — tap the words above to type on mobile.
+            </p>
+          </div>
         </div>
       ) : (
         <TestResults

@@ -10,6 +10,10 @@ const MAX_EXPECTED_WORDS = 5000;
 export const MIN_SERVER_ELAPSED_GRACE_MS = 3000;
 export const MAX_SESSION_IDLE_SECONDS = 600;
 
+export function normalizeTypingText(value: string): string {
+  return value.normalize('NFC');
+}
+
 export interface SubmitResultKeystroke {
   timestamp: number;
   key: string;
@@ -124,7 +128,7 @@ export function computeSubmissionFingerprint(
     sessionId: payload.sessionId,
     duration: payload.duration,
     language: payload.language,
-    wordsTyped: payload.wordsTyped,
+    wordsTyped: payload.wordsTyped.map(normalizeTypingText),
     keystrokes: payload.keystrokes.map((k) => [k.timestamp, k.key, k.wordIndex, k.isCorrect]),
   });
 
@@ -190,8 +194,9 @@ export function validateServerSessionSubmission(params: {
     return { valid: false, status: 400, error: 'Session language mismatch' };
   }
 
-  const authoritativeWords =
-    session.expectedWords.length > 0 ? session.expectedWords : session.wordList;
+  const authoritativeWords = (
+    session.expectedWords.length > 0 ? session.expectedWords : session.wordList
+  ).map(normalizeTypingText);
   if (authoritativeWords.length === 0) {
     return { valid: false, status: 400, error: 'Typing session has no expected words' };
   }
@@ -205,7 +210,7 @@ export function validateServerSessionSubmission(params: {
       return { valid: false, status: 400, error: 'Submitted words do not match server session' };
     }
     for (let i = 0; i < expectedWords.length; i++) {
-      if (expectedWords[i] !== authoritativeWords[i]) {
+      if (normalizeTypingText(expectedWords[i] ?? '') !== authoritativeWords[i]) {
         return { valid: false, status: 400, error: 'Submitted words do not match server session' };
       }
     }
@@ -241,8 +246,8 @@ export function scoreTypingSubmission(
   let totalWords = 0;
 
   for (let i = 0; i < Math.min(wordsTyped.length, expectedWords.length); i++) {
-    const typed = wordsTyped[i] || '';
-    const expected = expectedWords[i] || '';
+    const typed = normalizeTypingText(wordsTyped[i] || '');
+    const expected = normalizeTypingText(expectedWords[i] || '');
     totalWords++;
 
     if (typed === expected) {

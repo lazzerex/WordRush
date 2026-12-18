@@ -14,6 +14,7 @@ import { isRedisConfigured, redis } from '@/lib/redis';
 import {
   computeSubmissionFingerprint,
   evaluateIdempotencyState,
+  normalizeTypingText,
   scoreTypingSubmission,
   validateServerSessionSubmission,
   validateSubmitResultPayload,
@@ -294,11 +295,14 @@ export async function POST(request: NextRequest) {
       language = 'en',
     } = body as unknown as SubmitResultRequest;
 
+    const normalizedWordsTyped = wordsTyped.map(normalizeTypingText);
+    const normalizedExpectedWords = expectedWords?.map(normalizeTypingText);
+
     const fingerprint = computeSubmissionFingerprint(user.id, {
       sessionId,
       duration,
       language,
-      wordsTyped,
+      wordsTyped: normalizedWordsTyped,
       keystrokes,
     });
 
@@ -321,8 +325,8 @@ export async function POST(request: NextRequest) {
       userId: user.id,
       duration,
       language,
-      wordsTyped,
-      expectedWords,
+      wordsTyped: normalizedWordsTyped,
+      expectedWords: normalizedExpectedWords,
       now,
     });
 
@@ -493,7 +497,7 @@ export async function POST(request: NextRequest) {
 
     // Server-side recalculation of stats
     const { wpm, accuracy, correctChars, incorrectChars } = scoreTypingSubmission(
-      wordsTyped,
+      normalizedWordsTyped,
       authoritativeExpectedWords,
       duration
     );
