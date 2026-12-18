@@ -82,6 +82,26 @@ html {
   outline-offset: 2px;
 }
 
+a[href],
+button:not(:disabled),
+[role='button']:not([aria-disabled='true']),
+[role='tab']:not([aria-disabled='true']),
+summary,
+label[for] {
+  cursor: pointer;
+}
+
+button:disabled,
+[aria-disabled='true'] {
+  cursor: not-allowed;
+}
+
+button:not(:disabled):active,
+a[href]:active,
+[role='tab']:not([aria-disabled='true']):active {
+  transform: translateY(1px) scale(0.985);
+}
+
 dialog::backdrop {
   background: rgba(0, 0, 0, 0.72);
 }
@@ -299,6 +319,12 @@ dialog::backdrop {
 
   .transition-smooth {
     transition-duration: 0.01ms !important;
+  }
+
+  button:not(:disabled):active,
+  a[href]:active,
+  [role='tab']:not([aria-disabled='true']):active {
+    transform: none;
   }
 }
 
