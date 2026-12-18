@@ -214,5 +214,7 @@ describe('theme tokens and CSS accessibility contract', () => {
     expect(globalsCss).toContain('.bg-zinc-700');
     expect(globalsCss).toContain('.text-zinc-300');
     expect(globalsCss).toContain('cursor: pointer');
+    expect(globalsCss).toContain('var(--font-inter-vi), var(--font-inter)');
+    expect(globalsCss).toContain('var(--font-roboto-mono-vi), var(--font-roboto-mono)');
   });
 });
