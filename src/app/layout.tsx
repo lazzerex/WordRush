@@ -20,6 +20,7 @@ const interVietnamese = localFont({
   weight: '100 900',
   display: 'swap',
   preload: false,
+  adjustFontFallback: false,
   variable: '--font-inter-vi',
   declarations: [
     {
@@ -40,6 +41,7 @@ const robotoMonoVietnamese = localFont({
   weight: '400 700',
   display: 'swap',
   preload: false,
+  adjustFontFallback: false,
   variable: '--font-roboto-mono-vi',
   declarations: [
     {
