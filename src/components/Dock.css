@@ -38,6 +38,7 @@
   cursor: pointer;
   padding: 0;
   transition:
+    transform 150ms var(--ease-smooth),
     color 150ms var(--ease-smooth),
     background-color 150ms var(--ease-smooth),
     border-color 150ms var(--ease-smooth);
@@ -46,6 +47,7 @@
 .dock-item:hover {
   border-color: var(--color-border-strong);
   color: var(--color-text-primary);
+  transform: translateY(-3px) scale(1.06);
 }
 
 .dock-item:focus-visible {
@@ -71,7 +73,33 @@
   padding: 0.125rem 0.5rem;
   font-size: 0.75rem;
   color: var(--color-text-primary);
-  transform: translateX(-50%);
+  opacity: 0;
+  transform: translate(-50%, 4px);
   pointer-events: none;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
+  transition:
+    opacity 140ms var(--ease-smooth),
+    transform 140ms var(--ease-smooth);
+}
+
+.dock-item:hover .dock-label,
+.dock-item:focus-visible .dock-label {
+  opacity: 1;
+  transform: translate(-50%, -4px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dock-item,
+  .dock-label {
+    transition: none;
+  }
+
+  .dock-item:hover {
+    transform: none;
+  }
+
+  .dock-item:hover .dock-label,
+  .dock-item:focus-visible .dock-label {
+    transform: translate(-50%, -4px);
+  }
 }
