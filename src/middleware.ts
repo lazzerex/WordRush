@@ -36,6 +36,32 @@ function buildCsp(nonce: string) {
     .trim();
 }
 
+const PUBLIC_STATELESS_API_PATHS = [
+  '/api/health',
+  '/api/word-pool',
+  '/api/leaderboard',
+  '/api/chat/cleanup',
+];
+
+const PUBLIC_READ_ONLY_API_PATHS = ['/api/active-users', '/api/chat'];
+
+export function shouldSkipMiddlewareAuth(pathname: string, method: string): boolean {
+  if (
+    PUBLIC_STATELESS_API_PATHS.some(
+      (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`)
+    )
+  ) {
+    return true;
+  }
+
+  const upperMethod = method.toUpperCase();
+  if (upperMethod === 'GET' || upperMethod === 'HEAD' || upperMethod === 'OPTIONS') {
+    return PUBLIC_READ_ONLY_API_PATHS.some((path) => pathname === path);
+  }
+
+  return false;
+}
+
 function withCsp(response: NextResponse, nonce: string) {
   response.headers.set('Content-Security-Policy', buildCsp(nonce));
   return response;
@@ -51,6 +77,10 @@ export async function middleware(request: NextRequest) {
       headers: requestHeaders,
     },
   });
+
+  if (shouldSkipMiddlewareAuth(request.nextUrl.pathname, request.method)) {
+    return withCsp(supabaseResponse, nonce);
+  }
 
   const supabase = createServerClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,

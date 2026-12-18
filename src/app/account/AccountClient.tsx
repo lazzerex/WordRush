@@ -6,7 +6,6 @@ import AppLink from '@/components/AppLink';
 import type { User } from '@supabase/supabase-js';
 import { getUserStats } from '@/lib/typingResults';
 import type { UserStats } from '@/types/database';
-import Navigation from '@/components/Navigation';
 import ActivityHeatmap from '@/components/ActivityHeatmap';
 import Modal from '@/components/ui/Modal';
 import { useSupabase } from '@/components/SupabaseProvider';
@@ -122,7 +121,6 @@ export default function AccountClient({ user, initialProfile, initialStats }: Ac
 
   return (
     <div className="min-h-screen bg-zinc-900 text-zinc-100 wr-bg-primary wr-text-primary">
-      <Navigation />
       <main className="pt-24 pb-12 px-4">
         <div className="max-w-6xl mx-auto space-y-8">
           <section className="bg-zinc-800/60 border border-zinc-700/60 rounded-xl p-6 lg:p-8 wr-surface">

@@ -12,7 +12,6 @@ import {
 } from '@/lib/leaderboard';
 import type { LeaderboardEntry } from '@/types/leaderboard';
 import type { User } from '@supabase/supabase-js';
-import Navigation from '@/components/Navigation';
 import {
   Medal,
   Award,
@@ -31,6 +30,15 @@ type RealtimeStatus = 'connecting' | 'live' | 'reconnecting';
 interface LeaderboardChunk {
   entries: LeaderboardEntry[];
   total: number;
+}
+
+interface CachedLeaderboardChunk extends LeaderboardChunk {
+  cachedAt: number;
+}
+
+interface LeaderboardClientProps {
+  initialEntries?: LeaderboardEntry[];
+  initialTotal?: number;
 }
 
 async function fetchLeaderboardChunk(
@@ -62,20 +70,29 @@ async function fetchLeaderboardChunk(
   }
 }
 
-export default function LeaderboardClient() {
+export default function LeaderboardClient({
+  initialEntries,
+  initialTotal,
+}: LeaderboardClientProps = {}) {
   const PAGE_SIZE = 10;
+  const PAGE_CACHE_TTL_MS = 15000;
   const ROW_TRANSITION_MS = 180;
   const DISCONNECTED_POLL_INTERVAL_MS = 15000;
 
+  const hasInitialData = initialEntries !== undefined;
+  const initialRankedEntries = hasInitialData
+    ? sortAndRankLeaderboardEntries(initialEntries, 1)
+    : [];
+
   const [selectedDuration, setSelectedDuration] = useState<DurationOption>(30);
   const [currentPage, setCurrentPage] = useState(1);
-  const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>(initialRankedEntries);
+  const [loading, setLoading] = useState(!hasInitialData);
   const [fetchError, setFetchError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [user, setUser] = useState<User | null>(null);
   const [userRank, setUserRank] = useState<{ rank: number; total: number } | null>(null);
-  const [totalCount, setTotalCount] = useState(0);
+  const [totalCount, setTotalCount] = useState(initialTotal ?? 0);
   const [realtimeStatus, setRealtimeStatus] = useState<RealtimeStatus>('connecting');
   const [hasNewScores, setHasNewScores] = useState(false);
   const [offPageNewScore, setOffPageNewScore] = useState(false);
@@ -83,9 +100,11 @@ export default function LeaderboardClient() {
   const [removedRowsCount, setRemovedRowsCount] = useState(0);
   const [prefersReducedMotion, setPrefersReducedMotion] = useState(false);
 
-  const leaderboardRef = useRef<LeaderboardEntry[]>([]);
+  const leaderboardRef = useRef<LeaderboardEntry[]>(initialRankedEntries);
   const currentPageRef = useRef(1);
-  const hasSettledPageRef = useRef(false);
+  const hasSettledPageRef = useRef(hasInitialData);
+  const initialHydrationPendingRef = useRef(hasInitialData);
+  const pageCacheRef = useRef<Map<string, CachedLeaderboardChunk>>(new Map());
   const realtimeRefreshInFlightRef = useRef(false);
   const realtimePendingRef = useRef(false);
   const realtimePendingInsertIdRef = useRef<string | null>(null);
@@ -165,6 +184,18 @@ export default function LeaderboardClient() {
         }
 
         hasSettledPageRef.current = true;
+        if (source === 'manual' || source === 'realtime') {
+          for (const key of Array.from(pageCacheRef.current.keys())) {
+            if (key.startsWith(`${selectedDuration}:`)) {
+              pageCacheRef.current.delete(key);
+            }
+          }
+        }
+        pageCacheRef.current.set(`${selectedDuration}:${page}`, {
+          entries: rankedEntries,
+          total: result.total,
+          cachedAt: Date.now(),
+        });
         setLeaderboard(rankedEntries);
         setTotalCount(result.total);
         setFetchError(null);
@@ -184,6 +215,31 @@ export default function LeaderboardClient() {
   );
 
   useEffect(() => {
+    if (initialHydrationPendingRef.current && selectedDuration === 30 && currentPage === 1) {
+      initialHydrationPendingRef.current = false;
+      pageCacheRef.current.set('30:1', {
+        entries: leaderboardRef.current,
+        total: initialTotal ?? 0,
+        cachedAt: Date.now(),
+      });
+      return;
+    }
+
+    const cacheKey = `${selectedDuration}:${currentPage}`;
+    const cached = pageCacheRef.current.get(cacheKey);
+    if (cached && Date.now() - cached.cachedAt <= PAGE_CACHE_TTL_MS) {
+      hasSettledPageRef.current = true;
+      setRowDeltas({});
+      setRemovedRowsCount(0);
+      setHasNewScores(false);
+      setOffPageNewScore(false);
+      setFetchError(null);
+      setLeaderboard(cached.entries);
+      setTotalCount(cached.total);
+      setLoading(false);
+      return;
+    }
+
     let cancelled = false;
     hasSettledPageRef.current = false;
     setRowDeltas({});
@@ -199,6 +255,11 @@ export default function LeaderboardClient() {
         const startRank = (currentPage - 1) * PAGE_SIZE + 1;
         const rankedEntries = sortAndRankLeaderboardEntries(result.entries, startRank);
         hasSettledPageRef.current = true;
+        pageCacheRef.current.set(cacheKey, {
+          entries: rankedEntries,
+          total: result.total,
+          cachedAt: Date.now(),
+        });
         setLeaderboard(rankedEntries);
         setTotalCount(result.total);
         setFetchError(null);
@@ -211,7 +272,7 @@ export default function LeaderboardClient() {
     return () => {
       cancelled = true;
     };
-  }, [selectedDuration, currentPage]);
+  }, [selectedDuration, currentPage, initialTotal]);
 
   const runRealtimeRefresh = useCallback(
     async (insertedId: string | null = null) => {
@@ -476,7 +537,6 @@ export default function LeaderboardClient() {
 
   return (
     <div className="min-h-screen bg-zinc-900 text-zinc-100 wr-bg-primary wr-text-primary">
-      <Navigation />
       <main className="max-w-6xl mx-auto px-4 pt-24 pb-12 space-y-8">
         <div className="text-center space-y-2">
           <p className="text-xs font-semibold uppercase tracking-widest text-yellow-400 wr-accent">
@@ -628,7 +688,7 @@ export default function LeaderboardClient() {
           )}
 
           {loading ? (
-            <div className="flex flex-col items-center justify-center py-16 text-zinc-400">
+            <div className="flex flex-col items-center justify-center min-h-[600px] py-16 text-zinc-400">
               <div className="h-10 w-10 rounded-full border-2 border-zinc-700 border-t-yellow-500 animate-spin" />
               <p className="mt-4 text-sm">Loading leaderboard…</p>
             </div>

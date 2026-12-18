@@ -603,6 +603,8 @@ export async function POST(request: NextRequest) {
     const coinsEarned = baseMultiplier > 0 ? Math.max(0, Math.round(wpm * baseMultiplier)) : 0;
 
     let totalCoins: number | null = null;
+    let profileUsername: string | null = null;
+    let profileFetched = false;
 
     logger.info(`Calculated coins to award: ${coinsEarned} (WPM: ${wpm}, Duration: ${duration}s)`);
 
@@ -637,7 +639,7 @@ export async function POST(request: NextRequest) {
         logger.info(`Successfully awarded ${coinsEarned} coins via RPC to user ${user.id}`);
         const { data: profileData, error: profileError } = await adminClient
           .from('profiles')
-          .select('coins')
+          .select('coins, username')
           .eq('id', user.id)
           .single();
 
@@ -645,6 +647,8 @@ export async function POST(request: NextRequest) {
           logger.error('Failed to fetch updated coin balance:', profileError);
         } else {
           totalCoins = profileData?.coins ?? null;
+          profileUsername = profileData?.username ?? null;
+          profileFetched = true;
           logger.info(`User ${user.id} now has ${totalCoins} total coins`);
         }
       }
@@ -655,7 +659,7 @@ export async function POST(request: NextRequest) {
     if (totalCoins === null) {
       const { data: profileData, error: profileError } = await adminClient
         .from('profiles')
-        .select('coins')
+        .select('coins, username')
         .eq('id', user.id)
         .single();
 
@@ -663,22 +667,26 @@ export async function POST(request: NextRequest) {
         logger.error('Failed to fetch coin balance post-result:', profileError);
       } else {
         totalCoins = profileData?.coins ?? null;
+        profileUsername = profileData?.username ?? null;
+        profileFetched = true;
       }
     }
 
     //Update Redis leaderboard cache
     try {
-      // Fetch username for cache
-      const { data: profileData } = await adminClient
-        .from('profiles')
-        .select('username')
-        .eq('id', user.id)
-        .single();
+      if (!profileFetched) {
+        const { data: profileData } = await adminClient
+          .from('profiles')
+          .select('username')
+          .eq('id', user.id)
+          .single();
+        profileUsername = profileData?.username ?? null;
+      }
 
       await addToLeaderboardCache({
         id: data.id,
         user_id: user.id,
-        username: profileData?.username || `User ${user.id.slice(0, 8)}`,
+        username: profileUsername || `User ${user.id.slice(0, 8)}`,
         wpm,
         accuracy,
         created_at: data.created_at || new Date().toISOString(),

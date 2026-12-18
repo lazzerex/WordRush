@@ -4,20 +4,22 @@ import { NextRequest } from 'next/server';
 const mockGetUser = vi.fn();
 const mockProfileSingle = vi.fn();
 
-vi.mock('@supabase/ssr', () => ({
-  createServerClient: vi.fn(() => ({
-    auth: { getUser: mockGetUser },
-    from: () => ({
-      select: () => ({
-        eq: () => ({
-          single: mockProfileSingle,
-        }),
+const mockCreateServerClient = vi.fn(() => ({
+  auth: { getUser: mockGetUser },
+  from: () => ({
+    select: () => ({
+      eq: () => ({
+        single: mockProfileSingle,
       }),
     }),
-  })),
+  }),
 }));
 
-import { middleware } from './middleware';
+vi.mock('@supabase/ssr', () => ({
+  createServerClient: () => mockCreateServerClient(),
+}));
+
+import { middleware, shouldSkipMiddlewareAuth } from './middleware';
 
 describe('middleware security and routing', () => {
   beforeEach(() => {
@@ -83,5 +85,39 @@ describe('middleware security and routing', () => {
     const res = await middleware(new NextRequest('http://localhost:3000/login'));
     expect(res.status).toBe(307);
     expect(res.headers.get('location')).toBe('http://localhost:3000/account');
+  });
+
+  it('skips Supabase auth calls on public stateless API routes while keeping CSP nonces', async () => {
+    const publicRequests = [
+      new NextRequest('http://localhost:3000/api/health/live'),
+      new NextRequest('http://localhost:3000/api/health/ready'),
+      new NextRequest('http://localhost:3000/api/word-pool?language=en'),
+      new NextRequest('http://localhost:3000/api/leaderboard?duration=30'),
+      new NextRequest('http://localhost:3000/api/chat/cleanup', { method: 'POST' }),
+      new NextRequest('http://localhost:3000/api/active-users'),
+      new NextRequest('http://localhost:3000/api/chat'),
+    ];
+
+    for (const req of publicRequests) {
+      const res = await middleware(req);
+      expect(res.status).toBe(200);
+      expect(res.headers.get('Content-Security-Policy') || '').toContain(
+        "script-src 'self' 'nonce-"
+      );
+    }
+
+    expect(mockCreateServerClient).not.toHaveBeenCalled();
+    expect(mockGetUser).not.toHaveBeenCalled();
+  });
+
+  it('still runs Supabase auth refresh on mutating chat and active-users API routes', async () => {
+    expect(shouldSkipMiddlewareAuth('/api/chat', 'POST')).toBe(false);
+    expect(shouldSkipMiddlewareAuth('/api/chat', 'DELETE')).toBe(false);
+    expect(shouldSkipMiddlewareAuth('/api/active-users', 'POST')).toBe(false);
+    expect(shouldSkipMiddlewareAuth('/api/me', 'GET')).toBe(false);
+
+    await middleware(new NextRequest('http://localhost:3000/api/chat', { method: 'POST' }));
+    expect(mockCreateServerClient).toHaveBeenCalledTimes(1);
+    expect(mockGetUser).toHaveBeenCalledTimes(1);
   });
 });

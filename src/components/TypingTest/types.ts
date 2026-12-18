@@ -34,3 +34,11 @@ export interface WpmBucket {
   raw: number;
   errors: number;
 }
+
+export interface InitialTypingSession {
+  sessionId: string;
+  wordList: string[];
+  duration: DurationOption;
+  language: string;
+  serverStartTime: number;
+}

@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { INITIAL_NAV_AUTH_STATE, navigationAuthReducer, type UserInfo } from './Navigation';
+import {
+  INITIAL_NAV_AUTH_STATE,
+  navigationAuthReducer,
+  shouldReloadNavProfileOnAuthEvent,
+  type UserInfo,
+} from './Navigation';
 
 const SAMPLE_USER: UserInfo = {
   id: 'u-1',
@@ -102,5 +107,13 @@ describe('navigationAuthReducer', () => {
       isAdmin: false,
       hasResolvedInitialAuth: true,
     });
+  });
+
+  it('skips redundant profile reload on INITIAL_SESSION and SIGNED_OUT auth events', () => {
+    expect(shouldReloadNavProfileOnAuthEvent('INITIAL_SESSION')).toBe(false);
+    expect(shouldReloadNavProfileOnAuthEvent('SIGNED_OUT')).toBe(false);
+    expect(shouldReloadNavProfileOnAuthEvent('SIGNED_IN')).toBe(true);
+    expect(shouldReloadNavProfileOnAuthEvent('TOKEN_REFRESHED')).toBe(true);
+    expect(shouldReloadNavProfileOnAuthEvent('USER_UPDATED')).toBe(true);
   });
 });

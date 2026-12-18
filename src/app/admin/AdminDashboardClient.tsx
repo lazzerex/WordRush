@@ -2,7 +2,6 @@
 
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
-import Navigation from '@/components/Navigation';
 import Modal from '@/components/ui/Modal';
 import { createSynchronousActionLock } from '@/lib/actionLock';
 import { logger } from '@/lib/logger';
@@ -278,7 +277,6 @@ export default function AdminDashboard() {
   if (loading) {
     return (
       <div className="min-h-screen bg-zinc-900 text-zinc-100">
-        <Navigation />
         <div className="flex items-center justify-center h-screen">
           <div className="text-center">
             <div className="h-12 w-12 rounded-full border-2 border-zinc-700 border-t-yellow-500 animate-spin mx-auto" />
@@ -292,7 +290,6 @@ export default function AdminDashboard() {
   if (error) {
     return (
       <div className="min-h-screen bg-zinc-900 text-zinc-100 wr-bg-primary wr-text-primary">
-        <Navigation />
         <main className="flex items-center justify-center min-h-screen px-4">
           <div className="text-center max-w-md rounded-xl border border-zinc-700/70 bg-zinc-800/60 p-8 wr-surface">
             <XCircle className="w-12 h-12 text-red-400 mx-auto mb-4" aria-hidden="true" />
@@ -314,8 +311,6 @@ export default function AdminDashboard() {
 
   return (
     <div className="min-h-screen bg-zinc-900 text-zinc-100 wr-bg-primary wr-text-primary">
-      <Navigation />
-
       <main className="max-w-7xl mx-auto px-4 pt-24 pb-12">
         <div className="mb-8">
           <div className="flex items-center gap-3 mb-1.5">
