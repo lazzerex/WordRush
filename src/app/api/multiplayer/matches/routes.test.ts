@@ -1,3 +1,4 @@
+import { NextRequest } from 'next/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mockGetUser = vi.fn();
@@ -34,7 +35,7 @@ import { POST as abandonMatch } from './[matchId]/abandon/route';
 const MATCH_ID = '550e8400-e29b-41d4-a716-446655440000';
 
 function makeRequest(path: string, body?: unknown) {
-  return new Request(`http://localhost:3000${path}`, {
+  return new NextRequest(`http://localhost:3000${path}`, {
     method: 'POST',
     headers: {
       'content-type': 'application/json',

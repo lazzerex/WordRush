@@ -86,6 +86,21 @@ type MatchUpdateCallback = (payload: MultiplayerMatchPlayer) => void;
 
 type Cleanup = () => void;
 
+function readApiErrorMessage(body: unknown, fallback: string): string {
+  const err = (body as { error?: unknown } | null)?.error;
+  if (typeof err === 'string' && err.length > 0) {
+    return err;
+  }
+  if (
+    err &&
+    typeof err === 'object' &&
+    typeof (err as { message?: unknown }).message === 'string'
+  ) {
+    return (err as { message: string }).message;
+  }
+  return fallback;
+}
+
 export class SupabaseMultiplayerService {
   private supabase: SupabaseClient;
 
@@ -99,8 +114,8 @@ export class SupabaseMultiplayerService {
     });
 
     if (!response.ok) {
-      const body = await response.json().catch(() => ({ error: 'Unknown error' }));
-      throw new Error(body.error ?? 'Failed to queue');
+      const body = await response.json().catch(() => ({}));
+      throw new Error(readApiErrorMessage(body, 'Failed to queue'));
     }
 
     const payload = await response.json();
@@ -120,8 +135,8 @@ export class SupabaseMultiplayerService {
   async cancelQueue(): Promise<void> {
     const response = await fetch('/api/multiplayer/queue', { method: 'DELETE' });
     if (!response.ok) {
-      const body = await response.json().catch(() => ({ error: 'Unknown error' }));
-      throw new Error(body.error ?? 'Failed to cancel queue');
+      const body = await response.json().catch(() => ({}));
+      throw new Error(readApiErrorMessage(body, 'Failed to cancel queue'));
     }
   }
 
@@ -203,8 +218,8 @@ export class SupabaseMultiplayerService {
     });
 
     if (!response.ok) {
-      const body = await response.json().catch(() => ({ error: 'Unknown error' }));
-      throw new Error(body.error ?? 'Unable to update player state');
+      const body = await response.json().catch(() => ({}));
+      throw new Error(readApiErrorMessage(body, 'Unable to update player state'));
     }
   }
 
@@ -214,8 +229,8 @@ export class SupabaseMultiplayerService {
     });
 
     if (!response.ok) {
-      const body = await response.json().catch(() => ({ error: 'Unknown error' }));
-      throw new Error(body.error ?? 'Unable to finalize match');
+      const body = await response.json().catch(() => ({}));
+      throw new Error(readApiErrorMessage(body, 'Unable to finalize match'));
     }
 
     const body = await response.json().catch(() => null);
@@ -229,7 +244,7 @@ export class SupabaseMultiplayerService {
 
     const body = await response.json().catch(() => ({}));
     if (!response.ok) {
-      throw new Error(body.error ?? 'Unable to abandon match');
+      throw new Error(readApiErrorMessage(body, 'Unable to abandon match'));
     }
 
     return {

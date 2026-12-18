@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from 'next/server';
+import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import {
@@ -15,7 +15,7 @@ import {
   validateMessage,
 } from '@/lib/chat';
 import { parsePositiveInt } from '@/lib/queryParams';
-import { verifyOrigin } from '@/lib/apiHandler';
+import { ApiError, createRateLimitApiError, withApiHandler } from '@/lib/apiHandler';
 import { verifyTurnstileToken } from '@/lib/turnstile';
 import { logger } from '@/lib/logger';
 
@@ -67,28 +67,24 @@ import { logger } from '@/lib/logger';
  *       500:
  *         description: Internal server error
  */
-export async function POST(request: NextRequest) {
-  try {
-    if (!verifyOrigin(request)) {
-      return NextResponse.json({ error: 'Origin check failed' }, { status: 403 });
-    }
-
+export const POST = withApiHandler(
+  async (request) => {
     let body: Record<string, unknown>;
     try {
       body = await request.json();
     } catch {
-      return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
+      throw new ApiError('BAD_REQUEST', 'Invalid JSON body');
     }
     const { message, guestId, username, turnstileToken } = body ?? {};
     const isGuest = Boolean(body?.isGuest);
 
     if (typeof message !== 'string') {
-      return NextResponse.json({ error: 'Message is required' }, { status: 400 });
+      throw new ApiError('VALIDATION_FAILED', 'Message is required');
     }
 
     const validation = validateMessage(message);
     if (!validation.valid) {
-      return NextResponse.json({ error: validation.error }, { status: 400 });
+      throw new ApiError('VALIDATION_FAILED', validation.error);
     }
 
     let validatedGuestId: string | null = null;
@@ -96,12 +92,12 @@ export async function POST(request: NextRequest) {
 
     if (isGuest) {
       if (!isValidUuid(guestId)) {
-        return NextResponse.json({ error: 'Valid guest ID is required' }, { status: 400 });
+        throw new ApiError('VALIDATION_FAILED', 'Valid guest ID is required');
       }
       if (!isValidGuestUsername(username)) {
-        return NextResponse.json(
-          { error: 'Guest username must start with guest_ and use 4-24 safe characters' },
-          { status: 400 }
+        throw new ApiError(
+          'VALIDATION_FAILED',
+          'Guest username must start with guest_ and use 4-24 safe characters'
         );
       }
       validatedGuestId = guestId;
@@ -114,10 +110,7 @@ export async function POST(request: NextRequest) {
     } = await supabase.auth.getUser();
 
     if (!isGuest && !user) {
-      return NextResponse.json(
-        { error: 'Authentication required for non-guest messages' },
-        { status: 401 }
-      );
+      throw new ApiError('UNAUTHORIZED', 'Authentication required for non-guest messages');
     }
 
     const rateLimitKey = isGuest
@@ -127,27 +120,14 @@ export async function POST(request: NextRequest) {
     const rateLimitResult = await checkRateLimit(chatLimiter, rateLimitKey, 5);
 
     if (!rateLimitResult.success) {
-      const retryAfter = rateLimitResult.reset
-        ? Math.max(1, Math.ceil((rateLimitResult.reset - Date.now()) / 1000))
-        : 60;
-
-      return NextResponse.json(
-        {
-          error: rateLimitResult.error || 'Rate limit exceeded',
-          retryAfter,
-        },
-        {
-          status: 429,
-          headers: { 'Retry-After': String(retryAfter) },
-        }
-      );
+      throw createRateLimitApiError(rateLimitResult);
     }
 
     if (isGuest) {
       const remoteIp = rateLimitKey.startsWith('ip:') ? rateLimitKey.slice(3) : undefined;
       const turnstileResult = await verifyTurnstileToken(turnstileToken, remoteIp);
       if (!turnstileResult.success) {
-        return NextResponse.json({ error: turnstileResult.error }, { status: 400 });
+        throw new ApiError('VALIDATION_FAILED', turnstileResult.error);
       }
     }
 
@@ -201,18 +181,16 @@ export async function POST(request: NextRequest) {
 
     if (insertError) {
       logger.error('Error inserting chat message:', insertError);
-      return NextResponse.json({ error: 'Failed to send message' }, { status: 500 });
+      throw new ApiError('INTERNAL_ERROR', 'Failed to send message');
     }
 
     return NextResponse.json({
       success: true,
       message: newMessage,
     });
-  } catch (error: unknown) {
-    logger.error('Chat API error:', error);
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
-  }
-}
+  },
+  { noStore: true, checkOrigin: true }
+);
 
 /**
  * @swagger
@@ -252,28 +230,24 @@ export async function POST(request: NextRequest) {
  *       500:
  *         description: Internal server error
  */
-export async function GET(request: NextRequest) {
-  try {
+export const GET = withApiHandler(
+  async (request) => {
     const rateLimitResult = await checkRateLimit(
       generalLimiter,
       getRateLimitIdentifier(request),
       60
     );
     if (!rateLimitResult.success) {
-      return NextResponse.json(
-        { error: rateLimitResult.error || 'Rate limit exceeded' },
-        { status: 429 }
-      );
+      throw createRateLimitApiError(rateLimitResult);
     }
 
     const searchParams = request.nextUrl.searchParams;
     const limit = parsePositiveInt(searchParams.get('limit'), 50, 100);
     const before = searchParams.get('before');
     if (before && Number.isNaN(Date.parse(before))) {
-      return NextResponse.json({ error: 'Invalid before timestamp' }, { status: 400 });
+      throw new ApiError('VALIDATION_FAILED', 'Invalid before timestamp');
     }
 
-    // Create supabase client (works for both auth and anon)
     const supabase = await createClient();
 
     const now = Date.now();
@@ -287,9 +261,8 @@ export async function GET(request: NextRequest) {
         `and(is_guest.eq.true,created_at.gte.${guestCutoff}),and(is_guest.eq.false,created_at.gte.${authCutoff})`
       )
       .order('created_at', { ascending: false })
-      .limit(Math.min(limit, 100)); // Cap at 100
+      .limit(Math.min(limit, 100));
 
-    // Pagination support
     if (before) {
       query = query.lt('created_at', before);
     }
@@ -298,10 +271,9 @@ export async function GET(request: NextRequest) {
 
     if (error) {
       logger.error('Error fetching chat messages:', error);
-      return NextResponse.json({ error: 'Failed to fetch messages' }, { status: 500 });
+      throw new ApiError('INTERNAL_ERROR', 'Failed to fetch messages');
     }
 
-    // Reverse to show oldest first
     const orderedMessages = messages?.reverse() || [];
 
     return NextResponse.json({
@@ -309,11 +281,9 @@ export async function GET(request: NextRequest) {
       messages: orderedMessages,
       count: orderedMessages.length,
     });
-  } catch (error: any) {
-    logger.error('Chat GET error:', error);
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
-  }
-}
+  },
+  { noStore: true }
+);
 
 /**
  * @swagger
@@ -349,17 +319,13 @@ export async function GET(request: NextRequest) {
  *       500:
  *         description: Internal server error
  */
-export async function DELETE(request: NextRequest) {
-  try {
-    if (!verifyOrigin(request)) {
-      return NextResponse.json({ error: 'Origin check failed' }, { status: 403 });
-    }
-
+export const DELETE = withApiHandler(
+  async (request) => {
     const searchParams = request.nextUrl.searchParams;
     const messageId = searchParams.get('messageId');
 
     if (!isValidUuid(messageId)) {
-      return NextResponse.json({ error: 'Valid message ID is required' }, { status: 400 });
+      throw new ApiError('VALIDATION_FAILED', 'Valid message ID is required');
     }
 
     const supabase = await createClient();
@@ -368,7 +334,7 @@ export async function DELETE(request: NextRequest) {
     } = await supabase.auth.getUser();
 
     if (!user) {
-      return NextResponse.json({ error: 'Authentication required' }, { status: 401 });
+      throw new ApiError('UNAUTHORIZED', 'Authentication required');
     }
 
     const rateLimitResult = await checkRateLimit(
@@ -377,13 +343,9 @@ export async function DELETE(request: NextRequest) {
       60
     );
     if (!rateLimitResult.success) {
-      return NextResponse.json(
-        { error: rateLimitResult.error || 'Rate limit exceeded' },
-        { status: 429 }
-      );
+      throw createRateLimitApiError(rateLimitResult);
     }
 
-    // Delete message (RLS ensures user can only delete their own)
     const { error } = await supabase
       .from('chat_messages')
       .delete()
@@ -392,15 +354,13 @@ export async function DELETE(request: NextRequest) {
 
     if (error) {
       logger.error('Error deleting chat message:', error);
-      return NextResponse.json({ error: 'Failed to delete message' }, { status: 500 });
+      throw new ApiError('INTERNAL_ERROR', 'Failed to delete message');
     }
 
     return NextResponse.json({
       success: true,
       message: 'Message deleted successfully',
     });
-  } catch (error: any) {
-    logger.error('Chat DELETE error:', error);
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
-  }
-}
+  },
+  { noStore: true, checkOrigin: true }
+);
