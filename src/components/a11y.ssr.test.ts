@@ -34,6 +34,7 @@ vi.mock('@/components/AppLink', () => ({
 }));
 
 import HomeClient from '@/app/HomeClient';
+import NotFound from '@/app/not-found';
 import ChatBox from './ChatBox';
 import Dock from './Dock';
 import Navigation from './Navigation';
@@ -150,5 +151,15 @@ describe('SSR accessibility invariants', () => {
       )
     );
     expect(html).toBe('');
+  });
+
+  it('renders custom NotFound page with one h1, main landmark, and home link', () => {
+    const html = renderToStaticMarkup(React.createElement(NotFound));
+    const h1Matches = html.match(/<h1[\s>]/gi) ?? [];
+    expect(h1Matches.length).toBe(1);
+    expect(html).toContain('<main');
+    expect(html).toContain('Page not found');
+    expect(html).toContain('href="/"');
+    assertEveryButtonHasAccessibleName(html);
   });
 });
