@@ -1,15 +1,9 @@
-import { NextRequest, NextResponse } from 'next/server';
+import { NextResponse } from 'next/server';
 import { getActiveUsersCount, markGuestActiveForIp, markUserActive } from '@/lib/session';
 import { createClient } from '@/lib/supabase/server';
-import {
-  checkRateLimit,
-  createRateLimitResponse,
-  generalLimiter,
-  getRateLimitIdentifier,
-} from '@/lib/ratelimit';
+import { checkRateLimit, generalLimiter, getRateLimitIdentifier } from '@/lib/ratelimit';
 import { isValidUuid } from '@/lib/chat';
-import { verifyOrigin } from '@/lib/apiHandler';
-import { logger } from '@/lib/logger';
+import { ApiError, createRateLimitApiError, withApiHandler } from '@/lib/apiHandler';
 
 /**
  * @swagger
@@ -35,30 +29,21 @@ import { logger } from '@/lib/logger';
  *       500:
  *         description: Internal server error
  */
-export async function GET(request: NextRequest) {
-  try {
-    const rateLimitResult = await checkRateLimit(
-      generalLimiter,
-      getRateLimitIdentifier(request),
-      60
-    );
-    if (!rateLimitResult.success) {
-      return createRateLimitResponse(rateLimitResult);
-    }
-
-    const count = await getActiveUsersCount();
-
-    return NextResponse.json({
-      success: true,
-      data: {
-        activeUsers: count,
-      },
-    });
-  } catch (error) {
-    logger.error('Error fetching active users:', error);
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
+export const GET = withApiHandler(async (request) => {
+  const rateLimitResult = await checkRateLimit(generalLimiter, getRateLimitIdentifier(request), 60);
+  if (!rateLimitResult.success) {
+    throw createRateLimitApiError(rateLimitResult);
   }
-}
+
+  const count = await getActiveUsersCount();
+
+  return NextResponse.json({
+    success: true,
+    data: {
+      activeUsers: count,
+    },
+  });
+});
 
 /**
  * @swagger
@@ -88,6 +73,11 @@ export async function GET(request: NextRequest) {
  *               properties:
  *                 success:
  *                   type: boolean
+ *                 data:
+ *                   type: object
+ *                   properties:
+ *                     activeUsers:
+ *                       type: integer
  *       400:
  *         description: Missing/invalid guestId for a guest caller
  *       429:
@@ -95,12 +85,8 @@ export async function GET(request: NextRequest) {
  *       500:
  *         description: Internal server error
  */
-export async function POST(request: NextRequest) {
-  try {
-    if (!verifyOrigin(request)) {
-      return NextResponse.json({ error: 'Origin check failed' }, { status: 403 });
-    }
-
+export const POST = withApiHandler(
+  async (request) => {
     const supabase = await createClient();
     const {
       data: { user },
@@ -113,7 +99,7 @@ export async function POST(request: NextRequest) {
         60
       );
       if (!rateLimitResult.success) {
-        return createRateLimitResponse(rateLimitResult);
+        throw createRateLimitApiError(rateLimitResult);
       }
 
       await markUserActive(user.id);
@@ -122,26 +108,29 @@ export async function POST(request: NextRequest) {
       const guestId = body?.guestId;
 
       if (!isValidUuid(guestId)) {
-        return NextResponse.json({ error: 'Valid guest ID required' }, { status: 400 });
+        throw new ApiError('VALIDATION_FAILED', 'Valid guest ID required');
       }
 
       const identifier = getRateLimitIdentifier(request);
       const rateLimitResult = await checkRateLimit(generalLimiter, identifier, 60);
       if (!rateLimitResult.success) {
-        return createRateLimitResponse(rateLimitResult);
+        throw createRateLimitApiError(rateLimitResult);
       }
 
       const tracked = await markGuestActiveForIp(identifier, guestId);
       if (!tracked) {
-        return NextResponse.json({ error: 'Too many active guest sessions' }, { status: 429 });
+        throw new ApiError('RATE_LIMITED', 'Too many active guest sessions');
       }
     }
 
+    const activeUsers = await getActiveUsersCount();
+
     return NextResponse.json({
       success: true,
+      data: {
+        activeUsers,
+      },
     });
-  } catch (error) {
-    logger.error('Error marking user active:', error);
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
-  }
-}
+  },
+  { noStore: true, checkOrigin: true }
+);

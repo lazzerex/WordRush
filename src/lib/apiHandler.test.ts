@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   API_ERROR_REGISTRY,
   ApiError,
+  createRateLimitApiError,
   errorResponse,
   resolveRequestId,
   verifyOrigin,
@@ -146,6 +147,41 @@ describe('withApiHandler', () => {
         code: 'INTERNAL_ERROR',
         message: 'Internal server error',
         requestId: 'req_crash_001',
+      },
+    });
+  });
+
+  it('forwards dynamic route params and emits rate-limit headers from createRateLimitApiError', async () => {
+    const paramRoute = withApiHandler<{ matchId: string }>(async (_req, { params }) => {
+      const { matchId } = await params;
+      return NextResponse.json({ matchId });
+    });
+    const okRes = await paramRoute(new NextRequest('https://wordrush.app/api/matches/abc'), {
+      params: Promise.resolve({ matchId: 'abc' }),
+    });
+    expect(okRes.status).toBe(200);
+    await expect(okRes.json()).resolves.toEqual({ matchId: 'abc' });
+
+    const limitedRoute = withApiHandler(async () => {
+      throw createRateLimitApiError(
+        { limit: 30, remaining: 0, reset: Date.now() + 12000, error: 'Too many requests' },
+        'Slow down'
+      );
+    });
+    const limitedRes = await limitedRoute(
+      new NextRequest('https://wordrush.app/api/test', {
+        headers: { 'x-request-id': 'req_limit_001' },
+      })
+    );
+    expect(limitedRes.status).toBe(429);
+    expect(limitedRes.headers.get('X-RateLimit-Limit')).toBe('30');
+    expect(limitedRes.headers.get('X-RateLimit-Remaining')).toBe('0');
+    expect(Number(limitedRes.headers.get('Retry-After'))).toBeGreaterThanOrEqual(1);
+    await expect(limitedRes.json()).resolves.toEqual({
+      error: {
+        code: 'RATE_LIMITED',
+        message: 'Slow down',
+        requestId: 'req_limit_001',
       },
     });
   });

@@ -1,5 +1,6 @@
 import { timingSafeEqual } from 'node:crypto';
-import { NextRequest, NextResponse } from 'next/server';
+import { NextResponse } from 'next/server';
+import { ApiError, withApiHandler } from '@/lib/apiHandler';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { logger } from '@/lib/logger';
 
@@ -65,30 +66,21 @@ function isValidCronAuth(authHeader: string | null, cronSecret: string | undefin
  *       500:
  *         description: Internal server error
  */
-export async function GET(request: NextRequest) {
-  try {
-    // Verify cron secret to prevent unauthorized access
+const handleCleanup = withApiHandler(
+  async (request) => {
     const authHeader = request.headers.get('authorization');
     const cronSecret = process.env.CRON_SECRET;
 
     if (!isValidCronAuth(authHeader, cronSecret)) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+      throw new ApiError('UNAUTHORIZED', 'Unauthorized');
     }
 
     const adminClient = createAdminClient();
-
-    // Call the cleanup function
     const { data, error } = await adminClient.rpc('cleanup_expired_chat_messages');
 
     if (error) {
       logger.error('Error running cleanup function:', error);
-      return NextResponse.json(
-        {
-          success: false,
-          error: 'Failed to execute cleanup function',
-        },
-        { status: 500 }
-      );
+      throw new ApiError('INTERNAL_ERROR', 'Failed to execute cleanup function');
     }
 
     const deletedCount = data || 0;
@@ -101,19 +93,9 @@ export async function GET(request: NextRequest) {
       deletedCount,
       timestamp: new Date().toISOString(),
     });
-  } catch (error: any) {
-    logger.error('Chat cleanup cron error:', error);
-    return NextResponse.json(
-      {
-        success: false,
-        error: 'Internal server error',
-      },
-      { status: 500 }
-    );
-  }
-}
+  },
+  { noStore: true }
+);
 
-// Also support POST for flexibility
-export async function POST(request: NextRequest) {
-  return GET(request);
-}
+export const GET = handleCleanup;
+export const POST = handleCleanup;

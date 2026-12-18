@@ -1,12 +1,23 @@
-import { NextRequest, NextResponse } from 'next/server';
+import { NextResponse } from 'next/server';
 import { requireAdmin, logAdminAction } from '@/lib/admin';
-import { verifyOrigin } from '@/lib/apiHandler';
+import { ApiError, createRateLimitApiError, withApiHandler } from '@/lib/apiHandler';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { checkRateLimit, getRateLimitIdentifier, adminLimiter } from '@/lib/ratelimit';
 import { parsePositiveInt } from '@/lib/queryParams';
 import { isValidUuid } from '@/lib/chat';
 import { removeFromLeaderboardCache } from '@/services/leaderboardCacheService';
-import { logger } from '@/lib/logger';
+
+async function requireAdminOrThrow() {
+  try {
+    return await requireAdmin();
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : '';
+    if (message.includes('Unauthorized') || message.includes('Forbidden')) {
+      throw new ApiError('FORBIDDEN', message);
+    }
+    throw error;
+  }
+}
 
 /**
  * @swagger
@@ -64,19 +75,16 @@ import { logger } from '@/lib/logger';
  *       500:
  *         description: Internal server error
  */
-export async function GET(request: NextRequest) {
-  try {
-    const admin = await requireAdmin();
+export const GET = withApiHandler(
+  async (request) => {
+    const admin = await requireAdminOrThrow();
 
     const rateLimitResult = await checkRateLimit(
       adminLimiter,
       getRateLimitIdentifier(request, admin.userId)
     );
     if (!rateLimitResult.success) {
-      return NextResponse.json(
-        { error: rateLimitResult.error || 'Rate limit exceeded' },
-        { status: 429 }
-      );
+      throw createRateLimitApiError(rateLimitResult);
     }
 
     const searchParams = request.nextUrl.searchParams;
@@ -115,7 +123,6 @@ export async function GET(request: NextRequest) {
 
     if (error) throw error;
 
-    // Fetch profile data separately for each result
     if (results && results.length > 0) {
       const userIds = Array.from(new Set(results.map((r) => r.user_id)));
 
@@ -124,11 +131,10 @@ export async function GET(request: NextRequest) {
         .select('id, username, email')
         .in('id', userIds);
 
-      // Map profiles to results
       const profileMap = new Map(profiles?.map((p) => [p.id, p]) || []);
 
-      results.forEach((result: any) => {
-        const profile = profileMap.get(result.user_id);
+      results.forEach((result: Record<string, unknown>) => {
+        const profile = profileMap.get(String(result.user_id));
         result.profiles = {
           username: profile?.username || 'Unknown',
           email: profile?.email || 'Unknown',
@@ -138,29 +144,19 @@ export async function GET(request: NextRequest) {
 
     await logAdminAction(admin.userId, 'view_results', 'results', undefined, { duration, page });
 
-    return NextResponse.json(
-      {
-        success: true,
-        data: {
-          results,
-          total: count || 0,
-          page,
-          pageSize,
-          totalPages: Math.ceil((count || 0) / pageSize),
-        },
+    return NextResponse.json({
+      success: true,
+      data: {
+        results,
+        total: count || 0,
+        page,
+        pageSize,
+        totalPages: Math.ceil((count || 0) / pageSize),
       },
-      { headers: { 'Cache-Control': 'no-store' } }
-    );
-  } catch (error: any) {
-    logger.error('Error fetching results:', error);
-
-    if (error.message.includes('Unauthorized') || error.message.includes('Forbidden')) {
-      return NextResponse.json({ error: error.message }, { status: 403 });
-    }
-
-    return NextResponse.json({ error: 'Failed to fetch results' }, { status: 500 });
-  }
-}
+    });
+  },
+  { noStore: true }
+);
 
 /**
  * @swagger
@@ -197,33 +193,23 @@ export async function GET(request: NextRequest) {
  *       500:
  *         description: Internal server error
  */
-export async function DELETE(request: NextRequest) {
-  try {
-    if (!verifyOrigin(request)) {
-      return NextResponse.json(
-        { error: 'Origin check failed' },
-        { status: 403, headers: { 'Cache-Control': 'no-store' } }
-      );
-    }
-
-    const admin = await requireAdmin();
+export const DELETE = withApiHandler(
+  async (request) => {
+    const admin = await requireAdminOrThrow();
 
     const rateLimitResult = await checkRateLimit(
       adminLimiter,
       getRateLimitIdentifier(request, admin.userId)
     );
     if (!rateLimitResult.success) {
-      return NextResponse.json(
-        { error: rateLimitResult.error || 'Rate limit exceeded' },
-        { status: 429 }
-      );
+      throw createRateLimitApiError(rateLimitResult);
     }
 
     const searchParams = request.nextUrl.searchParams;
     const resultId = searchParams.get('resultId');
 
     if (!isValidUuid(resultId)) {
-      return NextResponse.json({ error: 'Valid result ID is required' }, { status: 400 });
+      throw new ApiError('VALIDATION_FAILED', 'Valid result ID is required');
     }
 
     const adminClient = createAdminClient();
@@ -243,20 +229,10 @@ export async function DELETE(request: NextRequest) {
 
     await logAdminAction(admin.userId, 'delete_result', 'result', resultId);
 
-    return NextResponse.json(
-      {
-        success: true,
-        message: 'Result deleted successfully',
-      },
-      { headers: { 'Cache-Control': 'no-store' } }
-    );
-  } catch (error: any) {
-    logger.error('Error deleting result:', error);
-
-    if (error.message.includes('Unauthorized') || error.message.includes('Forbidden')) {
-      return NextResponse.json({ error: error.message }, { status: 403 });
-    }
-
-    return NextResponse.json({ error: 'Failed to delete result' }, { status: 500 });
-  }
-}
+    return NextResponse.json({
+      success: true,
+      message: 'Result deleted successfully',
+    });
+  },
+  { noStore: true, checkOrigin: true }
+);

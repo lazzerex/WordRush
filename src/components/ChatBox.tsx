@@ -382,7 +382,11 @@ export default function ChatBox() {
         const data = await response.json().catch(() => ({}));
 
         if (!response.ok || !data?.message) {
-          throw new Error(data?.error || 'Failed to send message');
+          const message =
+            typeof data?.error === 'string'
+              ? data.error
+              : data?.error?.message || 'Failed to send message';
+          throw new Error(message);
         }
 
         const patched: ChatMessage = {
@@ -550,7 +554,11 @@ export default function ChatBox() {
       });
       if (!response.ok) {
         const data = await response.json().catch(() => ({}));
-        throw new Error(data?.error || 'Failed to delete message');
+        const message =
+          typeof data?.error === 'string'
+            ? data.error
+            : data?.error?.message || 'Failed to delete message';
+        throw new Error(message);
       }
     } catch (err: any) {
       logger.error('Error deleting chat message:', err);

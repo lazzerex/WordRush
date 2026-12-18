@@ -1,10 +1,9 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
-import { verifyOrigin } from '@/lib/apiHandler';
+import { ApiError, createRateLimitApiError, withApiHandler } from '@/lib/apiHandler';
 import {
   checkRateLimit,
-  createRateLimitResponse,
   getRateLimitIdentifier,
   multiplayerProgressLimiter,
 } from '@/lib/ratelimit';
@@ -63,152 +62,151 @@ interface ProgressParams {
  *       500:
  *         description: Internal server error
  */
-export async function POST(request: Request, { params }: { params: Promise<ProgressParams> }) {
-  if (!verifyOrigin(request)) {
-    return NextResponse.json({ error: 'Origin check failed' }, { status: 403 });
-  }
+export const POST = withApiHandler<ProgressParams>(
+  async (request, { params }) => {
+    const supabase = await createClient();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
 
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
-  if (!user) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  }
-
-  const rateLimitResult = await checkRateLimit(
-    multiplayerProgressLimiter,
-    getRateLimitIdentifier(request, user.id),
-    120
-  );
-  if (!rateLimitResult.success) {
-    return createRateLimitResponse(rateLimitResult);
-  }
-
-  const { matchId } = await params;
-  if (!isValidMatchId(matchId)) {
-    return NextResponse.json({ error: 'Invalid match id' }, { status: 400 });
-  }
-
-  let body: Record<string, unknown>;
-  try {
-    const parsed = await request.json();
-    if (!parsed || typeof parsed !== 'object') {
-      return NextResponse.json({ error: 'Invalid request body' }, { status: 400 });
+    if (!user) {
+      throw new ApiError('UNAUTHORIZED', 'Unauthorized');
     }
-    body = parsed as Record<string, unknown>;
-  } catch {
-    return NextResponse.json({ error: 'Invalid request body' }, { status: 400 });
-  }
 
-  const adminClient = createAdminClient();
-  const [{ data: match, error: matchError }, { data: playerRow, error: playerError }] =
-    await Promise.all([
-      adminClient
-        .from('multiplayer_matches')
-        .select('id, state, duration, word_sequence, started_at')
-        .eq('id', matchId)
-        .maybeSingle(),
-      adminClient
+    const rateLimitResult = await checkRateLimit(
+      multiplayerProgressLimiter,
+      getRateLimitIdentifier(request, user.id),
+      120
+    );
+    if (!rateLimitResult.success) {
+      throw createRateLimitApiError(rateLimitResult);
+    }
+
+    const { matchId } = await params;
+    if (!isValidMatchId(matchId)) {
+      throw new ApiError('VALIDATION_FAILED', 'Invalid match id');
+    }
+
+    let body: Record<string, unknown>;
+    try {
+      const parsed = await request.json();
+      if (!parsed || typeof parsed !== 'object') {
+        throw new ApiError('BAD_REQUEST', 'Invalid request body');
+      }
+      body = parsed as Record<string, unknown>;
+    } catch (parseErr) {
+      if (parseErr instanceof ApiError) {
+        throw parseErr;
+      }
+      throw new ApiError('BAD_REQUEST', 'Invalid request body');
+    }
+
+    const adminClient = createAdminClient();
+    const [{ data: match, error: matchError }, { data: playerRow, error: playerError }] =
+      await Promise.all([
+        adminClient
+          .from('multiplayer_matches')
+          .select('id, state, duration, word_sequence, started_at')
+          .eq('id', matchId)
+          .maybeSingle(),
+        adminClient
+          .from('multiplayer_match_players')
+          .select('match_id, user_id, is_ready, is_finished, wpm, accuracy, progress')
+          .eq('match_id', matchId)
+          .eq('user_id', user.id)
+          .maybeSingle(),
+      ]);
+
+    if (matchError || !match) {
+      throw new ApiError('NOT_FOUND', 'Match not found');
+    }
+
+    if (playerError || !playerRow) {
+      throw new ApiError('FORBIDDEN', 'Not a participant in this match');
+    }
+
+    if (
+      typeof body.is_ready === 'boolean' &&
+      body.wordsTyped === undefined &&
+      body.is_finished === undefined
+    ) {
+      if (!['waiting', 'pending'].includes(match.state) || playerRow.is_finished) {
+        throw new ApiError('CONFLICT', 'Ready state can only be changed before match start');
+      }
+
+      const { error: readyError } = await adminClient
         .from('multiplayer_match_players')
-        .select('match_id, user_id, is_ready, is_finished, wpm, accuracy, progress')
+        .update({ is_ready: body.is_ready })
         .eq('match_id', matchId)
-        .eq('user_id', user.id)
-        .maybeSingle(),
-    ]);
+        .eq('user_id', user.id);
 
-  if (matchError || !match) {
-    return NextResponse.json({ error: 'Match not found' }, { status: 404 });
-  }
+      if (readyError) {
+        logger.error('Failed to update ready state', readyError);
+        throw new ApiError('INTERNAL_ERROR', 'Could not update ready state');
+      }
 
-  if (playerError || !playerRow) {
-    return NextResponse.json({ error: 'Not a participant in this match' }, { status: 403 });
-  }
-
-  if (
-    typeof body.is_ready === 'boolean' &&
-    body.wordsTyped === undefined &&
-    body.is_finished === undefined
-  ) {
-    if (!['waiting', 'pending'].includes(match.state) || playerRow.is_finished) {
-      return NextResponse.json(
-        { error: 'Ready state can only be changed before match start' },
-        { status: 409 }
-      );
+      return NextResponse.json({ status: 'updated', is_ready: body.is_ready });
     }
 
-    const { error: readyError } = await adminClient
-      .from('multiplayer_match_players')
-      .update({ is_ready: body.is_ready })
-      .eq('match_id', matchId)
-      .eq('user_id', user.id);
-
-    if (readyError) {
-      logger.error('Failed to update ready state', readyError);
-      return NextResponse.json({ error: 'Could not update ready state' }, { status: 500 });
+    if (!Array.isArray(body.wordsTyped)) {
+      throw new ApiError('VALIDATION_FAILED', 'Missing typed words payload');
     }
 
-    return NextResponse.json({ status: 'updated', is_ready: body.is_ready });
-  }
+    if (playerRow.is_finished) {
+      return NextResponse.json({
+        status: 'already_finished',
+        wpm: playerRow.wpm ?? 0,
+        accuracy: playerRow.accuracy ?? 100,
+        progress: playerRow.progress ?? 0,
+      });
+    }
 
-  if (!Array.isArray(body.wordsTyped)) {
-    return NextResponse.json({ error: 'Missing typed words payload' }, { status: 400 });
-  }
+    if (match.state !== 'in-progress') {
+      throw new ApiError('CONFLICT', 'Match is not in progress');
+    }
 
-  if (playerRow.is_finished) {
-    return NextResponse.json({
-      status: 'already_finished',
-      wpm: playerRow.wpm ?? 0,
-      accuracy: playerRow.accuracy ?? 100,
-      progress: playerRow.progress ?? 0,
+    const isFinished = Boolean(body.is_finished);
+    const scored = scoreMultiplayerProgress({
+      wordsTyped: body.wordsTyped as string[],
+      wordSequence: Array.isArray(match.word_sequence) ? match.word_sequence : [],
+      duration: match.duration ?? 30,
+      startedAt: match.started_at,
+      isFinished,
     });
-  }
 
-  if (match.state !== 'in-progress') {
-    return NextResponse.json({ error: 'Match is not in progress' }, { status: 409 });
-  }
+    if (!scored.valid) {
+      throw new ApiError('VALIDATION_FAILED', scored.error);
+    }
 
-  const isFinished = Boolean(body.is_finished);
-  const scored = scoreMultiplayerProgress({
-    wordsTyped: body.wordsTyped as string[],
-    wordSequence: Array.isArray(match.word_sequence) ? match.word_sequence : [],
-    duration: match.duration ?? 30,
-    startedAt: match.started_at,
-    isFinished,
-  });
+    const updatePayload: Record<string, unknown> = {
+      wpm: scored.wpm,
+      accuracy: scored.accuracy,
+      progress: scored.progress,
+    };
 
-  if (!scored.valid) {
-    return NextResponse.json({ error: scored.error }, { status: 400 });
-  }
+    if (isFinished) {
+      updatePayload.is_finished = true;
+      updatePayload.is_ready = false;
+    }
 
-  const updatePayload: Record<string, unknown> = {
-    wpm: scored.wpm,
-    accuracy: scored.accuracy,
-    progress: scored.progress,
-  };
+    const { error: updateError } = await adminClient
+      .from('multiplayer_match_players')
+      .update(updatePayload)
+      .eq('match_id', matchId)
+      .eq('user_id', user.id)
+      .eq('is_finished', false);
 
-  if (isFinished) {
-    updatePayload.is_finished = true;
-    updatePayload.is_ready = false;
-  }
+    if (updateError) {
+      logger.error('Failed to update multiplayer progress', updateError);
+      throw new ApiError('INTERNAL_ERROR', 'Could not update match progress');
+    }
 
-  const { error: updateError } = await adminClient
-    .from('multiplayer_match_players')
-    .update(updatePayload)
-    .eq('match_id', matchId)
-    .eq('user_id', user.id)
-    .eq('is_finished', false);
-
-  if (updateError) {
-    logger.error('Failed to update multiplayer progress', updateError);
-    return NextResponse.json({ error: 'Could not update match progress' }, { status: 500 });
-  }
-
-  return NextResponse.json({
-    status: isFinished ? 'finished' : 'updated',
-    wpm: scored.wpm,
-    accuracy: scored.accuracy,
-    progress: scored.progress,
-  });
-}
+    return NextResponse.json({
+      status: isFinished ? 'finished' : 'updated',
+      wpm: scored.wpm,
+      accuracy: scored.accuracy,
+      progress: scored.progress,
+    });
+  },
+  { noStore: true, checkOrigin: true }
+);

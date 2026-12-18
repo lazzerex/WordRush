@@ -1,11 +1,7 @@
-import { NextRequest, NextResponse } from 'next/server';
+import { NextResponse } from 'next/server';
+import { createRateLimitApiError, withApiHandler } from '@/lib/apiHandler';
 import { createClient } from '@/lib/supabase/server';
-import {
-  checkRateLimit,
-  createRateLimitResponse,
-  generalLimiter,
-  getRateLimitIdentifier,
-} from '@/lib/ratelimit';
+import { checkRateLimit, generalLimiter, getRateLimitIdentifier } from '@/lib/ratelimit';
 import { logger } from '@/lib/logger';
 
 /**
@@ -41,15 +37,15 @@ import { logger } from '@/lib/logger';
  *       500:
  *         description: Internal server error
  */
-export async function GET(request: NextRequest) {
-  try {
+export const GET = withApiHandler(
+  async (request) => {
     const rateLimitResult = await checkRateLimit(
       generalLimiter,
       getRateLimitIdentifier(request),
       60
     );
     if (!rateLimitResult.success) {
-      return createRateLimitResponse(rateLimitResult);
+      throw createRateLimitApiError(rateLimitResult);
     }
 
     const supabase = await createClient();
@@ -63,10 +59,7 @@ export async function GET(request: NextRequest) {
     }
 
     if (!user) {
-      return NextResponse.json(
-        { user: null, coins: 0, isAdmin: false },
-        { headers: { 'Cache-Control': 'no-store' } }
-      );
+      return NextResponse.json({ user: null, coins: 0, isAdmin: false });
     }
 
     const { data: profile, error: profileError } = await supabase
@@ -82,20 +75,15 @@ export async function GET(request: NextRequest) {
     const displayName =
       profile?.username || user.user_metadata?.username || user.email?.split('@')[0] || 'User';
 
-    return NextResponse.json(
-      {
-        user: {
-          id: user.id,
-          email: user.email,
-          displayName,
-        },
-        coins: profile?.coins ?? 0,
-        isAdmin: profile?.is_admin ?? false,
+    return NextResponse.json({
+      user: {
+        id: user.id,
+        email: user.email,
+        displayName,
       },
-      { headers: { 'Cache-Control': 'no-store' } }
-    );
-  } catch (error) {
-    logger.error('[api/me] Unexpected error', error);
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
-  }
-}
+      coins: profile?.coins ?? 0,
+      isAdmin: profile?.is_admin ?? false,
+    });
+  },
+  { noStore: true }
+);

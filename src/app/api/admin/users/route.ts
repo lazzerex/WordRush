@@ -1,11 +1,22 @@
-import { NextRequest, NextResponse } from 'next/server';
+import { NextResponse } from 'next/server';
 import { requireAdmin, logAdminAction } from '@/lib/admin';
-import { verifyOrigin } from '@/lib/apiHandler';
+import { ApiError, createRateLimitApiError, withApiHandler } from '@/lib/apiHandler';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { checkRateLimit, getRateLimitIdentifier, adminLimiter } from '@/lib/ratelimit';
 import { parsePositiveInt, sanitizeSearchFilter } from '@/lib/queryParams';
 import { isValidUuid } from '@/lib/chat';
-import { logger } from '@/lib/logger';
+
+async function requireAdminOrThrow() {
+  try {
+    return await requireAdmin();
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : '';
+    if (message.includes('Unauthorized') || message.includes('Forbidden')) {
+      throw new ApiError('FORBIDDEN', message);
+    }
+    throw error;
+  }
+}
 
 /**
  * @swagger
@@ -63,19 +74,16 @@ import { logger } from '@/lib/logger';
  *       500:
  *         description: Internal server error
  */
-export async function GET(request: NextRequest) {
-  try {
-    const admin = await requireAdmin();
+export const GET = withApiHandler(
+  async (request) => {
+    const admin = await requireAdminOrThrow();
 
     const rateLimitResult = await checkRateLimit(
       adminLimiter,
       getRateLimitIdentifier(request, admin.userId)
     );
     if (!rateLimitResult.success) {
-      return NextResponse.json(
-        { error: rateLimitResult.error || 'Rate limit exceeded' },
-        { status: 429 }
-      );
+      throw createRateLimitApiError(rateLimitResult);
     }
 
     const searchParams = request.nextUrl.searchParams;
@@ -106,29 +114,19 @@ export async function GET(request: NextRequest) {
 
     await logAdminAction(admin.userId, 'view_users', 'users', undefined, { search, page });
 
-    return NextResponse.json(
-      {
-        success: true,
-        data: {
-          users,
-          total: count || 0,
-          page,
-          pageSize,
-          totalPages: Math.ceil((count || 0) / pageSize),
-        },
+    return NextResponse.json({
+      success: true,
+      data: {
+        users,
+        total: count || 0,
+        page,
+        pageSize,
+        totalPages: Math.ceil((count || 0) / pageSize),
       },
-      { headers: { 'Cache-Control': 'no-store' } }
-    );
-  } catch (error: any) {
-    logger.error('Error fetching users:', error);
-
-    if (error.message.includes('Unauthorized') || error.message.includes('Forbidden')) {
-      return NextResponse.json({ error: error.message }, { status: 403 });
-    }
-
-    return NextResponse.json({ error: 'Failed to fetch users' }, { status: 500 });
-  }
-}
+    });
+  },
+  { noStore: true }
+);
 
 /**
  * @swagger
@@ -177,37 +175,30 @@ export async function GET(request: NextRequest) {
  *       500:
  *         description: Internal server error
  */
-export async function PATCH(request: NextRequest) {
-  try {
-    if (!verifyOrigin(request)) {
-      return NextResponse.json(
-        { error: 'Origin check failed' },
-        { status: 403, headers: { 'Cache-Control': 'no-store' } }
-      );
-    }
-
-    const admin = await requireAdmin();
+export const PATCH = withApiHandler(
+  async (request) => {
+    const admin = await requireAdminOrThrow();
 
     const rateLimitResult = await checkRateLimit(
       adminLimiter,
       getRateLimitIdentifier(request, admin.userId)
     );
     if (!rateLimitResult.success) {
-      return NextResponse.json(
-        { error: rateLimitResult.error || 'Rate limit exceeded' },
-        { status: 429 }
-      );
+      throw createRateLimitApiError(rateLimitResult);
     }
 
     let body: Record<string, unknown>;
     try {
       const parsed = await request.json();
       if (!parsed || typeof parsed !== 'object') {
-        return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
+        throw new ApiError('BAD_REQUEST', 'Invalid JSON body');
       }
       body = parsed as Record<string, unknown>;
-    } catch {
-      return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
+    } catch (parseErr) {
+      if (parseErr instanceof ApiError) {
+        throw parseErr;
+      }
+      throw new ApiError('BAD_REQUEST', 'Invalid JSON body');
     }
     const { userId, updates } = body as {
       userId?: unknown;
@@ -215,23 +206,22 @@ export async function PATCH(request: NextRequest) {
     };
 
     if (!isValidUuid(userId)) {
-      return NextResponse.json({ error: 'Valid user ID is required' }, { status: 400 });
+      throw new ApiError('VALIDATION_FAILED', 'Valid user ID is required');
     }
 
     if (!updates || typeof updates !== 'object') {
-      return NextResponse.json({ error: 'Updates object is required' }, { status: 400 });
+      throw new ApiError('VALIDATION_FAILED', 'Updates object is required');
     }
 
     const adminClient = createAdminClient();
 
-    // Only allow updating specific fields
     const allowedUpdates: { is_admin?: boolean; coins?: number } = {};
     if (updates.is_admin !== undefined) {
       if (typeof updates.is_admin !== 'boolean') {
-        return NextResponse.json({ error: 'is_admin must be a boolean' }, { status: 400 });
+        throw new ApiError('VALIDATION_FAILED', 'is_admin must be a boolean');
       }
       if (userId === admin.userId && updates.is_admin === false) {
-        return NextResponse.json({ error: 'Cannot remove your own admin role' }, { status: 400 });
+        throw new ApiError('VALIDATION_FAILED', 'Cannot remove your own admin role');
       }
       allowedUpdates.is_admin = updates.is_admin;
     }
@@ -241,16 +231,13 @@ export async function PATCH(request: NextRequest) {
         !Number.isInteger(updates.coins) ||
         updates.coins < 0
       ) {
-        return NextResponse.json(
-          { error: 'coins must be a non-negative integer' },
-          { status: 400 }
-        );
+        throw new ApiError('VALIDATION_FAILED', 'coins must be a non-negative integer');
       }
       allowedUpdates.coins = updates.coins;
     }
 
     if (Object.keys(allowedUpdates).length === 0) {
-      return NextResponse.json({ error: 'No valid updates provided' }, { status: 400 });
+      throw new ApiError('VALIDATION_FAILED', 'No valid updates provided');
     }
 
     const { data, error } = await adminClient
@@ -264,23 +251,13 @@ export async function PATCH(request: NextRequest) {
 
     await logAdminAction(admin.userId, 'update_user', 'user', userId, allowedUpdates);
 
-    return NextResponse.json(
-      {
-        success: true,
-        data,
-      },
-      { headers: { 'Cache-Control': 'no-store' } }
-    );
-  } catch (error: any) {
-    logger.error('Error updating user:', error);
-
-    if (error.message.includes('Unauthorized') || error.message.includes('Forbidden')) {
-      return NextResponse.json({ error: error.message }, { status: 403 });
-    }
-
-    return NextResponse.json({ error: 'Failed to update user' }, { status: 500 });
-  }
-}
+    return NextResponse.json({
+      success: true,
+      data,
+    });
+  },
+  { noStore: true, checkOrigin: true }
+);
 
 /**
  * @swagger
@@ -318,63 +295,40 @@ export async function PATCH(request: NextRequest) {
  *       500:
  *         description: Internal server error
  */
-export async function DELETE(request: NextRequest) {
-  try {
-    if (!verifyOrigin(request)) {
-      return NextResponse.json(
-        { error: 'Origin check failed' },
-        { status: 403, headers: { 'Cache-Control': 'no-store' } }
-      );
-    }
-
-    const admin = await requireAdmin();
+export const DELETE = withApiHandler(
+  async (request) => {
+    const admin = await requireAdminOrThrow();
 
     const rateLimitResult = await checkRateLimit(
       adminLimiter,
       getRateLimitIdentifier(request, admin.userId)
     );
     if (!rateLimitResult.success) {
-      return NextResponse.json(
-        { error: rateLimitResult.error || 'Rate limit exceeded' },
-        { status: 429 }
-      );
+      throw createRateLimitApiError(rateLimitResult);
     }
 
     const searchParams = request.nextUrl.searchParams;
     const userId = searchParams.get('userId');
 
     if (!isValidUuid(userId)) {
-      return NextResponse.json({ error: 'Valid user ID is required' }, { status: 400 });
+      throw new ApiError('VALIDATION_FAILED', 'Valid user ID is required');
     }
 
-    // Prevent admin from deleting themselves
     if (userId === admin.userId) {
-      return NextResponse.json({ error: 'Cannot delete your own account' }, { status: 400 });
+      throw new ApiError('VALIDATION_FAILED', 'Cannot delete your own account');
     }
 
     const adminClient = createAdminClient();
-
-    // Delete user (will cascade to related records)
     const { error } = await adminClient.auth.admin.deleteUser(userId);
 
     if (error) throw error;
 
     await logAdminAction(admin.userId, 'delete_user', 'user', userId);
 
-    return NextResponse.json(
-      {
-        success: true,
-        message: 'User deleted successfully',
-      },
-      { headers: { 'Cache-Control': 'no-store' } }
-    );
-  } catch (error: any) {
-    logger.error('Error deleting user:', error);
-
-    if (error.message.includes('Unauthorized') || error.message.includes('Forbidden')) {
-      return NextResponse.json({ error: error.message }, { status: 403 });
-    }
-
-    return NextResponse.json({ error: 'Failed to delete user' }, { status: 500 });
-  }
-}
+    return NextResponse.json({
+      success: true,
+      message: 'User deleted successfully',
+    });
+  },
+  { noStore: true, checkOrigin: true }
+);

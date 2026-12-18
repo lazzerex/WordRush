@@ -5,55 +5,75 @@ import { Users } from 'lucide-react';
 import { getOrCreateGuestId } from '@/lib/chat';
 import { logger } from '@/lib/logger';
 
+const HEARTBEAT_INTERVAL_MS = 60000;
+
 export default function OnlinePlayersCounter() {
   const [onlineCount, setOnlineCount] = useState(0);
 
   useEffect(() => {
     let isMounted = true;
+    let intervalId: ReturnType<typeof setInterval> | null = null;
 
-    // Fetch active users count
-    async function fetchActiveUsers() {
-      try {
-        const response = await fetch('/api/active-users');
-        if (response.ok) {
-          const data = await response.json();
-          if (isMounted) {
-            setOnlineCount(data.data.activeUsers);
-          }
-        }
-      } catch (error) {
-        logger.error('Error fetching active users:', error);
+    async function syncPresence() {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+        return;
       }
-    }
 
-    // Mark current user as active (guestId is ignored server-side if the
-    // caller turns out to be authenticated)
-    async function markActive() {
       try {
         const { id: guestId } = getOrCreateGuestId();
-        await fetch('/api/active-users', {
+        const response = await fetch('/api/active-users', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ guestId }),
         });
+        if (response.ok) {
+          const data = await response.json();
+          const activeUsers = data?.data?.activeUsers;
+          if (isMounted && typeof activeUsers === 'number') {
+            setOnlineCount(activeUsers);
+          }
+        }
       } catch (error) {
-        logger.error('Error marking user active:', error);
+        logger.error('Error syncing active users:', error);
       }
     }
 
-    // Initial fetch
-    void fetchActiveUsers();
-    void markActive();
+    function startPolling() {
+      if (intervalId !== null) {
+        return;
+      }
+      intervalId = setInterval(() => {
+        void syncPresence();
+      }, HEARTBEAT_INTERVAL_MS);
+    }
 
-    // Update every 30 seconds
-    const interval = setInterval(() => {
-      void fetchActiveUsers();
-      void markActive();
-    }, 30000);
+    function stopPolling() {
+      if (intervalId !== null) {
+        clearInterval(intervalId);
+        intervalId = null;
+      }
+    }
+
+    function handleVisibilityChange() {
+      if (document.visibilityState === 'hidden') {
+        stopPolling();
+      } else {
+        void syncPresence();
+        startPolling();
+      }
+    }
+
+    if (typeof document === 'undefined' || document.visibilityState !== 'hidden') {
+      void syncPresence();
+      startPolling();
+    }
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
 
     return () => {
       isMounted = false;
-      clearInterval(interval);
+      stopPolling();
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
   }, []);
 

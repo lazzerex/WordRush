@@ -19,9 +19,9 @@ vi.mock('@supabase/ssr', () => ({
   createServerClient: () => mockCreateServerClient(),
 }));
 
-import { middleware, shouldSkipMiddlewareAuth } from './middleware';
+import { proxy, shouldSkipProxyAuth } from './proxy';
 
-describe('middleware security and routing', () => {
+describe('proxy security and routing', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     process.env.NEXT_PUBLIC_SUPABASE_URL = 'https://example.supabase.co';
@@ -33,7 +33,7 @@ describe('middleware security and routing', () => {
   });
 
   it('attaches CSP nonce header and excludes Upstash Redis URL from connect-src', async () => {
-    const res = await middleware(new NextRequest('http://localhost:3000/'));
+    const res = await proxy(new NextRequest('http://localhost:3000/'));
     const csp = res.headers.get('Content-Security-Policy') || '';
     expect(csp).toContain("script-src 'self' 'nonce-");
     expect(csp).toContain("frame-ancestors 'none'");
@@ -43,7 +43,7 @@ describe('middleware security and routing', () => {
 
   it('allowlists Cloudflare Turnstile in CSP when site key is configured', async () => {
     process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY = '0x4AAAAAA-test-key';
-    const res = await middleware(new NextRequest('http://localhost:3000/'));
+    const res = await proxy(new NextRequest('http://localhost:3000/'));
     const csp = res.headers.get('Content-Security-Policy') || '';
     expect(csp).toMatch(/script-src [^;]*https:\/\/challenges\.cloudflare\.com/);
     expect(csp).toMatch(/frame-src 'self' https:\/\/challenges\.cloudflare\.com/);
@@ -51,7 +51,7 @@ describe('middleware security and routing', () => {
   });
 
   it('redirects unauthenticated requests on protected routes to /login with returnTo', async () => {
-    const res = await middleware(new NextRequest('http://localhost:3000/shop'));
+    const res = await proxy(new NextRequest('http://localhost:3000/shop'));
     expect(res.status).toBe(307);
     expect(res.headers.get('location')).toBe('http://localhost:3000/login?returnTo=%2Fshop');
   });
@@ -65,7 +65,7 @@ describe('middleware security and routing', () => {
     const req = new NextRequest('http://localhost:3000/customize', {
       headers: { cookie: 'sb-test-auth-token=stale' },
     });
-    const res = await middleware(req);
+    const res = await proxy(req);
     expect(res.status).toBe(307);
     expect(res.headers.get('location')).toBe('http://localhost:3000/login?returnTo=%2Fcustomize');
   });
@@ -74,7 +74,7 @@ describe('middleware security and routing', () => {
     mockGetUser.mockResolvedValue({ data: { user: { id: 'u1' } }, error: null });
     mockProfileSingle.mockResolvedValue({ data: { is_admin: false } });
 
-    const res = await middleware(new NextRequest('http://localhost:3000/admin'));
+    const res = await proxy(new NextRequest('http://localhost:3000/admin'));
     expect(res.status).toBe(307);
     expect(res.headers.get('location')).toBe('http://localhost:3000/');
   });
@@ -82,7 +82,7 @@ describe('middleware security and routing', () => {
   it('redirects authenticated users away from /login to /account', async () => {
     mockGetUser.mockResolvedValue({ data: { user: { id: 'u1' } }, error: null });
 
-    const res = await middleware(new NextRequest('http://localhost:3000/login'));
+    const res = await proxy(new NextRequest('http://localhost:3000/login'));
     expect(res.status).toBe(307);
     expect(res.headers.get('location')).toBe('http://localhost:3000/account');
   });
@@ -99,7 +99,7 @@ describe('middleware security and routing', () => {
     ];
 
     for (const req of publicRequests) {
-      const res = await middleware(req);
+      const res = await proxy(req);
       expect(res.status).toBe(200);
       expect(res.headers.get('Content-Security-Policy') || '').toContain(
         "script-src 'self' 'nonce-"
@@ -111,12 +111,12 @@ describe('middleware security and routing', () => {
   });
 
   it('still runs Supabase auth refresh on mutating chat and active-users API routes', async () => {
-    expect(shouldSkipMiddlewareAuth('/api/chat', 'POST')).toBe(false);
-    expect(shouldSkipMiddlewareAuth('/api/chat', 'DELETE')).toBe(false);
-    expect(shouldSkipMiddlewareAuth('/api/active-users', 'POST')).toBe(false);
-    expect(shouldSkipMiddlewareAuth('/api/me', 'GET')).toBe(false);
+    expect(shouldSkipProxyAuth('/api/chat', 'POST')).toBe(false);
+    expect(shouldSkipProxyAuth('/api/chat', 'DELETE')).toBe(false);
+    expect(shouldSkipProxyAuth('/api/active-users', 'POST')).toBe(false);
+    expect(shouldSkipProxyAuth('/api/me', 'GET')).toBe(false);
 
-    await middleware(new NextRequest('http://localhost:3000/api/chat', { method: 'POST' }));
+    await proxy(new NextRequest('http://localhost:3000/api/chat', { method: 'POST' }));
     expect(mockCreateServerClient).toHaveBeenCalledTimes(1);
     expect(mockGetUser).toHaveBeenCalledTimes(1);
   });

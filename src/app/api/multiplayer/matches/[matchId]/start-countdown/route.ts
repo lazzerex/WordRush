@@ -1,13 +1,8 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { createAdminClient } from '@/lib/supabase/admin';
-import { verifyOrigin } from '@/lib/apiHandler';
-import {
-  checkRateLimit,
-  createRateLimitResponse,
-  generalLimiter,
-  getRateLimitIdentifier,
-} from '@/lib/ratelimit';
+import { ApiError, createRateLimitApiError, withApiHandler } from '@/lib/apiHandler';
+import { checkRateLimit, generalLimiter, getRateLimitIdentifier } from '@/lib/ratelimit';
 import { isValidMatchId } from '@/lib/multiplayerValidation';
 import { logger } from '@/lib/logger';
 
@@ -48,74 +43,68 @@ interface StartCountdownParams {
  *       500:
  *         description: Internal server error
  */
-export async function POST(
-  request: Request,
-  { params }: { params: Promise<StartCountdownParams> }
-) {
-  if (!verifyOrigin(request)) {
-    return NextResponse.json({ error: 'Origin check failed' }, { status: 403 });
-  }
+export const POST = withApiHandler<StartCountdownParams>(
+  async (request, { params }) => {
+    const supabase = await createClient();
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
 
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+    if (!user) {
+      throw new ApiError('UNAUTHORIZED', 'Unauthorized');
+    }
 
-  if (!user) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  }
+    const rateLimitResult = await checkRateLimit(
+      generalLimiter,
+      getRateLimitIdentifier(request, user.id),
+      60
+    );
+    if (!rateLimitResult.success) {
+      throw createRateLimitApiError(rateLimitResult);
+    }
 
-  const rateLimitResult = await checkRateLimit(
-    generalLimiter,
-    getRateLimitIdentifier(request, user.id),
-    60
-  );
-  if (!rateLimitResult.success) {
-    return createRateLimitResponse(rateLimitResult);
-  }
+    const { matchId } = await params;
 
-  const { matchId } = await params;
+    if (!isValidMatchId(matchId)) {
+      throw new ApiError('VALIDATION_FAILED', 'Invalid match id');
+    }
 
-  if (!isValidMatchId(matchId)) {
-    return NextResponse.json({ error: 'Invalid match id' }, { status: 400 });
-  }
+    const adminClient = createAdminClient();
 
-  const adminClient = createAdminClient();
+    const { data: players, error: playersError } = await adminClient
+      .from('multiplayer_match_players')
+      .select('user_id, is_ready')
+      .eq('match_id', matchId);
 
-  // Check if both players are ready
-  const { data: players, error: playersError } = await adminClient
-    .from('multiplayer_match_players')
-    .select('user_id, is_ready')
-    .eq('match_id', matchId);
+    if (playersError || !players || players.length !== 2) {
+      throw new ApiError('BAD_REQUEST', 'Invalid match state');
+    }
 
-  if (playersError || !players || players.length !== 2) {
-    return NextResponse.json({ error: 'Invalid match state' }, { status: 400 });
-  }
+    if (!players.some((p) => p.user_id === user.id)) {
+      throw new ApiError('FORBIDDEN', 'Not a participant in this match');
+    }
 
-  if (!players.some((p) => p.user_id === user.id)) {
-    return NextResponse.json({ error: 'Not a participant in this match' }, { status: 403 });
-  }
+    const allReady = players.every((p) => p.is_ready);
 
-  const allReady = players.every((p) => p.is_ready);
+    if (!allReady) {
+      throw new ApiError('BAD_REQUEST', 'Not all players are ready');
+    }
 
-  if (!allReady) {
-    return NextResponse.json({ error: 'Not all players are ready' }, { status: 400 });
-  }
+    const { error: updateError } = await adminClient
+      .from('multiplayer_matches')
+      .update({
+        state: 'countdown',
+        countdown_started_at: new Date().toISOString(),
+      })
+      .eq('id', matchId)
+      .in('state', ['waiting', 'pending']);
 
-  // Update match state to countdown
-  const { error: updateError } = await adminClient
-    .from('multiplayer_matches')
-    .update({
-      state: 'countdown',
-      countdown_started_at: new Date().toISOString(),
-    })
-    .eq('id', matchId)
-    .in('state', ['waiting', 'pending']); // Only update if still in a pre-game state
+    if (updateError) {
+      logger.error('Failed to start countdown', updateError);
+      throw new ApiError('INTERNAL_ERROR', 'Could not start countdown');
+    }
 
-  if (updateError) {
-    logger.error('Failed to start countdown', updateError);
-    return NextResponse.json({ error: 'Could not start countdown' }, { status: 500 });
-  }
-
-  return NextResponse.json({ status: 'countdown_started' });
-}
+    return NextResponse.json({ status: 'countdown_started' });
+  },
+  { noStore: true, checkOrigin: true }
+);

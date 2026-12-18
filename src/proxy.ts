@@ -45,7 +45,7 @@ const PUBLIC_STATELESS_API_PATHS = [
 
 const PUBLIC_READ_ONLY_API_PATHS = ['/api/active-users', '/api/chat'];
 
-export function shouldSkipMiddlewareAuth(pathname: string, method: string): boolean {
+export function shouldSkipProxyAuth(pathname: string, method: string): boolean {
   if (
     PUBLIC_STATELESS_API_PATHS.some(
       (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`)
@@ -67,7 +67,7 @@ function withCsp(response: NextResponse, nonce: string) {
   return response;
 }
 
-export async function middleware(request: NextRequest) {
+export async function proxy(request: NextRequest) {
   const nonce = Buffer.from(crypto.randomUUID()).toString('base64');
   const requestHeaders = new Headers(request.headers);
   requestHeaders.set('x-nonce', nonce);
@@ -78,7 +78,7 @@ export async function middleware(request: NextRequest) {
     },
   });
 
-  if (shouldSkipMiddlewareAuth(request.nextUrl.pathname, request.method)) {
+  if (shouldSkipProxyAuth(request.nextUrl.pathname, request.method)) {
     return withCsp(supabaseResponse, nonce);
   }
 
@@ -143,7 +143,7 @@ export async function middleware(request: NextRequest) {
     user = data.user;
   } catch (error) {
     // Handle any other auth errors gracefully
-    logger.error('Auth error in middleware:', error);
+    logger.error('Auth error in proxy:', error);
   }
 
   // Protect authenticated routes - redirect to login if not authenticated
