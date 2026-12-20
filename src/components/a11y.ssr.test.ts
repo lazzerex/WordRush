@@ -40,11 +40,14 @@ import LeaderboardClient from '@/app/leaderboard/LeaderboardClient';
 import NotFound from '@/app/not-found';
 import PrivacyPage from '@/app/privacy/page';
 import ResetPasswordPage from '@/app/reset-password/page';
+import { DEFAULT_TEST_CUSTOMIZATION } from '@/lib/testCustomization';
 import ChatBox from './ChatBox';
 import CookieNotice, { isNoticeDismissed } from './CookieNotice';
 import Dock from './Dock';
 import Navigation from './Navigation';
 import OfflineBanner from './OfflineBanner';
+import { TestConfigBar } from './TypingTest/TestConfigBar';
+import { TestTimer } from './TypingTest/TestTimer';
 import Modal from './ui/Modal';
 
 function assertEveryButtonHasAccessibleName(html: string) {
@@ -240,5 +243,45 @@ describe('SSR accessibility invariants', () => {
     expect(html).toContain('href="/privacy"');
     expect(html).toContain('Got it');
     assertEveryButtonHasAccessibleName(html);
+  });
+
+  it('renders TestConfigBar and TestTimer across ranked and practice modes with accessible controls', () => {
+    const rankedHtml = renderToStaticMarkup(
+      React.createElement(TestConfigBar, {
+        config: DEFAULT_TEST_CUSTOMIZATION,
+        onChange: () => {},
+      })
+    );
+    expect(rankedHtml).toContain('role="toolbar"');
+    expect(rankedHtml).toContain('aria-label="Test customization"');
+    expect(rankedHtml).not.toContain('>Practice<');
+    assertEveryButtonHasAccessibleName(rankedHtml);
+
+    const wordsHtml = renderToStaticMarkup(
+      React.createElement(TestConfigBar, {
+        config: {
+          ...DEFAULT_TEST_CUSTOMIZATION,
+          mode: 'words',
+          wordCount: 25,
+          punctuation: true,
+        },
+        onChange: () => {},
+      })
+    );
+    expect(wordsHtml).toContain('>Practice<');
+    expect(wordsHtml).toContain('aria-label="25 words"');
+    assertEveryButtonHasAccessibleName(wordsHtml);
+
+    const wordsTimerHtml = renderToStaticMarkup(
+      React.createElement(TestTimer, {
+        timeLeft: 30,
+        mode: 'words',
+        wordsCompleted: 7,
+        totalWords: 25,
+      })
+    );
+    expect(wordsTimerHtml).toContain('words completed');
+    expect(wordsTimerHtml).toContain('7');
+    expect(wordsTimerHtml).toContain('/ 25');
   });
 });
