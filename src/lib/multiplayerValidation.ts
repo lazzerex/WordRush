@@ -5,6 +5,9 @@ const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12
 export const MIN_COUNTDOWN_ELAPSED_MS = 2500;
 export const FINISH_TIME_GRACE_SECONDS = 2;
 export const FINALIZE_STALE_GRACE_SECONDS = 10;
+export const STALE_PLAYER_IN_PROGRESS_SECONDS = 20;
+export const STALE_PLAYER_PREGAME_SECONDS = 45;
+export const MULTIPLAYER_HEARTBEAT_INTERVAL_MS = 5000;
 export const MAX_MULTIPLAYER_WORDS = 600;
 export const MAX_MULTIPLAYER_WPM = 300;
 
@@ -194,4 +197,70 @@ export function parseWordStatusDiffs(
   }
 
   return parsed;
+}
+
+export interface StalePlayerCheckInput {
+  state: string;
+  players: Array<{
+    user_id: string;
+    is_finished: boolean;
+    last_seen_at?: string | null;
+    updated_at?: string | null;
+  }>;
+  callerUserId: string;
+  nowMs?: number;
+  inProgressStaleSeconds?: number;
+  pregameStaleSeconds?: number;
+}
+
+export function findStaleMatchPlayer(
+  params: StalePlayerCheckInput
+):
+  | { stale: false }
+  | { stale: true; staleUserId: string; thresholdSeconds: number; mode: 'forfeit' | 'abort' } {
+  const {
+    state,
+    players,
+    callerUserId,
+    nowMs = Date.now(),
+    inProgressStaleSeconds = STALE_PLAYER_IN_PROGRESS_SECONDS,
+    pregameStaleSeconds = STALE_PLAYER_PREGAME_SECONDS,
+  } = params;
+
+  const isInProgress = state === 'in-progress';
+  const isPregame = state === 'waiting' || state === 'pending' || state === 'countdown';
+  if (!isInProgress && !isPregame) {
+    return { stale: false };
+  }
+
+  const opponent = players.find((p) => p.user_id !== callerUserId);
+  if (!opponent) {
+    return { stale: false };
+  }
+
+  if (isInProgress && opponent.is_finished) {
+    return { stale: false };
+  }
+
+  const timestamp = opponent.last_seen_at ?? opponent.updated_at;
+  if (!timestamp) {
+    return { stale: false };
+  }
+
+  const lastSeenMs = Date.parse(timestamp);
+  if (!Number.isFinite(lastSeenMs)) {
+    return { stale: false };
+  }
+
+  const thresholdSeconds = isInProgress ? inProgressStaleSeconds : pregameStaleSeconds;
+  if (nowMs - lastSeenMs < thresholdSeconds * 1000) {
+    return { stale: false };
+  }
+
+  return {
+    stale: true,
+    staleUserId: opponent.user_id,
+    thresholdSeconds,
+    mode: isInProgress ? 'forfeit' : 'abort',
+  };
 }
