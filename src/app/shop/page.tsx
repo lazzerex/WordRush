@@ -1,9 +1,18 @@
+import type { Metadata } from 'next';
 import { createClient } from '@/lib/supabase/server';
 import { redirect } from 'next/navigation';
+import { buildPageMetadata } from '@/lib/siteMetadata';
 import type { Theme } from '@/types/database';
 import ShopClient, { type ShopThemeWithOwnership } from './ShopClient';
 
 export const dynamic = 'force-dynamic';
+
+export const metadata: Metadata = buildPageMetadata({
+  title: 'Theme Shop',
+  description: 'Unlock custom color themes with WRCoins earned from typing tests.',
+  path: '/shop',
+  noIndex: true,
+});
 
 export default async function ShopPage() {
   const supabase = await createClient();

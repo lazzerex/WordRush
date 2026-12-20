@@ -1,12 +1,14 @@
 import type { Metadata } from 'next';
 import { ArrowLeft, ShieldCheck } from 'lucide-react';
 import AppLink from '@/components/AppLink';
+import { buildPageMetadata } from '@/lib/siteMetadata';
 
-export const metadata: Metadata = {
-  title: 'Privacy Policy — WordRush',
+export const metadata: Metadata = buildPageMetadata({
+  title: 'Privacy Policy',
   description:
     'How WordRush uses essential authentication cookies, browser storage, Cloudflare Turnstile, and Sentry error monitoring.',
-};
+  path: '/privacy',
+});
 
 export default function PrivacyPage() {
   return (

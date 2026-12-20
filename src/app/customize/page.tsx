@@ -1,9 +1,18 @@
+import type { Metadata } from 'next';
 import { createClient } from '@/lib/supabase/server';
 import { redirect } from 'next/navigation';
+import { buildPageMetadata } from '@/lib/siteMetadata';
 import type { Theme } from '@/types/database';
 import CustomizeClient, { type CustomizeThemeWithOwnership } from './CustomizeClient';
 
 export const dynamic = 'force-dynamic';
+
+export const metadata: Metadata = buildPageMetadata({
+  title: 'Customize Themes',
+  description: 'Switch between your unlocked WordRush color themes.',
+  path: '/customize',
+  noIndex: true,
+});
 
 export default async function CustomizePage() {
   const supabase = await createClient();

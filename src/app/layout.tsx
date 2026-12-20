@@ -8,6 +8,7 @@ import ClientRoot from '@/components/ClientRoot';
 import Navigation from '@/components/Navigation';
 import OfflineBanner from '@/components/OfflineBanner';
 import CookieNotice from '@/components/CookieNotice';
+import WebVitalsReporter from '@/components/WebVitalsReporter';
 import ChatBox from '@/components/ChatBoxLazy';
 import { DEFAULT_DESCRIPTION, SITE_NAME, getSiteUrl } from '@/lib/siteMetadata';
 
@@ -100,6 +101,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
       >
         <ClientRoot>
           <ThemeInitializer />
+          <WebVitalsReporter />
           <GlobalLoadingOverlay />
           <Navigation />
           <OfflineBanner />

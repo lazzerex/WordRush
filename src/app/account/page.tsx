@@ -1,10 +1,20 @@
+import type { Metadata } from 'next';
 import { createClient } from '@/lib/supabase/server';
 import { redirect } from 'next/navigation';
 import { computeDailyStreak } from '@/lib/accountStats';
+import { buildPageMetadata } from '@/lib/siteMetadata';
 import type { TypingResult, UserStats } from '@/types/database';
 import AccountClient, { type AccountProfile } from './AccountClient';
 
 export const dynamic = 'force-dynamic';
+
+export const metadata: Metadata = buildPageMetadata({
+  title: 'Account',
+  description:
+    'View your WordRush personal bests, daily streak, performance trends, and ranked stats.',
+  path: '/account',
+  noIndex: true,
+});
 
 function buildUserStats(results: TypingResult[] | null): UserStats | null {
   if (!results) {
