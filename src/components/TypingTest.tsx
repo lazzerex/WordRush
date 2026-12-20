@@ -5,13 +5,16 @@ import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import { ShoppingBag, Palette, RotateCcw, Globe } from 'lucide-react';
 import Dock from './TypingTest/Dock';
+import { TestConfigBar } from './TypingTest/TestConfigBar';
 import { TestTimer } from './TypingTest/TestTimer';
 import { WordsDisplay } from './TypingTest/WordsDisplay';
 import { HiddenInput } from './TypingTest/HiddenInput';
 import {
   buildWpmProgression,
+  calculateElapsedStats,
   calculateStats,
   extractCommittedKeystrokes,
+  isFinalWordComplete,
   isPrefetchedSessionUsable,
   normalizeTypingInput,
   resolveTypingShortcutAction,
@@ -25,6 +28,16 @@ import type {
 } from './TypingTest/types';
 import { RESET_TEST_EVENT, broadcastCoinsEvent } from '@/lib/ui-events';
 import { getStoredThemePreference } from '@/lib/theme';
+import {
+  DEFAULT_TEST_CUSTOMIZATION,
+  TEST_CUSTOMIZATION_STORAGE_KEY,
+  buildCustomizedWordList,
+  formatPracticeModeSummary,
+  isRankedTestConfig,
+  parseStoredTestCustomization,
+  sanitizeTestCustomization,
+  type TestCustomizationConfig,
+} from '@/lib/testCustomization';
 import { useSupabase } from '@/components/SupabaseProvider';
 import { logger } from '@/lib/logger';
 
@@ -77,6 +90,12 @@ const TypingTest: React.FC<TypingTestProps> = ({ initialSession = null }) => {
   const [selectedDuration, setSelectedDuration] = useState<DurationOption>(
     hasInitialSession ? (initialSession?.duration ?? 30) : 30
   );
+  const [customization, setCustomization] = useState<TestCustomizationConfig>(
+    DEFAULT_TEST_CUSTOMIZATION
+  );
+  const [completedDuration, setCompletedDuration] = useState<number>(
+    hasInitialSession ? (initialSession?.duration ?? 30) : 30
+  );
   const [wpm, setWpm] = useState<number>(0);
   const [accuracy, setAccuracy] = useState<number>(100);
   const [wpmHistory, setWpmHistory] = useState<WpmBucket[]>([]);
@@ -114,6 +133,20 @@ const TypingTest: React.FC<TypingTestProps> = ({ initialSession = null }) => {
   const isComposingRef = useRef<boolean>(false);
   const preCompositionInputRef = useRef<string>('');
   const tabArmedAtRef = useRef<number | null>(null);
+  const wordPoolCacheRef = useRef<Map<string, string[]>>(new Map());
+  const rankedWordsRef = useRef<Map<string, string[]>>(
+    hasInitialSession && initialSession
+      ? new Map([[initialSession.language, initialSession.wordList]])
+      : new Map()
+  );
+  const userMutatedCustomizationRef = useRef<boolean>(false);
+  const testActiveRef = useRef<boolean>(false);
+
+  const isPracticeMode = !isRankedTestConfig(customization);
+
+  useEffect(() => {
+    testActiveRef.current = testActive;
+  }, [testActive]);
 
   useEffect(() => {
     wordsToTypeRef.current = wordsToType;
@@ -217,6 +250,7 @@ const TypingTest: React.FC<TypingTestProps> = ({ initialSession = null }) => {
         }
 
         testIdRef.current = payload.sessionId;
+        rankedWordsRef.current.set(language, payload.wordList);
         localStorage.setItem('currentTestId', payload.sessionId);
         initializeTest(payload.wordList, duration);
 
@@ -239,7 +273,207 @@ const TypingTest: React.FC<TypingTestProps> = ({ initialSession = null }) => {
     [initializeTest, resetAllState]
   );
 
+  const loadPracticeWords = useCallback(
+    async (
+      config: TestCustomizationConfig,
+      duration: DurationOption,
+      language: string,
+      shouldFocusInput = false
+    ) => {
+      const requestId = ++sessionRequestIdRef.current;
+      testIdRef.current = null;
+      setWordPoolError(null);
+
+      if (config.mode === 'custom' || config.topic === 'programming') {
+        const words = buildCustomizedWordList({ config, baseWords: [], duration });
+        if (words.length === 0) {
+          setWordsToType([]);
+          setWordStatus([]);
+          setWordPoolError('Add custom text to start practicing.');
+          resetAllState(duration);
+          setIsLoadingWords(false);
+          return;
+        }
+        setIsLoadingWords(false);
+        initializeTest(words, duration);
+        if (shouldFocusInput && inputRef.current) {
+          inputRef.current.focus();
+        }
+        return;
+      }
+
+      const cachedPool = wordPoolCacheRef.current.get(language);
+      if (cachedPool && cachedPool.length > 0) {
+        const words = buildCustomizedWordList({ config, baseWords: cachedPool, duration });
+        setIsLoadingWords(false);
+        initializeTest(words, duration);
+        if (shouldFocusInput && inputRef.current) {
+          inputRef.current.focus();
+        }
+        return;
+      }
+
+      setIsLoadingWords(true);
+      try {
+        const response = await fetch(`/api/word-pool?language=${encodeURIComponent(language)}`);
+        if (requestId !== sessionRequestIdRef.current) {
+          return;
+        }
+        let pool: string[] = [];
+        if (response.ok) {
+          const payload = await response.json();
+          if (Array.isArray(payload?.words)) {
+            pool = payload.words.filter((w: unknown): w is string => typeof w === 'string');
+          }
+        }
+        if (pool.length === 0) {
+          pool = rankedWordsRef.current.get(language) ?? [];
+        } else {
+          wordPoolCacheRef.current.set(language, pool);
+        }
+
+        const words = buildCustomizedWordList({ config, baseWords: pool, duration });
+        if (words.length === 0) {
+          setWordsToType([]);
+          setWordStatus([]);
+          setWordPoolError('Failed to load word pool. Please try again later.');
+          resetAllState(duration);
+          return;
+        }
+
+        initializeTest(words, duration);
+        if (shouldFocusInput && inputRef.current) {
+          inputRef.current.focus();
+        }
+      } catch (error) {
+        if (requestId !== sessionRequestIdRef.current) {
+          return;
+        }
+        const fallbackPool = rankedWordsRef.current.get(language) ?? [];
+        if (fallbackPool.length > 0) {
+          const words = buildCustomizedWordList({ config, baseWords: fallbackPool, duration });
+          initializeTest(words, duration);
+          if (shouldFocusInput && inputRef.current) {
+            inputRef.current.focus();
+          }
+          return;
+        }
+        logger.error('Failed to load practice word pool:', error);
+        setWordPoolError('Failed to load word pool. Please try again later.');
+      } finally {
+        if (requestId === sessionRequestIdRef.current) {
+          setIsLoadingWords(false);
+        }
+      }
+    },
+    [initializeTest, resetAllState]
+  );
+
+  const persistCustomization = useCallback(
+    (next: TestCustomizationConfig) => {
+      try {
+        localStorage.setItem(TEST_CUSTOMIZATION_STORAGE_KEY, JSON.stringify(next));
+      } catch {
+        return;
+      }
+
+      if (!supabase) {
+        return;
+      }
+
+      void supabase.auth
+        .getSession()
+        .then(({ data }) => {
+          if (!data.session?.user) {
+            return;
+          }
+          return fetch('/api/user/preferences', {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ test: next }),
+          });
+        })
+        .catch(() => {});
+    },
+    [supabase]
+  );
+
+  const handleCustomizationChange = useCallback(
+    (next: TestCustomizationConfig) => {
+      userMutatedCustomizationRef.current = true;
+      const sanitized = sanitizeTestCustomization(next);
+      setCustomization(sanitized);
+      persistCustomization(sanitized);
+    },
+    [persistCustomization]
+  );
+
   useEffect(() => {
+    if (typeof window === 'undefined') {
+      return;
+    }
+
+    try {
+      const stored = parseStoredTestCustomization(
+        window.localStorage.getItem(TEST_CUSTOMIZATION_STORAGE_KEY)
+      );
+      if (JSON.stringify(stored) !== JSON.stringify(DEFAULT_TEST_CUSTOMIZATION)) {
+        setCustomization(stored);
+      }
+    } catch {
+      return;
+    }
+
+    if (!supabase) {
+      return;
+    }
+
+    let cancelled = false;
+    void supabase.auth
+      .getSession()
+      .then(async ({ data }) => {
+        if (cancelled || !data.session?.user) {
+          return;
+        }
+        const response = await fetch('/api/user/preferences');
+        if (cancelled || !response.ok) {
+          return;
+        }
+        const payload = await response.json();
+        if (
+          cancelled ||
+          !payload?.persisted ||
+          !payload?.data?.test ||
+          userMutatedCustomizationRef.current ||
+          testActiveRef.current
+        ) {
+          return;
+        }
+        const remote = sanitizeTestCustomization(payload.data.test);
+        try {
+          window.localStorage.setItem(TEST_CUSTOMIZATION_STORAGE_KEY, JSON.stringify(remote));
+        } catch {
+          return;
+        }
+        setCustomization((prev) =>
+          JSON.stringify(prev) === JSON.stringify(remote) ? prev : remote
+        );
+      })
+      .catch(() => {});
+
+    return () => {
+      cancelled = true;
+    };
+  }, [supabase]);
+
+  useEffect(() => {
+    if (isPracticeMode) {
+      initialSessionPendingRef.current = false;
+      prefetchedSessionRef.current = null;
+      void loadPracticeWords(customization, selectedDuration, selectedLanguage);
+      return;
+    }
+
     if (initialSessionPendingRef.current && initialSession) {
       initialSessionPendingRef.current = false;
       localStorage.setItem('currentTestId', initialSession.sessionId);
@@ -248,10 +482,18 @@ const TypingTest: React.FC<TypingTestProps> = ({ initialSession = null }) => {
 
     prefetchedSessionRef.current = null;
     void startServerSession(selectedDuration, selectedLanguage);
-  }, [selectedDuration, selectedLanguage, initialSession, startServerSession]);
+  }, [
+    isPracticeMode,
+    customization,
+    selectedDuration,
+    selectedLanguage,
+    initialSession,
+    loadPracticeWords,
+    startServerSession,
+  ]);
 
   useEffect(() => {
-    if (!testActive) {
+    if (!testActive || isPracticeMode) {
       return;
     }
 
@@ -301,13 +543,13 @@ const TypingTest: React.FC<TypingTestProps> = ({ initialSession = null }) => {
     return () => {
       controller.abort();
     };
-  }, [testActive, selectedDuration, selectedLanguage]);
+  }, [testActive, isPracticeMode, selectedDuration, selectedLanguage]);
 
   const completeTestRef = useRef<() => Promise<void>>(async () => {});
 
   // Timer effect
   useEffect(() => {
-    if (!testActive) {
+    if (!testActive || customization.mode !== 'time') {
       return;
     }
 
@@ -329,7 +571,7 @@ const TypingTest: React.FC<TypingTestProps> = ({ initialSession = null }) => {
     return () => {
       clearInterval(interval);
     };
-  }, [testActive]);
+  }, [testActive, customization.mode]);
 
   // POST the already-computed result to the server. Shared by the initial
   // completion path and the manual retry button (TestResults) so a failed
@@ -451,20 +693,40 @@ const TypingTest: React.FC<TypingTestProps> = ({ initialSession = null }) => {
     setTestActive(false);
     setTestComplete(true);
 
-    const stats = calculateStats(
-      correctCharsRef.current,
-      incorrectCharsRef.current,
-      selectedDuration,
-      0
-    );
-    setWpm(stats.wpm);
-    setAccuracy(stats.accuracy);
-    setWpmHistory(
-      buildWpmProgression(keystrokesRef.current, testStartTimeRef.current, selectedDuration)
-    );
+    if (customization.mode === 'time') {
+      const stats = calculateStats(
+        correctCharsRef.current,
+        incorrectCharsRef.current,
+        selectedDuration,
+        0
+      );
+      setWpm(stats.wpm);
+      setAccuracy(stats.accuracy);
+      setCompletedDuration(selectedDuration);
+      setWpmHistory(
+        buildWpmProgression(keystrokesRef.current, testStartTimeRef.current, selectedDuration)
+      );
+    } else {
+      const elapsedExact =
+        testStartTimeRef.current > 0 ? (Date.now() - testStartTimeRef.current) / 1000 : 1;
+      const chartSeconds = Math.max(1, Math.round(elapsedExact));
+      const stats = calculateElapsedStats(
+        correctCharsRef.current,
+        incorrectCharsRef.current,
+        elapsedExact
+      );
+      setWpm(stats.wpm);
+      setAccuracy(stats.accuracy);
+      setCompletedDuration(chartSeconds);
+      setWpmHistory(
+        buildWpmProgression(keystrokesRef.current, testStartTimeRef.current, chartSeconds)
+      );
+    }
 
     resultSavedRef.current = true;
-    await submitResult();
+    if (!isPracticeMode) {
+      await submitResult();
+    }
   };
 
   useEffect(() => {
@@ -514,15 +776,18 @@ const TypingTest: React.FC<TypingTestProps> = ({ initialSession = null }) => {
           newStatus[currentWordIndex] = 'correct';
           return newStatus;
         });
-        setCorrectChars((prev) => prev + currentWord.length + 1);
+        correctCharsRef.current += currentWord.length + 1;
+        setCorrectChars(correctCharsRef.current);
       } else {
         setWordStatus((prev) => {
           const newStatus = [...prev];
           newStatus[currentWordIndex] = 'incorrect';
           return newStatus;
         });
-        setIncorrectChars((prev) => prev + Math.abs(typedWord.length - currentWord.length) + 1);
-        setCorrectChars((prev) => prev + Math.min(typedWord.length, currentWord.length));
+        incorrectCharsRef.current += Math.abs(typedWord.length - currentWord.length) + 1;
+        correctCharsRef.current += Math.min(typedWord.length, currentWord.length);
+        setIncorrectChars(incorrectCharsRef.current);
+        setCorrectChars(correctCharsRef.current);
       }
 
       setCurrentWordIndex((prev) => {
@@ -536,6 +801,25 @@ const TypingTest: React.FC<TypingTestProps> = ({ initialSession = null }) => {
       });
       setCurrentInput('');
       preCompositionInputRef.current = '';
+    } else if (
+      customization.mode !== 'time' &&
+      currentWordIndex === wordsToType.length - 1 &&
+      isFinalWordComplete(normalizedValue, currentWord)
+    ) {
+      wordsTypedRef.current.push(normalizedValue);
+      setWordStatus((prev) => {
+        const newStatus = [...prev];
+        newStatus[currentWordIndex] = 'correct';
+        return newStatus;
+      });
+      correctCharsRef.current += currentWord.length;
+      setCorrectChars(correctCharsRef.current);
+      setCurrentWordIndex(currentWordIndex + 1);
+      setCurrentInput('');
+      preCompositionInputRef.current = '';
+      setTimeout(() => {
+        void completeTestRef.current();
+      }, 0);
     } else {
       setCurrentInput(normalizedValue);
     }
@@ -586,6 +870,11 @@ const TypingTest: React.FC<TypingTestProps> = ({ initialSession = null }) => {
   // Reset test
   const handleReset = () => {
     if (isLoadingWords) {
+      return;
+    }
+
+    if (isPracticeMode) {
+      void loadPracticeWords(customization, selectedDuration, selectedLanguage, true);
       return;
     }
 
@@ -694,6 +983,9 @@ const TypingTest: React.FC<TypingTestProps> = ({ initialSession = null }) => {
 
   // Change duration
   const handleDurationChange = (duration: DurationOption) => {
+    if (customization.mode !== 'time') {
+      handleCustomizationChange({ ...customization, mode: 'time' });
+    }
     if (duration === selectedDuration) {
       return;
     }
@@ -763,7 +1055,7 @@ const TypingTest: React.FC<TypingTestProps> = ({ initialSession = null }) => {
 
   return (
     <div className="max-w-6xl mx-auto">
-      <div className="flex justify-center mb-8">
+      <div className="flex justify-center mb-4">
         <Dock
           items={[
             {
@@ -780,15 +1072,18 @@ const TypingTest: React.FC<TypingTestProps> = ({ initialSession = null }) => {
             ...([15, 30, 60, 120] as DurationOption[]).map((duration) => ({
               icon: (
                 <span
-                  className={`text-sm font-semibold tabular-nums ${selectedDuration === duration ? 'text-yellow-400 wr-accent' : 'text-zinc-300'}`}
+                  className={`text-sm font-semibold tabular-nums ${customization.mode === 'time' && selectedDuration === duration ? 'text-yellow-400 wr-accent' : 'text-zinc-300'}`}
                 >
                   {duration}s
                 </span>
               ),
               label: `${duration} seconds`,
-              active: selectedDuration === duration,
+              active: customization.mode === 'time' && selectedDuration === duration,
               onClick: () => handleDurationChange(duration),
-              className: selectedDuration === duration ? 'border-yellow-500/50 bg-zinc-800' : '',
+              className:
+                customization.mode === 'time' && selectedDuration === duration
+                  ? 'border-yellow-500/50 bg-zinc-800'
+                  : '',
             })),
             { kind: 'divider' },
             {
@@ -817,10 +1112,21 @@ const TypingTest: React.FC<TypingTestProps> = ({ initialSession = null }) => {
         />
       </div>
 
+      <TestConfigBar
+        config={customization}
+        disabled={isLoadingWords}
+        onChange={handleCustomizationChange}
+      />
+
       {/* Main Typing Area or Results */}
       {!testComplete ? (
         <div className="space-y-8 animate-fadeIn">
-          <TestTimer timeLeft={timeLeft} />
+          <TestTimer
+            timeLeft={timeLeft}
+            mode={customization.mode}
+            wordsCompleted={currentWordIndex}
+            totalWords={wordsToType.length}
+          />
           <WordsDisplay
             containerRef={containerRef}
             wordsToType={wordsToType}
@@ -873,10 +1179,14 @@ const TypingTest: React.FC<TypingTestProps> = ({ initialSession = null }) => {
           accuracy={accuracy}
           correctChars={correctChars}
           incorrectChars={incorrectChars}
-          duration={selectedDuration}
+          duration={completedDuration}
           wpmHistory={wpmHistory}
           coinsEarned={coinsEarned}
           isGuest={isGuestResult}
+          isPracticeMode={isPracticeMode}
+          practiceModeLabel={
+            isPracticeMode ? formatPracticeModeSummary(customization, selectedDuration) : undefined
+          }
           isSaving={isSavingResult}
           saveFailed={saveFailed}
           onRetrySave={handleRetrySave}
