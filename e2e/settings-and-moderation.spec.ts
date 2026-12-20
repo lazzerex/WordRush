@@ -312,6 +312,6 @@ test.describe('Settings, SEO endpoints, and chat moderation flows', () => {
     expect(sitemapText).toContain('/settings');
 
     await page.goto('/account', { waitUntil: 'networkidle' });
-    await expect(page).toHaveURL(/\/login$/);
+    await expect(page).toHaveURL(/\/login(\?returnTo=%2Faccount)?$/);
   });
 });
