@@ -52,4 +52,20 @@ describe('TestResults guest prompt', () => {
     );
     expect(html).not.toContain('Sign in to save this score');
   });
+
+  it('shows practice notice and hides leaderboard in practice mode', () => {
+    const html = renderToStaticMarkup(
+      React.createElement(TestResults, {
+        ...BASE_PROPS,
+        isGuest: true,
+        isPracticeMode: true,
+        practiceModeLabel: '25 words · Punctuation',
+      })
+    );
+    expect(html).toContain('Practice Complete');
+    expect(html).toContain('25 words · Punctuation');
+    expect(html).toContain('Practice mode — custom settings are not ranked on the leaderboard.');
+    expect(html).not.toContain('Sign in to save this score');
+    expect(html).not.toContain('Live leaderboard');
+  });
 });
