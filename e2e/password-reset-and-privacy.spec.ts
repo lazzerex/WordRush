@@ -118,13 +118,17 @@ test.describe('Password reset and privacy notice flows', () => {
 
     await page.getByLabel('Email', { exact: true }).fill('invalid-email');
     await page.getByRole('button', { name: 'Send reset link' }).click();
-    await expect(page.getByRole('alert')).toContainText('Please enter a valid email address.');
+    await expect(page.locator('main').getByRole('alert')).toContainText(
+      'Please enter a valid email address.'
+    );
 
     await page.getByLabel('Email', { exact: true }).fill('player@example.test');
     await page.getByRole('button', { name: 'Send reset link' }).click();
 
-    await expect(page.getByRole('status')).toContainText('Check your inbox');
-    await expect(page.getByRole('status')).toContainText('If an account exists for that email');
+    await expect(page.locator('main').getByRole('status')).toContainText('Check your inbox');
+    await expect(page.locator('main').getByRole('status')).toContainText(
+      'If an account exists for that email'
+    );
     expect(capturedEmail).toBe('player@example.test');
     expect(capturedRedirectTo).toContain('/auth/callback?next=%2Freset-password');
   });
@@ -143,7 +147,7 @@ test.describe('Password reset and privacy notice flows', () => {
     });
 
     await page.goto('/reset-password?error=recovery_link_invalid', { waitUntil: 'networkidle' });
-    await expect(page.getByRole('alert')).toContainText(
+    await expect(page.locator('main').getByRole('alert')).toContainText(
       'This password reset link is invalid or has expired.'
     );
     await expect(page.getByRole('link', { name: 'Request a new reset link' })).toHaveAttribute(
@@ -200,13 +204,13 @@ test.describe('Password reset and privacy notice flows', () => {
     await page.getByLabel('New password', { exact: true }).fill('newsecret123');
     await page.getByLabel('Confirm new password', { exact: true }).fill('different123');
     await page.getByRole('button', { name: 'Update password' }).click();
-    await expect(page.getByRole('alert')).toContainText('Passwords do not match.');
+    await expect(page.locator('main').getByRole('alert')).toContainText('Passwords do not match.');
 
     await page.getByLabel('Confirm new password', { exact: true }).fill('newsecret123');
     await page.getByRole('button', { name: 'Update password' }).click();
 
     await expect(page).toHaveURL(/\/login\?reset=success$/);
-    await expect(page.getByRole('status')).toContainText(
+    await expect(page.locator('main').getByRole('status')).toContainText(
       'Your password has been updated. Sign in with your new password.'
     );
     expect(updatedPassword).toBe('newsecret123');
