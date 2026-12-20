@@ -104,7 +104,7 @@ async function stubBackendRoutes(page: Page) {
 }
 
 test.describe('Accessibility and layout regression suite', () => {
-  const routes = ['/', '/leaderboard', '/multiplayer', '/login'];
+  const routes = ['/', '/leaderboard', '/multiplayer', '/login', '/forgot-password', '/privacy'];
   const viewports = [
     { name: 'mobile-375', width: 375, height: 812 },
     { name: 'desktop-1280', width: 1280, height: 800 },
