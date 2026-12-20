@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   INITIAL_NAV_AUTH_STATE,
   navigationAuthReducer,
+  shouldIncludeAuthReturnTo,
   shouldReloadNavProfileOnAuthEvent,
   shouldResetTypingTestOnLogoClick,
   type UserInfo,
@@ -123,5 +124,15 @@ describe('navigationAuthReducer', () => {
     expect(shouldResetTypingTestOnLogoClick('/leaderboard')).toBe(false);
     expect(shouldResetTypingTestOnLogoClick('/multiplayer')).toBe(false);
     expect(shouldResetTypingTestOnLogoClick(null)).toBe(false);
+  });
+
+  it('excludes auth and password reset pages from login returnTo query', () => {
+    expect(shouldIncludeAuthReturnTo('/login')).toBe(false);
+    expect(shouldIncludeAuthReturnTo('/register')).toBe(false);
+    expect(shouldIncludeAuthReturnTo('/forgot-password')).toBe(false);
+    expect(shouldIncludeAuthReturnTo('/reset-password')).toBe(false);
+    expect(shouldIncludeAuthReturnTo(null)).toBe(false);
+    expect(shouldIncludeAuthReturnTo('/multiplayer')).toBe(true);
+    expect(shouldIncludeAuthReturnTo('/privacy')).toBe(true);
   });
 });

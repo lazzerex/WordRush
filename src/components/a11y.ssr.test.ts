@@ -9,6 +9,7 @@ vi.mock('next/dynamic', () => ({
 vi.mock('next/navigation', () => ({
   usePathname: () => '/',
   useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
+  useSearchParams: () => new URLSearchParams(),
 }));
 
 vi.mock('@/components/SupabaseProvider', () => ({
@@ -33,10 +34,14 @@ vi.mock('@/components/AppLink', () => ({
   }) => React.createElement('a', { href, className, 'aria-current': ariaCurrent }, children),
 }));
 
+import ForgotPasswordPage from '@/app/forgot-password/page';
 import HomeClient from '@/app/HomeClient';
 import LeaderboardClient from '@/app/leaderboard/LeaderboardClient';
 import NotFound from '@/app/not-found';
+import PrivacyPage from '@/app/privacy/page';
+import ResetPasswordPage from '@/app/reset-password/page';
 import ChatBox from './ChatBox';
+import CookieNotice, { isNoticeDismissed } from './CookieNotice';
 import Dock from './Dock';
 import Navigation from './Navigation';
 import OfflineBanner from './OfflineBanner';
@@ -67,6 +72,7 @@ describe('SSR accessibility invariants', () => {
     expect(html).toContain('<main');
     expect(html).toContain('href="/multiplayer"');
     expect(html).toContain('Play 1v1');
+    expect(html).toContain('href="/privacy"');
     assertEveryButtonHasAccessibleName(html);
   });
 
@@ -190,6 +196,49 @@ describe('SSR accessibility invariants', () => {
     expect(html).toMatch(/<div role="table" aria-label="Leaderboard"[^>]*><div role="rowgroup">/);
     expect(html).toContain('role="columnheader"');
     expect(html).toContain('role="cell"');
+    assertEveryButtonHasAccessibleName(html);
+  });
+
+  it('renders PrivacyPage with one h1, main landmark, and required third-party disclosures', () => {
+    const html = renderToStaticMarkup(React.createElement(PrivacyPage));
+    const h1Matches = html.match(/<h1[\s>]/gi) ?? [];
+    expect(h1Matches.length).toBe(1);
+    expect(html).toContain('<main');
+    expect(html).toContain('Privacy Policy');
+    expect(html).toContain('Cloudflare Turnstile');
+    expect(html).toContain('Sentry');
+    expect(html).toContain('Authentication cookies');
+    assertEveryButtonHasAccessibleName(html);
+  });
+
+  it('renders ForgotPasswordPage and ResetPasswordPage with single h1 and accessible controls', () => {
+    const forgotHtml = renderToStaticMarkup(React.createElement(ForgotPasswordPage));
+    expect((forgotHtml.match(/<h1[\s>]/gi) ?? []).length).toBe(1);
+    expect(forgotHtml).toContain('<main');
+    expect(forgotHtml).toContain('Reset your password');
+    expect(forgotHtml).toContain('href="/privacy"');
+    assertEveryButtonHasAccessibleName(forgotHtml);
+
+    const resetHtml = renderToStaticMarkup(React.createElement(ResetPasswordPage));
+    expect((resetHtml.match(/<h1[\s>]/gi) ?? []).length).toBe(1);
+    expect(resetHtml).toContain('<main');
+    expect(resetHtml).toContain('Set a new password');
+    assertEveryButtonHasAccessibleName(resetHtml);
+  });
+
+  it('renders CookieNotice only when visible and discloses cookies, Turnstile, and Sentry', () => {
+    expect(renderToStaticMarkup(React.createElement(CookieNotice))).toBe('');
+    expect(isNoticeDismissed(null)).toBe(false);
+    expect(isNoticeDismissed('0')).toBe(false);
+    expect(isNoticeDismissed('1')).toBe(true);
+
+    const html = renderToStaticMarkup(React.createElement(CookieNotice, { initialVisible: true }));
+    expect(html).toContain('<aside');
+    expect(html).toContain('aria-label="Cookie and third-party notice"');
+    expect(html).toContain('Cloudflare Turnstile');
+    expect(html).toContain('Sentry');
+    expect(html).toContain('href="/privacy"');
+    expect(html).toContain('Got it');
     assertEveryButtonHasAccessibleName(html);
   });
 });

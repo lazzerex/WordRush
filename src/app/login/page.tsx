@@ -27,6 +27,7 @@ function LoginPageContent() {
     searchParams.get('error') === 'google_oauth_failed'
       ? 'Google sign-in could not be completed. Please try again or sign in with email.'
       : null;
+  const resetSucceeded = searchParams.get('reset') === 'success';
   const displayedError = error ?? oauthQueryError;
   const { supabase } = useSupabase();
 
@@ -145,6 +146,15 @@ function LoginPageContent() {
             </div>
 
             <form onSubmit={handleLogin} className="mt-5 space-y-5">
+              {resetSucceeded && !displayedError && (
+                <div
+                  role="status"
+                  className="rounded-lg border border-green-500/40 bg-green-500/10 px-4 py-3 text-sm text-green-300"
+                >
+                  Your password has been updated. Sign in with your new password.
+                </div>
+              )}
+
               {displayedError && (
                 <div
                   role="alert"
@@ -172,9 +182,18 @@ function LoginPageContent() {
               </div>
 
               <div className="space-y-1.5">
-                <label htmlFor="password" className="block text-sm font-medium text-zinc-200">
-                  Password
-                </label>
+                <div className="flex items-center justify-between gap-2">
+                  <label htmlFor="password" className="block text-sm font-medium text-zinc-200">
+                    Password
+                  </label>
+                  <AppLink
+                    href="/forgot-password"
+                    loadingMessage="Loading password reset…"
+                    className="text-xs font-medium text-zinc-400 hover:text-yellow-400 transition-colors duration-150"
+                  >
+                    Forgot password?
+                  </AppLink>
+                </div>
                 <div className="relative">
                   <input
                     id="password"
@@ -243,14 +262,22 @@ function LoginPageContent() {
               </p>
             </div>
 
-            <div className="mt-5 text-center">
+            <div className="mt-5 flex items-center justify-center gap-4 text-sm text-zinc-400">
               <AppLink
                 href="/"
                 loadingMessage="Loading typing test…"
-                className="inline-flex items-center gap-2 text-sm text-zinc-400 hover:text-zinc-100 transition-colors duration-150"
+                className="inline-flex items-center gap-2 hover:text-zinc-100 transition-colors duration-150"
               >
                 <ArrowLeft className="w-4 h-4" aria-hidden="true" />
                 Back to typing test
+              </AppLink>
+              <span aria-hidden="true">·</span>
+              <AppLink
+                href="/privacy"
+                loadingMessage="Loading privacy policy…"
+                className="hover:text-zinc-100 transition-colors duration-150"
+              >
+                Privacy
               </AppLink>
             </div>
           </div>
