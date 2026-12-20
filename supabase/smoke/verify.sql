@@ -12,6 +12,7 @@ DECLARE
   v_forfeit_match_id uuid;
   v_sweep_match_id uuid;
   v_abort_match_id uuid;
+  v_chat_msg_id uuid;
   v_finalize_rows integer;
   v_forfeit_rows integer;
   v_sweep_rows integer;
@@ -282,6 +283,58 @@ BEGIN
   END;
   IF NOT v_denied THEN
     RAISE EXCEPTION 'Expected non-object user_settings.preferences to fail check constraint';
+  END IF;
+
+  IF (SELECT longest_streak FROM public.profiles WHERE id = v_user1) <> 0 THEN
+    RAISE EXCEPTION 'Expected profiles.longest_streak default 0';
+  END IF;
+
+  UPDATE public.profiles
+  SET current_streak = 3, longest_streak = 7, last_activity_date = CURRENT_DATE
+  WHERE id = v_user1;
+
+  v_denied := false;
+  BEGIN
+    UPDATE public.profiles
+    SET longest_streak = -1
+    WHERE id = v_user1;
+  EXCEPTION WHEN check_violation THEN
+    v_denied := true;
+  END;
+  IF NOT v_denied THEN
+    RAISE EXCEPTION 'Expected negative longest_streak to fail check constraint';
+  END IF;
+
+  INSERT INTO public.chat_messages (user_id, username, message, is_guest)
+  VALUES (v_user2, 'bob', 'sample message', false)
+  RETURNING id INTO v_chat_msg_id;
+
+  INSERT INTO public.chat_reports (message_id, reporter_user_id, reported_username, reason)
+  VALUES (v_chat_msg_id, v_user1, 'bob', 'spam');
+
+  v_denied := false;
+  BEGIN
+    INSERT INTO public.chat_reports (message_id, reporter_user_id, reported_username, reason)
+    VALUES (v_chat_msg_id, v_user1, 'bob', 'spam');
+  EXCEPTION WHEN unique_violation THEN
+    v_denied := true;
+  END;
+  IF NOT v_denied THEN
+    RAISE EXCEPTION 'Expected duplicate chat_reports row to fail unique constraint';
+  END IF;
+  RESET ROLE;
+
+  SET LOCAL ROLE authenticated;
+  PERFORM set_config('request.jwt.claim.sub', v_user1::text, true);
+  v_denied := false;
+  BEGIN
+    INSERT INTO public.chat_reports (message_id, reporter_user_id, reported_username, reason)
+    VALUES (v_chat_msg_id, v_user1, 'bob', 'other');
+  EXCEPTION WHEN insufficient_privilege THEN
+    v_denied := true;
+  END;
+  IF NOT v_denied THEN
+    RAISE EXCEPTION 'Expected direct authenticated chat_reports INSERT to be revoked';
   END IF;
   RESET ROLE;
 END $$;
