@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildWpmProgression,
+  calculateElapsedStats,
   calculateStats,
   extractCommittedKeystrokes,
   generateRandomWords,
+  isFinalWordComplete,
   isPrefetchedSessionUsable,
   normalizeTypingInput,
   resolveTypingShortcutAction,
@@ -30,6 +32,21 @@ describe('calculateStats', () => {
   it('returns 100% accuracy with no chars typed', () => {
     const result = calculateStats(0, 0, 60, 60);
     expect(result.accuracy).toBe(100);
+  });
+});
+
+describe('calculateElapsedStats and isFinalWordComplete', () => {
+  it('computes WPM and accuracy from actual elapsed seconds including short runs', () => {
+    expect(calculateElapsedStats(50, 0, 10)).toEqual({ wpm: 60, accuracy: 100 });
+    expect(calculateElapsedStats(25, 5, 2)).toEqual({ wpm: 150, accuracy: 83 });
+    expect(calculateElapsedStats(0, 0, 0)).toEqual({ wpm: 0, accuracy: 100 });
+  });
+
+  it('detects exact completion of the final word with NFC normalization', () => {
+    expect(isFinalWordComplete('hello', 'hello')).toBe(true);
+    expect(isFinalWordComplete('hell', 'hello')).toBe(false);
+    expect(isFinalWordComplete('thế'.normalize('NFD'), 'thế')).toBe(true);
+    expect(isFinalWordComplete('', '')).toBe(false);
   });
 });
 

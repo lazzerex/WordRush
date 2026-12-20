@@ -27,6 +27,8 @@ interface TestResultsProps {
   wpmHistory?: WpmBucket[];
   coinsEarned?: number | null;
   isGuest?: boolean;
+  isPracticeMode?: boolean;
+  practiceModeLabel?: string;
   isSaving?: boolean;
   saveFailed?: boolean;
   onRetrySave?: () => void;
@@ -45,6 +47,8 @@ export const TestResults: React.FC<TestResultsProps> = ({
   wpmHistory,
   coinsEarned,
   isGuest,
+  isPracticeMode = false,
+  practiceModeLabel,
   isSaving,
   saveFailed,
   onRetrySave,
@@ -59,7 +63,7 @@ export const TestResults: React.FC<TestResultsProps> = ({
   const UPDATE_HINT_TTL_MS = 2200;
   const ROW_TRANSITION_MS = 180;
 
-  const [showLeaderboard, setShowLeaderboard] = useState(true);
+  const [showLeaderboard, setShowLeaderboard] = useState(!isPracticeMode);
   const [loadingLeaderboard, setLoadingLeaderboard] = useState(true);
   const [refreshingLeaderboard, setRefreshingLeaderboard] = useState(false);
   const [previewEntries, setPreviewEntries] = useState<LeaderboardEntry[]>([]);
@@ -112,6 +116,11 @@ export const TestResults: React.FC<TestResultsProps> = ({
   }, [UPDATE_HINT_TTL_MS, clearUpdateHintTimer]);
 
   const loadMiniLeaderboard = useCallback(async () => {
+    if (isPracticeMode) {
+      setLoadingLeaderboard(false);
+      return;
+    }
+
     if (inFlightRef.current) {
       pendingRefreshRef.current = true;
       return;
@@ -224,6 +233,7 @@ export const TestResults: React.FC<TestResultsProps> = ({
       }
     }
   }, [
+    isPracticeMode,
     PREVIEW_SIZE,
     MIN_REFRESH_INTERVAL_MS,
     duration,
@@ -265,11 +275,14 @@ export const TestResults: React.FC<TestResultsProps> = ({
   );
 
   useEffect(() => {
+    if (isPracticeMode) {
+      return;
+    }
     requestMiniLeaderboardRefresh(true);
-  }, [requestMiniLeaderboardRefresh]);
+  }, [isPracticeMode, requestMiniLeaderboardRefresh]);
 
   useEffect(() => {
-    if (!showLeaderboard) {
+    if (isPracticeMode || !showLeaderboard) {
       return;
     }
 
@@ -285,7 +298,7 @@ export const TestResults: React.FC<TestResultsProps> = ({
       clearTimeout(warmupTimer);
       clearInterval(interval);
     };
-  }, [showLeaderboard, LIVE_REFRESH_INTERVAL_MS, requestMiniLeaderboardRefresh]);
+  }, [isPracticeMode, showLeaderboard, LIVE_REFRESH_INTERVAL_MS, requestMiniLeaderboardRefresh]);
 
   useEffect(() => {
     return () => {
@@ -307,33 +320,41 @@ export const TestResults: React.FC<TestResultsProps> = ({
       <div className="bg-zinc-800/40 border border-zinc-700/60 rounded-xl p-5 sm:p-6 space-y-6">
         <div className="flex items-center justify-between gap-4">
           <div className="text-left space-y-1">
-            <h2 className="text-2xl font-bold text-zinc-100">Test Complete</h2>
-            <p className="text-sm text-zinc-400">Your score is in. Check where you landed.</p>
+            <h2 className="text-2xl font-bold text-zinc-100">
+              {isPracticeMode ? 'Practice Complete' : 'Test Complete'}
+            </h2>
+            <p className="text-sm text-zinc-400">
+              {isPracticeMode
+                ? practiceModeLabel || 'Custom practice run complete.'
+                : 'Your score is in. Check where you landed.'}
+            </p>
           </div>
 
-          <button
-            type="button"
-            onClick={() => setShowLeaderboard((current) => !current)}
-            className="inline-flex items-center gap-2 rounded-lg border border-zinc-700 bg-zinc-900/60 px-3 py-2 text-xs font-semibold uppercase tracking-wider text-zinc-300 transition-colors duration-150 hover:border-zinc-500 hover:text-zinc-100"
-            aria-label={showLeaderboard ? 'Hide leaderboard' : 'Show leaderboard'}
-            title={showLeaderboard ? 'Hide leaderboard' : 'Show leaderboard'}
-          >
-            {showLeaderboard ? (
-              <>
-                <Globe className="w-3.5 h-3.5" aria-hidden="true" />
-                <span className="sr-only">Hide leaderboard</span>
-              </>
-            ) : (
-              <>
-                <Eye className="w-3.5 h-3.5" aria-hidden="true" />
-                <span>Show leaderboard</span>
-              </>
-            )}
-          </button>
+          {!isPracticeMode && (
+            <button
+              type="button"
+              onClick={() => setShowLeaderboard((current) => !current)}
+              className="inline-flex items-center gap-2 rounded-lg border border-zinc-700 bg-zinc-900/60 px-3 py-2 text-xs font-semibold uppercase tracking-wider text-zinc-300 transition-colors duration-150 hover:border-zinc-500 hover:text-zinc-100"
+              aria-label={showLeaderboard ? 'Hide leaderboard' : 'Show leaderboard'}
+              title={showLeaderboard ? 'Hide leaderboard' : 'Show leaderboard'}
+            >
+              {showLeaderboard ? (
+                <>
+                  <Globe className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span className="sr-only">Hide leaderboard</span>
+                </>
+              ) : (
+                <>
+                  <Eye className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Show leaderboard</span>
+                </>
+              )}
+            </button>
+          )}
         </div>
 
         <div
-          className={`grid gap-6 ${showLeaderboard ? 'grid-cols-1 xl:grid-cols-2' : 'grid-cols-1'}`}
+          className={`grid gap-6 ${!isPracticeMode && showLeaderboard ? 'grid-cols-1 xl:grid-cols-2' : 'grid-cols-1'}`}
         >
           <div className="space-y-6">
             {isSaving && (
@@ -360,7 +381,15 @@ export const TestResults: React.FC<TestResultsProps> = ({
                 )}
               </div>
             )}
-            {!isSaving && !saveFailed && isGuest && (
+            {isPracticeMode && (
+              <div
+                role="status"
+                className="flex flex-wrap items-center justify-center gap-2 rounded-xl border border-yellow-500/30 bg-yellow-500/10 px-3 py-2 text-xs text-yellow-200"
+              >
+                <span>Practice mode — custom settings are not ranked on the leaderboard.</span>
+              </div>
+            )}
+            {!isPracticeMode && !isSaving && !saveFailed && isGuest && (
               <div className="flex flex-wrap items-center justify-center gap-2 rounded-xl border border-zinc-700 bg-zinc-900/60 px-3 py-2 text-xs text-zinc-300">
                 <span>Sign in to save this score and appear on the leaderboard.</span>
                 <AppLink
@@ -410,7 +439,7 @@ export const TestResults: React.FC<TestResultsProps> = ({
             </div>
           </div>
 
-          {showLeaderboard && (
+          {!isPracticeMode && showLeaderboard && (
             <div className="rounded-xl border border-zinc-700/70 bg-zinc-900/50 p-4 md:p-5">
               <div className="mb-4 flex items-center justify-between gap-2">
                 <div>

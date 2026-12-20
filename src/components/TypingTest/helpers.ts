@@ -56,6 +56,27 @@ export const calculateStats = (
   return { wpm: calculatedWpm, accuracy: calculatedAccuracy };
 };
 
+export const calculateElapsedStats = (
+  correctChars: number,
+  incorrectChars: number,
+  elapsedSeconds: number
+): { wpm: number; accuracy: number } => {
+  const safeSeconds = Number.isFinite(elapsedSeconds) && elapsedSeconds > 0 ? elapsedSeconds : 1;
+  const minutes = Math.max(1, safeSeconds) / 60;
+  const wpm = correctChars > 0 ? Math.round(correctChars / 5 / minutes) : 0;
+  const totalChars = correctChars + incorrectChars;
+  const accuracy = totalChars > 0 ? Math.round((correctChars / totalChars) * 100) : 100;
+  return { wpm, accuracy };
+};
+
+export const isFinalWordComplete = (typedValue: string, expectedWord: string): boolean => {
+  const expected = normalizeTypingInput(expectedWord);
+  if (!expected) {
+    return false;
+  }
+  return normalizeTypingInput(typedValue) === expected;
+};
+
 export const buildWpmProgression = (
   keystrokes: KeystrokeData[],
   startTime: number,

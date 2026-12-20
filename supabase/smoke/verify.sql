@@ -259,5 +259,29 @@ BEGIN
   IF (v_stats->>'totalUsers')::integer <> 2 THEN
     RAISE EXCEPTION 'Expected get_admin_dashboard_stats totalUsers=2, got %', v_stats;
   END IF;
+
+  IF (SELECT preferences FROM public.user_settings WHERE user_id = v_user1) <> '{}'::jsonb THEN
+    RAISE EXCEPTION 'Expected user_settings.preferences default to be empty json object';
+  END IF;
+
+  UPDATE public.user_settings
+  SET preferences = '{"test":{"mode":"words","wordCount":25}}'::jsonb
+  WHERE user_id = v_user1;
+
+  IF (SELECT preferences->'test'->>'mode' FROM public.user_settings WHERE user_id = v_user1) <> 'words' THEN
+    RAISE EXCEPTION 'Expected updated user_settings.preferences to persist test.mode';
+  END IF;
+
+  v_denied := false;
+  BEGIN
+    UPDATE public.user_settings
+    SET preferences = '[1,2]'::jsonb
+    WHERE user_id = v_user1;
+  EXCEPTION WHEN check_violation THEN
+    v_denied := true;
+  END;
+  IF NOT v_denied THEN
+    RAISE EXCEPTION 'Expected non-object user_settings.preferences to fail check constraint';
+  END IF;
   RESET ROLE;
 END $$;
