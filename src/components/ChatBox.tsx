@@ -15,6 +15,15 @@ import {
   type ChatMessage,
   type GuestData,
 } from '@/lib/chat';
+import {
+  MUTED_CHAT_AUTHORS_STORAGE_KEY,
+  filterMutedChatMessages,
+  getChatAuthorKey,
+  muteChatAuthor,
+  parseMutedChatAuthors,
+  unmuteChatAuthor,
+  type MutedChatAuthor,
+} from '@/lib/chatModeration';
 import { generateRuntimeUuid } from '@/lib/uuid';
 import { logger } from '@/lib/logger';
 import TurnstileWidget from '@/components/TurnstileWidget';
@@ -29,6 +38,8 @@ import {
   AlertCircle,
   Trash2,
   RotateCcw,
+  VolumeX,
+  Flag,
 } from 'lucide-react';
 
 const UNREAD_STORAGE_KEY = 'wordrush_chat_last_read';
@@ -51,6 +62,11 @@ export default function ChatBox() {
   const [isOpen, setIsOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [deletingIds, setDeletingIds] = useState<Record<string, boolean>>({});
+  const [reportingIds, setReportingIds] = useState<Record<string, boolean>>({});
+  const [reportedIds, setReportedIds] = useState<Record<string, boolean>>({});
+  const [mutedAuthors, setMutedAuthors] = useState<MutedChatAuthor[]>([]);
+  const [showMutedList, setShowMutedList] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [user, setUser] = useState<any>(null);
   const [username, setUsername] = useState<string>('');
@@ -72,6 +88,14 @@ export default function ChatBox() {
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const channelRef = useRef<RealtimeChannel | null>(null);
   const { supabase, isInitialized } = useSupabase();
+
+  useEffect(() => {
+    try {
+      setMutedAuthors(parseMutedChatAuthors(localStorage.getItem(MUTED_CHAT_AUTHORS_STORAGE_KEY)));
+    } catch {
+      setMutedAuthors([]);
+    }
+  }, []);
 
   const scrollToBottom = useCallback(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -340,14 +364,94 @@ export default function ChatBox() {
     [user, guestData, username]
   );
 
+  const visibleMessages = useMemo(
+    () => filterMutedChatMessages(messages, mutedAuthors),
+    [messages, mutedAuthors]
+  );
+
   const unreadCount = useMemo(
     () =>
-      countUnreadChatMessages(messages, {
+      countUnreadChatMessages(visibleMessages, {
         isOpen,
         lastReadAt,
         isOwnMessage: isMyMessage,
       }),
-    [messages, lastReadAt, isOpen, isMyMessage]
+    [visibleMessages, lastReadAt, isOpen, isMyMessage]
+  );
+
+  const persistMutedAuthors = useCallback((next: MutedChatAuthor[]) => {
+    try {
+      localStorage.setItem(MUTED_CHAT_AUTHORS_STORAGE_KEY, JSON.stringify(next));
+    } catch {
+      return;
+    }
+  }, []);
+
+  const handleMuteAuthor = useCallback(
+    (msg: ChatMessage) => {
+      const key = getChatAuthorKey(msg);
+      setMutedAuthors((prev) => {
+        const next = muteChatAuthor(prev, { key, username: msg.username });
+        persistMutedAuthors(next);
+        return next;
+      });
+      setNotice(`Muted ${msg.username}.`);
+      setTimeout(() => setNotice(null), 3000);
+    },
+    [persistMutedAuthors]
+  );
+
+  const handleUnmuteAuthor = useCallback(
+    (key: string) => {
+      setMutedAuthors((prev) => {
+        const next = unmuteChatAuthor(prev, key);
+        persistMutedAuthors(next);
+        if (next.length === 0) {
+          setShowMutedList(false);
+        }
+        return next;
+      });
+    },
+    [persistMutedAuthors]
+  );
+
+  const handleReportMessage = useCallback(
+    async (msg: ChatMessage) => {
+      if (!user || reportingIds[msg.id] || reportedIds[msg.id]) {
+        return;
+      }
+
+      setReportingIds((prev) => ({ ...prev, [msg.id]: true }));
+      try {
+        const response = await fetch('/api/chat/report', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ messageId: msg.id, reason: 'inappropriate' }),
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) {
+          const message =
+            typeof data?.error === 'string'
+              ? data.error
+              : data?.error?.message || 'Failed to report message';
+          throw new Error(message);
+        }
+        setReportedIds((prev) => ({ ...prev, [msg.id]: true }));
+        setNotice('Message reported for review.');
+        setTimeout(() => setNotice(null), 3000);
+      } catch (err: unknown) {
+        logger.error('Error reporting chat message:', err);
+        setError(err instanceof Error ? err.message : 'Failed to report message');
+        setTimeout(() => setError(null), 3000);
+      } finally {
+        setReportingIds((prev) => {
+          const next = { ...prev };
+          delete next[msg.id];
+          return next;
+        });
+      }
+    },
+    [user, reportingIds, reportedIds]
   );
 
   const submitChatRequest = useCallback(
@@ -640,15 +744,60 @@ export default function ChatBox() {
             </p>
           </div>
         </div>
-        <button
-          type="button"
-          onClick={() => setIsOpen(false)}
-          aria-label="Close live chat"
-          className="p-2 hover:bg-zinc-700 rounded-lg transition-colors duration-150 text-zinc-400 hover:text-zinc-100"
-        >
-          <X className="w-5 h-5" aria-hidden="true" />
-        </button>
+        <div className="flex items-center gap-1.5">
+          {mutedAuthors.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setShowMutedList((prev) => !prev)}
+              aria-expanded={showMutedList}
+              className="rounded-lg border border-zinc-700 bg-zinc-900/70 px-2 py-1 text-xs font-medium text-zinc-300 transition-colors hover:border-zinc-500 hover:text-zinc-100"
+            >
+              {mutedAuthors.length} muted
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setIsOpen(false)}
+            aria-label="Close live chat"
+            className="p-2 hover:bg-zinc-700 rounded-lg transition-colors duration-150 text-zinc-400 hover:text-zinc-100"
+          >
+            <X className="w-5 h-5" aria-hidden="true" />
+          </button>
+        </div>
       </div>
+
+      {showMutedList && mutedAuthors.length > 0 && (
+        <div className="border-b border-zinc-700 bg-zinc-950/70 px-4 py-2.5">
+          <div className="mb-1.5 flex items-center justify-between text-xs text-zinc-400">
+            <span className="font-medium text-zinc-200">Muted users</span>
+            <button
+              type="button"
+              onClick={() => setShowMutedList(false)}
+              className="text-zinc-400 hover:text-zinc-200"
+            >
+              Hide
+            </button>
+          </div>
+          <ul className="max-h-28 space-y-1.5 overflow-y-auto">
+            {mutedAuthors.map((entry) => (
+              <li
+                key={entry.key}
+                className="flex items-center justify-between gap-2 text-xs text-zinc-300"
+              >
+                <span className="truncate">{entry.username}</span>
+                <button
+                  type="button"
+                  onClick={() => handleUnmuteAuthor(entry.key)}
+                  aria-label={`Unmute ${entry.username}`}
+                  className="shrink-0 rounded border border-zinc-700 px-2 py-0.5 text-zinc-200 hover:border-yellow-400/60 hover:text-yellow-300"
+                >
+                  Unmute
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       {!authLoading && !user && (
         <div className="p-3 bg-yellow-500/10 border-b border-yellow-500/20 text-xs text-yellow-300 flex items-start gap-2">
@@ -668,16 +817,22 @@ export default function ChatBox() {
               <p className="text-sm text-zinc-400">Loading messages...</p>
             </div>
           </div>
-        ) : messages.length === 0 ? (
+        ) : visibleMessages.length === 0 ? (
           <div className="flex items-center justify-center h-full text-center text-zinc-400">
             <div>
               <MessageCircle className="w-10 h-10 mx-auto mb-2 opacity-50" aria-hidden="true" />
-              <p className="text-sm">No messages yet</p>
-              <p className="text-xs mt-1 text-zinc-500">Be the first to say hello!</p>
+              <p className="text-sm">
+                {messages.length > 0 ? 'All messages are from muted users' : 'No messages yet'}
+              </p>
+              <p className="text-xs mt-1 text-zinc-500">
+                {messages.length > 0
+                  ? 'Manage muted users from the header.'
+                  : 'Be the first to say hello!'}
+              </p>
             </div>
           </div>
         ) : (
-          messages.map((msg) => (
+          visibleMessages.map((msg) => (
             <div
               key={msg.clientTempId ?? msg.id}
               className={`group flex flex-col gap-1 ${isMyMessage(msg) ? 'items-end' : 'items-start'}`}
@@ -693,6 +848,41 @@ export default function ChatBox() {
                   <Clock className="w-3 h-3 inline mr-0.5" aria-hidden="true" />
                   {msg.status === 'sending' ? 'sending…' : formatRelativeTime(msg.created_at)}
                 </span>
+                {!isMyMessage(msg) && msg.status !== 'sending' && msg.status !== 'failed' && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => handleMuteAuthor(msg)}
+                      aria-label={`Mute ${msg.username}`}
+                      title={`Mute ${msg.username}`}
+                      className="p-0.5 rounded text-zinc-500 hover:text-zinc-200 hover:bg-zinc-800 transition-colors duration-150"
+                    >
+                      <VolumeX className="w-3.5 h-3.5" aria-hidden="true" />
+                    </button>
+                    {user && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void handleReportMessage(msg);
+                        }}
+                        disabled={Boolean(reportingIds[msg.id] || reportedIds[msg.id])}
+                        aria-label={
+                          reportedIds[msg.id]
+                            ? 'Message reported'
+                            : `Report message from ${msg.username}`
+                        }
+                        title={reportedIds[msg.id] ? 'Reported' : 'Report message'}
+                        className={`p-0.5 rounded transition-colors duration-150 disabled:opacity-50 ${
+                          reportedIds[msg.id]
+                            ? 'text-amber-400'
+                            : 'text-zinc-500 hover:text-amber-300 hover:bg-zinc-800'
+                        }`}
+                      >
+                        <Flag className="w-3.5 h-3.5" aria-hidden="true" />
+                      </button>
+                    )}
+                  </>
+                )}
                 {canDeleteMessage(msg) && (
                   <button
                     type="button"
@@ -749,6 +939,15 @@ export default function ChatBox() {
         )}
         <div ref={messagesEndRef} />
       </div>
+
+      {notice && (
+        <div
+          role="status"
+          className="px-4 py-2 bg-emerald-500/10 border-t border-emerald-500/20 text-emerald-300 text-xs"
+        >
+          {notice}
+        </div>
+      )}
 
       {error && (
         <div

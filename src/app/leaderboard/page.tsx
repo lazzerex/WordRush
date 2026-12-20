@@ -1,10 +1,19 @@
+import type { Metadata } from 'next';
 import { createClient } from '@/lib/supabase/server';
 import { getLeaderboardPaginated } from '@/lib/leaderboard';
+import { buildPageMetadata } from '@/lib/siteMetadata';
 import { getLeaderboardFromCache } from '@/services/leaderboardCacheService';
 import type { LeaderboardEntry } from '@/types/leaderboard';
 import LeaderboardClient from './LeaderboardClient';
 
 export const dynamic = 'force-dynamic';
+
+export const metadata: Metadata = buildPageMetadata({
+  title: 'Leaderboard',
+  description:
+    'Live global typing speed rankings across 15s, 30s, 60s, and 120s tests on WordRush.',
+  path: '/leaderboard',
+});
 
 export default async function LeaderboardPage() {
   let initialEntries: LeaderboardEntry[] | undefined;

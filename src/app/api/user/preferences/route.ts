@@ -5,6 +5,7 @@ import { checkRateLimit, generalLimiter, getRateLimitIdentifier } from '@/lib/ra
 import { createAdminClient } from '@/lib/supabase/admin';
 import { createClient } from '@/lib/supabase/server';
 import { DEFAULT_TEST_CUSTOMIZATION, sanitizeTestCustomization } from '@/lib/testCustomization';
+import { DEFAULT_USER_SETTINGS, sanitizeUserAppSettings } from '@/lib/userSettings';
 
 function isMissingPreferencesColumnError(
   error: { code?: string; message?: string } | null
@@ -26,11 +27,15 @@ function asRecord(value: unknown): Record<string, unknown> {
   return {};
 }
 
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return Boolean(value && typeof value === 'object' && !Array.isArray(value));
+}
+
 /**
  * @swagger
  * /api/user/preferences:
  *   get:
- *     summary: Get the authenticated user's persisted typing preferences
+ *     summary: Get the authenticated user's persisted typing and app preferences
  *     tags: [User]
  *     security:
  *       - supabaseSession: []
@@ -42,7 +47,7 @@ function asRecord(value: unknown): Record<string, unknown> {
  *       429:
  *         description: Rate limit exceeded
  *   put:
- *     summary: Update the authenticated user's typing customization preferences
+ *     summary: Update the authenticated user's typing or app preferences
  *     tags: [User]
  *     security:
  *       - supabaseSession: []
@@ -52,9 +57,10 @@ function asRecord(value: unknown): Record<string, unknown> {
  *         application/json:
  *           schema:
  *             type: object
- *             required: [test]
  *             properties:
  *               test:
+ *                 type: object
+ *               settings:
  *                 type: object
  *     responses:
  *       200:
@@ -100,7 +106,10 @@ export const GET = withApiHandler(
       if (isMissingPreferencesColumnError(error)) {
         return NextResponse.json({
           success: true,
-          data: { test: DEFAULT_TEST_CUSTOMIZATION },
+          data: {
+            test: DEFAULT_TEST_CUSTOMIZATION,
+            settings: DEFAULT_USER_SETTINGS,
+          },
           persisted: false,
         });
       }
@@ -113,6 +122,7 @@ export const GET = withApiHandler(
       success: true,
       data: {
         test: sanitizeTestCustomization(prefs.test),
+        settings: sanitizeUserAppSettings(prefs.settings),
       },
       persisted: true,
     });
@@ -148,16 +158,24 @@ export const PUT = withApiHandler(
       throw new ApiError('BAD_REQUEST', 'Invalid JSON body');
     }
 
-    if (!rawBody || typeof rawBody !== 'object' || Array.isArray(rawBody)) {
+    if (!isPlainObject(rawBody)) {
       throw new ApiError('VALIDATION_FAILED', 'Request body must be a JSON object');
     }
 
-    const body = rawBody as Record<string, unknown>;
-    if (!body.test || typeof body.test !== 'object' || Array.isArray(body.test)) {
-      throw new ApiError('VALIDATION_FAILED', 'Missing or invalid test preferences object');
+    const hasTest = rawBody.test !== undefined;
+    const hasSettings = rawBody.settings !== undefined;
+    if (!hasTest && !hasSettings) {
+      throw new ApiError('VALIDATION_FAILED', 'Provide test or settings preferences to update');
+    }
+    if (hasTest && !isPlainObject(rawBody.test)) {
+      throw new ApiError('VALIDATION_FAILED', 'Invalid test preferences object');
+    }
+    if (hasSettings && !isPlainObject(rawBody.settings)) {
+      throw new ApiError('VALIDATION_FAILED', 'Invalid settings preferences object');
     }
 
-    const sanitizedTest = sanitizeTestCustomization(body.test);
+    const sanitizedTest = hasTest ? sanitizeTestCustomization(rawBody.test) : null;
+    const sanitizedSettings = hasSettings ? sanitizeUserAppSettings(rawBody.settings) : null;
     const adminClient = createAdminClient();
 
     const { data: existingRow, error: readError } = await adminClient
@@ -170,7 +188,10 @@ export const PUT = withApiHandler(
       if (isMissingPreferencesColumnError(readError)) {
         return NextResponse.json({
           success: true,
-          data: { test: sanitizedTest },
+          data: {
+            test: sanitizedTest ?? DEFAULT_TEST_CUSTOMIZATION,
+            settings: sanitizedSettings ?? DEFAULT_USER_SETTINGS,
+          },
           persisted: false,
         });
       }
@@ -178,9 +199,14 @@ export const PUT = withApiHandler(
       throw new ApiError('INTERNAL_ERROR', 'Failed to save user preferences');
     }
 
+    const existingPrefs = asRecord(existingRow?.preferences);
+    const nextTest = sanitizedTest ?? sanitizeTestCustomization(existingPrefs.test);
+    const nextSettings = sanitizedSettings ?? sanitizeUserAppSettings(existingPrefs.settings);
+
     const mergedPreferences = {
-      ...asRecord(existingRow?.preferences),
-      test: sanitizedTest,
+      ...existingPrefs,
+      test: nextTest,
+      settings: nextSettings,
     };
 
     const { error: upsertError } = await adminClient.from('user_settings').upsert(
@@ -196,7 +222,10 @@ export const PUT = withApiHandler(
       if (isMissingPreferencesColumnError(upsertError)) {
         return NextResponse.json({
           success: true,
-          data: { test: sanitizedTest },
+          data: {
+            test: nextTest,
+            settings: nextSettings,
+          },
           persisted: false,
         });
       }
@@ -207,7 +236,8 @@ export const PUT = withApiHandler(
     return NextResponse.json({
       success: true,
       data: {
-        test: sanitizedTest,
+        test: nextTest,
+        settings: nextSettings,
       },
       persisted: true,
     });

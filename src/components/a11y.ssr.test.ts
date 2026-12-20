@@ -34,12 +34,18 @@ vi.mock('@/components/AppLink', () => ({
   }) => React.createElement('a', { href, className, 'aria-current': ariaCurrent }, children),
 }));
 
+import type { User } from '@supabase/supabase-js';
+import AccountClient from '@/app/account/AccountClient';
 import ForgotPasswordPage from '@/app/forgot-password/page';
 import HomeClient from '@/app/HomeClient';
 import LeaderboardClient from '@/app/leaderboard/LeaderboardClient';
+import manifest from '@/app/manifest';
 import NotFound from '@/app/not-found';
 import PrivacyPage from '@/app/privacy/page';
 import ResetPasswordPage from '@/app/reset-password/page';
+import robots from '@/app/robots';
+import SettingsClient from '@/app/settings/SettingsClient';
+import sitemap from '@/app/sitemap';
 import { DEFAULT_TEST_CUSTOMIZATION } from '@/lib/testCustomization';
 import ChatBox from './ChatBox';
 import CookieNotice, { isNoticeDismissed } from './CookieNotice';
@@ -283,5 +289,100 @@ describe('SSR accessibility invariants', () => {
     expect(wordsTimerHtml).toContain('words completed');
     expect(wordsTimerHtml).toContain('7');
     expect(wordsTimerHtml).toContain('/ 25');
+  });
+
+  it('renders SettingsClient with one h1, main landmark, and labeled setting controls', () => {
+    const html = renderToStaticMarkup(React.createElement(SettingsClient));
+    expect((html.match(/<h1[\s>]/gi) ?? []).length).toBe(1);
+    expect(html).toContain('<main');
+    expect(html).toContain('Settings');
+    expect(html).toContain('Test sound');
+    expect(html).toContain('Reset defaults');
+    expect(html).toContain('role="switch"');
+    assertEveryButtonHasAccessibleName(html);
+  });
+
+  it('renders AccountClient with PBs, daily streak, verification resend, and delete control', () => {
+    const mockUser = {
+      id: '11111111-1111-4111-8111-111111111111',
+      aud: 'authenticated',
+      role: 'authenticated',
+      email: 'alice@example.test',
+      email_confirmed_at: null,
+      created_at: '2026-01-01T00:00:00.000Z',
+      app_metadata: {},
+      user_metadata: { username: 'alice' },
+    } as unknown as User;
+
+    const sampleResult = {
+      id: 'result-1',
+      user_id: mockUser.id,
+      wpm: 112,
+      accuracy: 98,
+      duration: 30,
+      correct_chars: 280,
+      incorrect_chars: 5,
+      theme: 'default',
+      created_at: '2026-12-20T10:00:00.000Z',
+    };
+
+    const html = renderToStaticMarkup(
+      React.createElement(AccountClient, {
+        user: mockUser,
+        initialProfile: {
+          elo_rating: 1240,
+          wins: 8,
+          losses: 3,
+          draws: 1,
+          matches_played: 12,
+          last_ranked_at: '2026-12-20T09:00:00.000Z',
+          is_admin: false,
+        },
+        initialStats: {
+          totalTests: 1,
+          averageWpm: 112,
+          averageAccuracy: 98,
+          highestWpm: 112,
+          recentTests: [sampleResult],
+          allResults: [sampleResult],
+        },
+        initialStreak: {
+          currentStreak: 4,
+          longestStreak: 9,
+          lastActivityDate: '2026-12-20',
+        },
+      })
+    );
+
+    expect((html.match(/<h1[\s>]/gi) ?? []).length).toBe(1);
+    expect(html).toContain('<main');
+    expect(html).toContain('Personal Bests');
+    expect(html).toContain('Daily Streak');
+    expect(html).toContain('Resend verification email');
+    expect(html).toContain('Delete account');
+    expect(html).toContain('href="/settings"');
+    assertEveryButtonHasAccessibleName(html);
+  });
+
+  it('produces valid SEO metadata route outputs for manifest, robots, and sitemap', () => {
+    const appManifest = manifest();
+    expect(appManifest.short_name).toBe('WordRush');
+    expect(appManifest.name).toContain('WordRush');
+    expect(appManifest.display).toBe('standalone');
+    expect(appManifest.start_url).toBe('/');
+
+    const appRobots = robots();
+    expect(appRobots.sitemap).toMatch(/\/sitemap\.xml$/);
+    const rules = Array.isArray(appRobots.rules) ? appRobots.rules : [appRobots.rules];
+    expect(rules[0]?.disallow).toEqual(
+      expect.arrayContaining(['/api/', '/admin', '/account', '/reset-password'])
+    );
+
+    const appSitemap = sitemap();
+    const urls = appSitemap.map((entry) => entry.url);
+    expect(urls.some((url) => url.endsWith('/leaderboard'))).toBe(true);
+    expect(urls.some((url) => url.endsWith('/multiplayer'))).toBe(true);
+    expect(urls.some((url) => url.endsWith('/privacy'))).toBe(true);
+    expect(urls.some((url) => url.endsWith('/settings'))).toBe(true);
   });
 });

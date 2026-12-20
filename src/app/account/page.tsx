@@ -1,9 +1,20 @@
+import type { Metadata } from 'next';
 import { createClient } from '@/lib/supabase/server';
 import { redirect } from 'next/navigation';
+import { computeDailyStreak } from '@/lib/accountStats';
+import { buildPageMetadata } from '@/lib/siteMetadata';
 import type { TypingResult, UserStats } from '@/types/database';
 import AccountClient, { type AccountProfile } from './AccountClient';
 
 export const dynamic = 'force-dynamic';
+
+export const metadata: Metadata = buildPageMetadata({
+  title: 'Account',
+  description:
+    'View your WordRush personal bests, daily streak, performance trends, and ranked stats.',
+  path: '/account',
+  noIndex: true,
+});
 
 function buildUserStats(results: TypingResult[] | null): UserStats | null {
   if (!results) {
@@ -58,7 +69,9 @@ export default async function AccountPage() {
       .order('created_at', { ascending: false }),
   ]);
 
-  const initialStats = buildUserStats((results as TypingResult[] | null) ?? null);
+  const typedResults = (results as TypingResult[] | null) ?? null;
+  const initialStats = buildUserStats(typedResults);
+  const initialStreak = computeDailyStreak((typedResults ?? []).map((r) => r.created_at));
 
   return (
     <div className="min-h-screen bg-zinc-900 text-zinc-100 wr-bg-primary wr-text-primary">
@@ -66,6 +79,7 @@ export default async function AccountPage() {
         user={user}
         initialProfile={(profile as AccountProfile | null) ?? null}
         initialStats={initialStats}
+        initialStreak={initialStreak}
       />
     </div>
   );

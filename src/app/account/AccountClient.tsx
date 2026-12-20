@@ -1,9 +1,17 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
+import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import AppLink from '@/components/AppLink';
 import type { User } from '@supabase/supabase-js';
+import {
+  buildPerformanceTrend,
+  computePersonalBests,
+  mergeStreakSummaries,
+  type StreakSummary,
+} from '@/lib/accountStats';
+import { DURATION_OPTIONS } from '@/constants/testConfig';
 import { getUserStats } from '@/lib/typingResults';
 import type { UserStats } from '@/types/database';
 import ActivityHeatmap from '@/components/ActivityHeatmap';
@@ -24,7 +32,19 @@ import {
   ArrowRight,
   Trophy,
   Swords,
+  Flame,
+  Settings,
+  Trash2,
 } from 'lucide-react';
+
+const AccountTrendChart = dynamic(() => import('@/components/AccountTrendChart'), {
+  ssr: false,
+  loading: () => (
+    <div className="h-64 flex items-center justify-center text-sm text-zinc-400">
+      Loading trend chart…
+    </div>
+  ),
+});
 
 export interface AccountProfile {
   elo_rating: number | null;
@@ -40,15 +60,33 @@ interface AccountClientProps {
   user: User;
   initialProfile?: AccountProfile | null;
   initialStats?: UserStats | null;
+  initialStreak?: StreakSummary | null;
 }
 
-export default function AccountClient({ user, initialProfile, initialStats }: AccountClientProps) {
+export default function AccountClient({
+  user,
+  initialProfile,
+  initialStats,
+  initialStreak,
+}: AccountClientProps) {
   const [loading, setLoading] = useState(false);
   const [stats, setStats] = useState<UserStats | null>(initialStats ?? null);
   const [loadingStats, setLoadingStats] = useState(initialStats === undefined);
   const [profile, setProfile] = useState<AccountProfile | null>(initialProfile ?? null);
+  const [streak, setStreak] = useState<StreakSummary>(
+    initialStreak ?? { currentStreak: 0, longestStreak: 0, lastActivityDate: null }
+  );
   const router = useRouter();
   const { supabase } = useSupabase();
+
+  const personalBests = useMemo(
+    () => computePersonalBests(stats?.allResults ?? []),
+    [stats?.allResults]
+  );
+  const trendPoints = useMemo(
+    () => buildPerformanceTrend(stats?.allResults ?? [], 30),
+    [stats?.allResults]
+  );
 
   const loadProfile = useCallback(async () => {
     if (!supabase) return;
@@ -70,6 +108,21 @@ export default function AccountClient({ user, initialProfile, initialStats }: Ac
     setLoadingStats(false);
   }, []);
 
+  const loadStreak = useCallback(async () => {
+    try {
+      const response = await fetch('/api/user/streak');
+      if (!response.ok) {
+        return;
+      }
+      const payload = await response.json();
+      if (payload?.success && payload?.data) {
+        setStreak((prev) => mergeStreakSummaries(prev, payload.data as StreakSummary));
+      }
+    } catch {
+      return;
+    }
+  }, []);
+
   useEffect(() => {
     if (!supabase) return;
     if (initialStats === undefined) {
@@ -78,7 +131,8 @@ export default function AccountClient({ user, initialProfile, initialStats }: Ac
     if (initialProfile === undefined) {
       void loadProfile();
     }
-  }, [supabase, initialStats, initialProfile, loadStats, loadProfile]);
+    void loadStreak();
+  }, [supabase, initialStats, initialProfile, loadStats, loadProfile, loadStreak]);
 
   const handleSignOut = async () => {
     if (!supabase) return;
@@ -101,9 +155,88 @@ export default function AccountClient({ user, initialProfile, initialStats }: Ac
 
   // Local state for confirmation toast
   const [showConfirm, setShowConfirm] = useState(false);
+  const [showDeleteModal, setShowDeleteModal] = useState(false);
+  const [deleteConfirmation, setDeleteConfirmation] = useState('');
+  const [deletingAccount, setDeletingAccount] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [resendingVerification, setResendingVerification] = useState(false);
+  const [verificationSent, setVerificationSent] = useState(false);
   const [showToast, setShowToast] = useState<{ message: string; type: 'success' | 'error' } | null>(
     null
   );
+
+  const handleResendVerification = async () => {
+    if (!supabase || !user.email || resendingVerification) {
+      return;
+    }
+    setResendingVerification(true);
+    try {
+      const { error } = await supabase.auth.resend({
+        type: 'signup',
+        email: user.email,
+      });
+      if (error) {
+        throw error;
+      }
+      setVerificationSent(true);
+      setShowToast({
+        message: 'Verification email sent. Check your inbox.',
+        type: 'success',
+      });
+      setTimeout(() => setShowToast(null), 4000);
+    } catch (err) {
+      logger.error('Failed to resend verification email:', err);
+      setShowToast({
+        message: 'Could not send verification email. Please try again later.',
+        type: 'error',
+      });
+      setTimeout(() => setShowToast(null), 4000);
+    } finally {
+      setResendingVerification(false);
+    }
+  };
+
+  const handleDeleteAccount = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (deleteConfirmation !== 'DELETE' || deletingAccount) {
+      setDeleteError('Type DELETE in all caps to confirm.');
+      return;
+    }
+
+    setDeletingAccount(true);
+    setDeleteError(null);
+    try {
+      const response = await fetch('/api/account', {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ confirmation: deleteConfirmation }),
+      });
+      const payload = await response.json().catch(() => null);
+      if (!response.ok) {
+        const message =
+          payload?.error?.message || payload?.error || 'Failed to delete your account.';
+        throw new Error(message);
+      }
+
+      if (supabase) {
+        try {
+          await supabase.auth.signOut();
+        } catch {
+          logger.warn('Sign-out after account deletion returned a warning');
+        }
+      }
+
+      setShowDeleteModal(false);
+      router.push('/?account=deleted');
+      router.refresh();
+    } catch (err: unknown) {
+      const message =
+        err instanceof Error && err.message ? err.message : 'Failed to delete your account.';
+      setDeleteError(message);
+    } finally {
+      setDeletingAccount(false);
+    }
+  };
 
   const username = user.user_metadata?.username || user.email?.split('@')[0] || 'User';
   const email = user.email || '';
@@ -155,6 +288,14 @@ export default function AccountClient({ user, initialProfile, initialStats }: Ac
                   <History className="w-4 h-4" aria-hidden="true" />
                   View Results
                 </AppLink>
+                <AppLink
+                  href="/settings"
+                  loadingMessage="Opening settings…"
+                  className="inline-flex items-center gap-2 rounded-lg bg-zinc-900/70 border border-zinc-700 px-4 py-2.5 text-sm font-semibold text-zinc-100 hover:bg-zinc-800 transition-colors duration-150"
+                >
+                  <Settings className="w-4 h-4" aria-hidden="true" />
+                  Settings
+                </AppLink>
                 <button
                   type="button"
                   onClick={() => setShowConfirm(true)}
@@ -203,6 +344,20 @@ export default function AccountClient({ user, initialProfile, initialStats }: Ac
                 >
                   {user.email_confirmed_at ? 'Verified' : 'Not Verified'}
                 </p>
+                {!user.email_confirmed_at && email && (
+                  <button
+                    type="button"
+                    onClick={handleResendVerification}
+                    disabled={resendingVerification || verificationSent}
+                    className="mt-2 text-xs font-medium text-yellow-400 underline underline-offset-2 hover:text-yellow-300 disabled:opacity-60 disabled:no-underline"
+                  >
+                    {verificationSent
+                      ? 'Verification email sent'
+                      : resendingVerification
+                        ? 'Sending…'
+                        : 'Resend verification email'}
+                  </button>
+                )}
               </div>
             </div>
           </section>
@@ -325,6 +480,73 @@ export default function AccountClient({ user, initialProfile, initialStats }: Ac
                       {stats.highestWpm}
                     </p>
                     <p className="text-xs text-zinc-400 mt-1">Highest recorded WPM</p>
+                  </div>
+                </div>
+
+                <div className="mt-8 grid gap-4 lg:grid-cols-3">
+                  <div className="rounded-xl border border-yellow-500/30 bg-yellow-500/5 p-5">
+                    <div className="flex items-center justify-between text-xs font-medium uppercase tracking-wider text-zinc-400">
+                      Daily Streak
+                      <Flame className="w-4 h-4 text-yellow-400" aria-hidden="true" />
+                    </div>
+                    <div className="mt-4 grid grid-cols-2 gap-4 tabular-nums">
+                      <div>
+                        <p className="text-xs text-zinc-400">Current</p>
+                        <p className="mt-1 text-3xl font-bold text-yellow-400">
+                          {streak.currentStreak}
+                        </p>
+                        <p className="text-xs text-zinc-400">days</p>
+                      </div>
+                      <div>
+                        <p className="text-xs text-zinc-400">Longest</p>
+                        <p className="mt-1 text-3xl font-bold text-zinc-100">
+                          {streak.longestStreak}
+                        </p>
+                        <p className="text-xs text-zinc-400">days</p>
+                      </div>
+                    </div>
+                    <p className="mt-3 text-xs text-zinc-400">
+                      {streak.lastActivityDate
+                        ? `Last active: ${streak.lastActivityDate}`
+                        : 'Complete a test today to start your streak.'}
+                    </p>
+                  </div>
+
+                  <div className="lg:col-span-2 rounded-xl border border-zinc-700/60 bg-zinc-900/50 p-5">
+                    <div className="flex items-center justify-between mb-4">
+                      <h3 className="text-sm font-semibold uppercase tracking-wider text-zinc-300">
+                        Personal Bests
+                      </h3>
+                      <span className="text-xs text-zinc-400">Ranked durations</span>
+                    </div>
+                    <div className="grid gap-3 grid-cols-2 sm:grid-cols-4 tabular-nums">
+                      {DURATION_OPTIONS.map((duration) => {
+                        const pb = personalBests[duration];
+                        return (
+                          <div
+                            key={duration}
+                            className="rounded-lg border border-zinc-700/60 bg-zinc-800/50 p-3.5"
+                          >
+                            <p className="text-xs font-medium text-zinc-400">{duration}s</p>
+                            <p className="mt-1.5 text-2xl font-bold text-yellow-400">
+                              {pb ? pb.wpm : '—'}
+                            </p>
+                            <p className="text-xs text-zinc-300">
+                              {pb ? `${pb.accuracy}% acc` : 'No runs'}
+                            </p>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="mt-8">
+                  <h3 className="text-lg font-semibold text-zinc-100 mb-4">
+                    WPM &amp; Accuracy Trend
+                  </h3>
+                  <div className="rounded-xl border border-zinc-700/60 bg-zinc-900/50 p-5">
+                    <AccountTrendChart points={trendPoints} />
                   </div>
                 </div>
 
@@ -550,6 +772,96 @@ export default function AccountClient({ user, initialProfile, initialStats }: Ac
               </AppLink>
             </section>
           )}
+
+          <section
+            aria-labelledby="account-danger-zone"
+            className="rounded-xl border border-red-500/30 bg-zinc-800/60 p-6 lg:p-8 wr-surface"
+          >
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div>
+                <h2 id="account-danger-zone" className="text-lg font-semibold text-red-300">
+                  Danger Zone
+                </h2>
+                <p className="mt-1 text-sm text-zinc-400">
+                  Permanently delete your account, saved typing results, themes, and ranked history.
+                  This action cannot be undone.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setDeleteConfirmation('');
+                  setDeleteError(null);
+                  setShowDeleteModal(true);
+                }}
+                className="self-start sm:self-center shrink-0 inline-flex items-center gap-2 rounded-lg border border-red-500/50 bg-red-500/10 px-4 py-2.5 text-sm font-semibold text-red-300 transition-colors duration-150 hover:bg-red-500/20"
+              >
+                <Trash2 className="w-4 h-4" aria-hidden="true" />
+                Delete account
+              </button>
+            </div>
+          </section>
+
+          <Modal
+            open={showDeleteModal}
+            onClose={() => {
+              if (!deletingAccount) {
+                setShowDeleteModal(false);
+              }
+            }}
+            title="Delete your account?"
+            description="This permanently removes your profile, typing history, unlocked themes, and ranked stats."
+          >
+            <form onSubmit={handleDeleteAccount} className="space-y-4">
+              {deleteError && (
+                <div
+                  role="alert"
+                  className="rounded-lg border border-red-500/40 bg-red-500/10 px-3 py-2 text-xs text-red-300"
+                >
+                  {deleteError}
+                </div>
+              )}
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="delete-account-confirmation"
+                  className="block text-sm font-medium text-zinc-200"
+                >
+                  Type DELETE to confirm
+                </label>
+                <input
+                  id="delete-account-confirmation"
+                  type="text"
+                  value={deleteConfirmation}
+                  onChange={(e) => {
+                    setDeleteConfirmation(e.target.value);
+                    if (deleteError) {
+                      setDeleteError(null);
+                    }
+                  }}
+                  autoComplete="off"
+                  placeholder="DELETE"
+                  className="w-full rounded-lg border border-zinc-700 bg-zinc-950/80 px-3.5 py-2.5 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-red-500 transition-colors duration-150"
+                />
+              </div>
+              <div className="flex items-center justify-end gap-3">
+                <button
+                  type="button"
+                  onClick={() => setShowDeleteModal(false)}
+                  disabled={deletingAccount}
+                  className="px-4 py-2 rounded-lg bg-zinc-800 border border-zinc-700 text-zinc-200 text-sm font-medium hover:bg-zinc-700 transition-colors duration-150 disabled:opacity-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={deletingAccount || deleteConfirmation !== 'DELETE'}
+                  className="px-4 py-2 rounded-lg bg-red-600 text-white text-sm font-semibold hover:bg-red-500 transition-colors duration-150 disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  {deletingAccount ? 'Deleting…' : 'Delete my account'}
+                </button>
+              </div>
+            </form>
+          </Modal>
         </div>
       </main>
     </div>

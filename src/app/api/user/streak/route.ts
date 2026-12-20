@@ -1,8 +1,22 @@
 import { NextResponse } from 'next/server';
+import { computeDailyStreak, mergeStreakSummaries, type StreakSummary } from '@/lib/accountStats';
 import { ApiError, createRateLimitApiError, withApiHandler } from '@/lib/apiHandler';
-import { createClient } from '@/lib/supabase/server';
-import { getUserStreak } from '@/lib/session';
+import { logger } from '@/lib/logger';
 import { checkRateLimit, generalLimiter, getRateLimitIdentifier } from '@/lib/ratelimit';
+import { getUserStreak } from '@/lib/session';
+import { createAdminClient } from '@/lib/supabase/admin';
+import { createClient } from '@/lib/supabase/server';
+
+function isMissingStreakColumnError(error: { code?: string; message?: string } | null): boolean {
+  if (!error) {
+    return false;
+  }
+  return (
+    error.code === '42703' ||
+    error.code === 'PGRST204' ||
+    Boolean(error.message?.includes('longest_streak'))
+  );
+}
 
 /**
  * @swagger
@@ -14,7 +28,7 @@ import { checkRateLimit, generalLimiter, getRateLimitIdentifier } from '@/lib/ra
  *       - supabaseSession: []
  *     responses:
  *       200:
- *         description: Streak info (zeroed defaults if the user has no streak row yet)
+ *         description: Streak info merged from Redis, persisted profile streaks, and typing history
  *         content:
  *           application/json:
  *             schema:
@@ -59,15 +73,73 @@ export const GET = withApiHandler(
       throw createRateLimitApiError(rateLimitResult);
     }
 
-    const streak = await getUserStreak(user.id);
+    const adminClient = createAdminClient();
+    const [redisStreak, profileRes, historyRes] = await Promise.all([
+      getUserStreak(user.id),
+      adminClient
+        .from('profiles')
+        .select('current_streak, longest_streak, last_activity_date')
+        .eq('id', user.id)
+        .maybeSingle(),
+      supabase
+        .from('typing_results')
+        .select('created_at')
+        .eq('user_id', user.id)
+        .order('created_at', { ascending: false })
+        .limit(365),
+    ]);
+
+    let profileStreak: StreakSummary | null = null;
+    const hasProfileColumns = !isMissingStreakColumnError(profileRes.error);
+    if (!profileRes.error && profileRes.data) {
+      profileStreak = {
+        currentStreak: Number(profileRes.data.current_streak ?? 0),
+        longestStreak: Number(profileRes.data.longest_streak ?? 0),
+        lastActivityDate:
+          typeof profileRes.data.last_activity_date === 'string'
+            ? profileRes.data.last_activity_date
+            : null,
+      };
+    } else if (profileRes.error && hasProfileColumns) {
+      logger.warn('[api/user/streak] Failed to read profile streak:', profileRes.error);
+    }
+
+    const historyTimestamps = (historyRes.data ?? [])
+      .map((row: { created_at?: unknown }) =>
+        typeof row.created_at === 'string' ? row.created_at : ''
+      )
+      .filter((ts) => ts.length > 0);
+    const historyStreak = computeDailyStreak(historyTimestamps);
+
+    const merged = mergeStreakSummaries(
+      mergeStreakSummaries(redisStreak, profileStreak),
+      historyStreak
+    );
+
+    if (
+      hasProfileColumns &&
+      profileStreak &&
+      (merged.longestStreak > profileStreak.longestStreak ||
+        merged.currentStreak !== profileStreak.currentStreak ||
+        merged.lastActivityDate !== profileStreak.lastActivityDate)
+    ) {
+      const { error: updateError } = await adminClient
+        .from('profiles')
+        .update({
+          current_streak: merged.currentStreak,
+          longest_streak: merged.longestStreak,
+          last_activity_date: merged.lastActivityDate,
+        })
+        .eq('id', user.id);
+
+      if (updateError && !isMissingStreakColumnError(updateError)) {
+        logger.warn('[api/user/streak] Failed to persist profile streak:', updateError);
+      }
+    }
 
     return NextResponse.json({
       success: true,
-      data: streak || {
-        currentStreak: 0,
-        longestStreak: 0,
-        lastActivityDate: null,
-      },
+      data: merged,
     });
   },
   { noStore: true }

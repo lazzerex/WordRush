@@ -8,7 +8,9 @@ import ClientRoot from '@/components/ClientRoot';
 import Navigation from '@/components/Navigation';
 import OfflineBanner from '@/components/OfflineBanner';
 import CookieNotice from '@/components/CookieNotice';
+import WebVitalsReporter from '@/components/WebVitalsReporter';
 import ChatBox from '@/components/ChatBoxLazy';
+import { DEFAULT_DESCRIPTION, SITE_NAME, getSiteUrl } from '@/lib/siteMetadata';
 
 const inter = localFont({
   src: './fonts/inter-latin.woff2',
@@ -54,8 +56,33 @@ const robotoMonoVietnamese = localFont({
 });
 
 export const metadata: Metadata = {
-  title: 'WordRush',
-  description: 'A sleek and interactive typing test app',
+  metadataBase: new URL(getSiteUrl()),
+  title: {
+    default: `${SITE_NAME} — Competitive Typing Test`,
+    template: `%s — ${SITE_NAME}`,
+  },
+  description: DEFAULT_DESCRIPTION,
+  openGraph: {
+    title: `${SITE_NAME} — Competitive Typing Test`,
+    description: DEFAULT_DESCRIPTION,
+    url: '/',
+    siteName: SITE_NAME,
+    type: 'website',
+    images: [
+      {
+        url: '/wordrush-large.png',
+        width: 512,
+        height: 512,
+        alt: `${SITE_NAME} logo`,
+      },
+    ],
+  },
+  twitter: {
+    card: 'summary',
+    title: `${SITE_NAME} — Competitive Typing Test`,
+    description: DEFAULT_DESCRIPTION,
+    images: ['/wordrush-large.png'],
+  },
 };
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
@@ -74,6 +101,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
       >
         <ClientRoot>
           <ThemeInitializer />
+          <WebVitalsReporter />
           <GlobalLoadingOverlay />
           <Navigation />
           <OfflineBanner />

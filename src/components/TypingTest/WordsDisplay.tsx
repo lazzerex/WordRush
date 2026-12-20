@@ -5,6 +5,7 @@
 
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Keyboard } from 'lucide-react';
+import { getTypingFontSizeClass, type CaretStyle, type TypingFontSize } from '@/lib/userSettings';
 import { Word } from './Word';
 import type { WordStatus } from './types';
 
@@ -20,6 +21,8 @@ interface WordsDisplayProps {
   overlayVisible: boolean;
   isLoadingWords: boolean;
   wordPoolError: string | null;
+  caretStyle?: CaretStyle;
+  fontSize?: TypingFontSize;
   onContainerClick: () => void;
 }
 
@@ -33,6 +36,8 @@ export const WordsDisplay: React.FC<WordsDisplayProps> = ({
   overlayVisible,
   isLoadingWords,
   wordPoolError,
+  caretStyle = 'line',
+  fontSize = 'md',
   onContainerClick,
 }) => {
   const viewportRef = useRef<HTMLDivElement>(null);
@@ -85,7 +90,7 @@ export const WordsDisplay: React.FC<WordsDisplayProps> = ({
 
   useIsomorphicLayoutEffect(() => {
     measureLines();
-  }, [measureLines, wordsToType]);
+  }, [measureLines, wordsToType, fontSize]);
 
   useEffect(() => {
     if (!viewportRef.current || typeof ResizeObserver === 'undefined') {
@@ -127,7 +132,7 @@ export const WordsDisplay: React.FC<WordsDisplayProps> = ({
       >
         <div
           ref={viewportRef}
-          className="text-2xl sm:text-3xl md:text-4xl leading-relaxed font-mono roboto-mono font-medium tracking-wide overflow-hidden relative"
+          className={`${getTypingFontSizeClass(fontSize)} leading-relaxed font-mono roboto-mono font-medium tracking-wide overflow-hidden relative`}
           style={{
             height: `${lineHeightPx * 3}px`,
             lineHeight: `${lineHeightPx}px`,
@@ -163,6 +168,7 @@ export const WordsDisplay: React.FC<WordsDisplayProps> = ({
                     currentWordIndex={currentWordIndex}
                     currentInput={currentInput}
                     wordStatus={wordStatus[index] ?? 'pending'}
+                    caretStyle={caretStyle}
                   />
                 </span>
               ))}

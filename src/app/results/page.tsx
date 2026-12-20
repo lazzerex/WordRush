@@ -1,9 +1,18 @@
+import type { Metadata } from 'next';
 import { createClient } from '@/lib/supabase/server';
 import { redirect } from 'next/navigation';
+import { buildPageMetadata } from '@/lib/siteMetadata';
 import type { TypingResult } from '@/types/database';
 import ResultsClient from './ResultsClient';
 
 export const dynamic = 'force-dynamic';
+
+export const metadata: Metadata = buildPageMetadata({
+  title: 'Results History',
+  description: 'Review and manage your saved WordRush typing test history.',
+  path: '/results',
+  noIndex: true,
+});
 
 export default async function ResultsPage() {
   const supabase = await createClient();
