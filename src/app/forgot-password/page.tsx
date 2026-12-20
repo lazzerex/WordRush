@@ -188,14 +188,22 @@ export default function ForgotPasswordPage() {
               </p>
             </div>
 
-            <div className="mt-5 text-center">
+            <div className="mt-5 flex items-center justify-center gap-4 text-sm text-zinc-400">
               <AppLink
                 href="/"
                 loadingMessage="Loading typing test…"
-                className="inline-flex items-center gap-2 text-sm text-zinc-400 hover:text-zinc-100 transition-colors duration-150"
+                className="inline-flex items-center gap-2 hover:text-zinc-100 transition-colors duration-150"
               >
                 <ArrowLeft className="w-4 h-4" aria-hidden="true" />
                 Back to typing test
+              </AppLink>
+              <span aria-hidden="true">·</span>
+              <AppLink
+                href="/privacy"
+                loadingMessage="Loading privacy policy…"
+                className="hover:text-zinc-100 transition-colors duration-150"
+              >
+                Privacy
               </AppLink>
             </div>
           </div>

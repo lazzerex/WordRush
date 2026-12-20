@@ -35,6 +35,13 @@ export default function HomeClient({
               Sign up to save scores
             </AppLink>
           )}
+          <AppLink
+            href="/privacy"
+            loadingMessage="Loading privacy policy…"
+            className="text-zinc-400 hover:text-zinc-100 transition-colors duration-150"
+          >
+            Privacy
+          </AppLink>
         </div>
       </main>
     </div>
