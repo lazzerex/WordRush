@@ -16,6 +16,7 @@ import { getUserStats } from '@/lib/typingResults';
 import type { UserStats } from '@/types/database';
 import ActivityHeatmap from '@/components/ActivityHeatmap';
 import Modal from '@/components/ui/Modal';
+import WidgetErrorBoundary from '@/components/WidgetErrorBoundary';
 import { useSupabase } from '@/components/SupabaseProvider';
 import { logger } from '@/lib/logger';
 import {
@@ -546,7 +547,16 @@ export default function AccountClient({
                     WPM &amp; Accuracy Trend
                   </h3>
                   <div className="rounded-xl border border-zinc-700/60 bg-zinc-900/50 p-5">
-                    <AccountTrendChart points={trendPoints} />
+                    <WidgetErrorBoundary
+                      name="AccountTrendChart"
+                      fallback={
+                        <p className="py-8 text-center text-sm text-zinc-400">
+                          Trend chart is temporarily unavailable. Reload the page to try again.
+                        </p>
+                      }
+                    >
+                      <AccountTrendChart points={trendPoints} />
+                    </WidgetErrorBoundary>
                   </div>
                 </div>
 
