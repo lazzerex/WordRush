@@ -3,7 +3,7 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
-import { ShoppingBag, Palette, RotateCcw, Globe } from 'lucide-react';
+import { ShoppingBag, Palette, RotateCcw, Globe, Settings } from 'lucide-react';
 import Dock from './TypingTest/Dock';
 import { TestConfigBar } from './TypingTest/TestConfigBar';
 import { TestTimer } from './TypingTest/TestTimer';
@@ -38,6 +38,15 @@ import {
   sanitizeTestCustomization,
   type TestCustomizationConfig,
 } from '@/lib/testCustomization';
+import {
+  DEFAULT_USER_SETTINGS,
+  USER_SETTINGS_EVENT,
+  getStoredUserAppSettings,
+  playKeystrokeSound,
+  sanitizeUserAppSettings,
+  saveUserAppSettings,
+  type UserAppSettings,
+} from '@/lib/userSettings';
 import { useSupabase } from '@/components/SupabaseProvider';
 import { logger } from '@/lib/logger';
 
@@ -93,6 +102,7 @@ const TypingTest: React.FC<TypingTestProps> = ({ initialSession = null }) => {
   const [customization, setCustomization] = useState<TestCustomizationConfig>(
     DEFAULT_TEST_CUSTOMIZATION
   );
+  const [appSettings, setAppSettings] = useState<UserAppSettings>(DEFAULT_USER_SETTINGS);
   const [completedDuration, setCompletedDuration] = useState<number>(
     hasInitialSession ? (initialSession?.duration ?? 30) : 30
   );
@@ -140,6 +150,7 @@ const TypingTest: React.FC<TypingTestProps> = ({ initialSession = null }) => {
       : new Map()
   );
   const userMutatedCustomizationRef = useRef<boolean>(false);
+  const userMutatedLanguageRef = useRef<boolean>(false);
   const testActiveRef = useRef<boolean>(false);
 
   const isPracticeMode = !isRankedTestConfig(customization);
@@ -413,6 +424,20 @@ const TypingTest: React.FC<TypingTestProps> = ({ initialSession = null }) => {
       return;
     }
 
+    const storedSettings = getStoredUserAppSettings();
+    setAppSettings(storedSettings);
+    if (!userMutatedLanguageRef.current && storedSettings.defaultLanguage !== 'en') {
+      setSelectedLanguage(storedSettings.defaultLanguage);
+    }
+
+    const handleSettingsUpdated = (event: Event) => {
+      const detail = (event as CustomEvent<UserAppSettings>).detail;
+      if (detail) {
+        setAppSettings(sanitizeUserAppSettings(detail));
+      }
+    };
+    window.addEventListener(USER_SETTINGS_EVENT, handleSettingsUpdated as EventListener);
+
     try {
       const stored = parseStoredTestCustomization(
         window.localStorage.getItem(TEST_CUSTOMIZATION_STORAGE_KEY)
@@ -421,11 +446,15 @@ const TypingTest: React.FC<TypingTestProps> = ({ initialSession = null }) => {
         setCustomization(stored);
       }
     } catch {
-      return;
+      return () => {
+        window.removeEventListener(USER_SETTINGS_EVENT, handleSettingsUpdated as EventListener);
+      };
     }
 
     if (!supabase) {
-      return;
+      return () => {
+        window.removeEventListener(USER_SETTINGS_EVENT, handleSettingsUpdated as EventListener);
+      };
     }
 
     let cancelled = false;
@@ -440,29 +469,35 @@ const TypingTest: React.FC<TypingTestProps> = ({ initialSession = null }) => {
           return;
         }
         const payload = await response.json();
-        if (
-          cancelled ||
-          !payload?.persisted ||
-          !payload?.data?.test ||
-          userMutatedCustomizationRef.current ||
-          testActiveRef.current
-        ) {
+        if (cancelled || !payload?.persisted || testActiveRef.current) {
           return;
         }
-        const remote = sanitizeTestCustomization(payload.data.test);
-        try {
-          window.localStorage.setItem(TEST_CUSTOMIZATION_STORAGE_KEY, JSON.stringify(remote));
-        } catch {
-          return;
+        if (payload?.data?.settings) {
+          const remoteSettings = saveUserAppSettings(
+            sanitizeUserAppSettings(payload.data.settings)
+          );
+          setAppSettings(remoteSettings);
+          if (!userMutatedLanguageRef.current && remoteSettings.defaultLanguage !== 'en') {
+            setSelectedLanguage(remoteSettings.defaultLanguage);
+          }
         }
-        setCustomization((prev) =>
-          JSON.stringify(prev) === JSON.stringify(remote) ? prev : remote
-        );
+        if (payload?.data?.test && !userMutatedCustomizationRef.current) {
+          const remote = sanitizeTestCustomization(payload.data.test);
+          try {
+            window.localStorage.setItem(TEST_CUSTOMIZATION_STORAGE_KEY, JSON.stringify(remote));
+          } catch {
+            return;
+          }
+          setCustomization((prev) =>
+            JSON.stringify(prev) === JSON.stringify(remote) ? prev : remote
+          );
+        }
       })
       .catch(() => {});
 
     return () => {
       cancelled = true;
+      window.removeEventListener(USER_SETTINGS_EVENT, handleSettingsUpdated as EventListener);
     };
   }, [supabase]);
 
@@ -762,6 +797,12 @@ const TypingTest: React.FC<TypingTestProps> = ({ initialSession = null }) => {
       );
       if (committedKeystrokes.length > 0) {
         keystrokesRef.current.push(...committedKeystrokes);
+        if (appSettings.soundEnabled) {
+          const last = committedKeystrokes[committedKeystrokes.length - 1];
+          if (last) {
+            playKeystrokeSound(last.isCorrect);
+          }
+        }
       }
     }
 
@@ -1068,6 +1109,11 @@ const TypingTest: React.FC<TypingTestProps> = ({ initialSession = null }) => {
               label: 'Customize',
               onClick: () => router.push('/customize'),
             },
+            {
+              icon: <Settings className="w-5 h-5" />,
+              label: 'Settings',
+              onClick: () => router.push('/settings'),
+            },
             { kind: 'divider' },
             ...([15, 30, 60, 120] as DurationOption[]).map((duration) => ({
               icon: (
@@ -1100,6 +1146,7 @@ const TypingTest: React.FC<TypingTestProps> = ({ initialSession = null }) => {
                 const nextIdx = (idx + 1) % SUPPORTED_LANGUAGES.length;
                 const nextLanguage = SUPPORTED_LANGUAGES[nextIdx];
                 if (nextLanguage) {
+                  userMutatedLanguageRef.current = true;
                   setSelectedLanguage(nextLanguage.code);
                 }
               },
@@ -1137,6 +1184,8 @@ const TypingTest: React.FC<TypingTestProps> = ({ initialSession = null }) => {
             overlayVisible={overlayVisible}
             isLoadingWords={isLoadingWords}
             wordPoolError={wordPoolError}
+            caretStyle={appSettings.caretStyle}
+            fontSize={appSettings.fontSize}
             onContainerClick={handleContainerClick}
           />
           <HiddenInput

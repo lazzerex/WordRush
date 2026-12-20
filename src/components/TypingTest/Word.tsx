@@ -4,6 +4,7 @@
  */
 
 import React from 'react';
+import type { CaretStyle } from '@/lib/userSettings';
 import type { WordStatus } from './types';
 
 interface WordProps {
@@ -12,6 +13,7 @@ interface WordProps {
   currentWordIndex: number;
   currentInput: string;
   wordStatus: WordStatus;
+  caretStyle?: CaretStyle;
 }
 
 const WordComponent: React.FC<WordProps> = ({
@@ -20,6 +22,7 @@ const WordComponent: React.FC<WordProps> = ({
   currentWordIndex,
   currentInput,
   wordStatus,
+  caretStyle = 'line',
 }) => {
   const isCurrentWord = index === currentWordIndex;
   const isPastWord = index < currentWordIndex;
@@ -68,12 +71,30 @@ const WordComponent: React.FC<WordProps> = ({
             </span>
           )}
 
-          <span
-            className="pointer-events-none absolute left-0 top-1/2 w-[2px] h-[1.3em] bg-yellow-400 rounded animate-caret wr-caret"
-            style={{
-              transform: `translate3d(calc(${cursorPositionCh}ch - 1px), -50%, 0)`,
-            }}
-          />
+          {caretStyle === 'line' && (
+            <span
+              className="pointer-events-none absolute left-0 top-1/2 w-[2px] h-[1.3em] bg-yellow-400 rounded animate-caret wr-caret"
+              style={{
+                transform: `translate3d(calc(${cursorPositionCh}ch - 1px), -50%, 0)`,
+              }}
+            />
+          )}
+          {caretStyle === 'block' && (
+            <span
+              className="pointer-events-none absolute left-0 top-1/2 w-[1ch] h-[1.3em] bg-yellow-400/35 border border-yellow-400 rounded-sm animate-caret wr-caret"
+              style={{
+                transform: `translate3d(${cursorPositionCh}ch, -50%, 0)`,
+              }}
+            />
+          )}
+          {caretStyle === 'underline' && (
+            <span
+              className="pointer-events-none absolute left-0 bottom-0 w-[1ch] h-[3px] bg-yellow-400 rounded animate-caret wr-caret"
+              style={{
+                transform: `translate3d(${cursorPositionCh}ch, 0, 0)`,
+              }}
+            />
+          )}
         </>
       ) : isPastWord ? (
         <span
@@ -99,7 +120,8 @@ const areWordPropsEqual = (prev: WordProps, next: WordProps): boolean => {
     prev.index !== next.index ||
     prevIsCurrent !== nextIsCurrent ||
     prevIsPast !== nextIsPast ||
-    prev.wordStatus !== next.wordStatus
+    prev.wordStatus !== next.wordStatus ||
+    prev.caretStyle !== next.caretStyle
   ) {
     return false;
   }

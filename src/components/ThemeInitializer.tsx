@@ -8,10 +8,33 @@ import {
   clearThemePreference,
 } from '@/lib/theme';
 import { THEME_EVENT, ThemeEventDetail } from '@/lib/ui-events';
+import {
+  USER_SETTINGS_EVENT,
+  applyReducedMotionSetting,
+  getStoredUserAppSettings,
+  type UserAppSettings,
+} from '@/lib/userSettings';
 import { useSupabase } from '@/components/SupabaseProvider';
 
 const ThemeInitializer = () => {
   const { supabase } = useSupabase();
+
+  useEffect(() => {
+    const syncReducedMotion = () => {
+      applyReducedMotionSetting(getStoredUserAppSettings().reducedMotion);
+    };
+    const handleSettingsEvent = (event: Event) => {
+      const detail = (event as CustomEvent<UserAppSettings>).detail;
+      if (detail) {
+        applyReducedMotionSetting(detail.reducedMotion);
+      }
+    };
+    syncReducedMotion();
+    window.addEventListener(USER_SETTINGS_EVENT, handleSettingsEvent as EventListener);
+    return () => {
+      window.removeEventListener(USER_SETTINGS_EVENT, handleSettingsEvent as EventListener);
+    };
+  }, []);
 
   useEffect(() => {
     if (!supabase) return;
