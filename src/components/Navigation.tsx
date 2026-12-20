@@ -60,6 +60,12 @@ export function shouldResetTypingTestOnLogoClick(pathname: string | null): boole
   return pathname === '/';
 }
 
+const AUTH_FLOW_PATHS = new Set(['/login', '/register', '/forgot-password', '/reset-password']);
+
+export function shouldIncludeAuthReturnTo(pathname: string | null): boolean {
+  return Boolean(pathname && !AUTH_FLOW_PATHS.has(pathname));
+}
+
 export function navigationAuthReducer(state: NavAuthState, action: NavAuthAction): NavAuthState {
   switch (action.type) {
     case 'PROFILE_LOADED':
@@ -331,7 +337,7 @@ export default function Navigation() {
             ) : (
               <>
                 <AppLink
-                  href={`/login${pathname && pathname !== '/login' && pathname !== '/register' ? `?returnTo=${encodeURIComponent(pathname)}` : ''}`}
+                  href={`/login${shouldIncludeAuthReturnTo(pathname) ? `?returnTo=${encodeURIComponent(pathname!)}` : ''}`}
                   loadingMessage="Loading login…"
                   className="px-2.5 sm:px-3.5 py-2 text-zinc-400 hover:text-zinc-100 transition-colors duration-150 font-medium text-sm flex items-center gap-2 rounded-lg hover:bg-zinc-800/60 wr-text-secondary"
                 >
@@ -339,7 +345,7 @@ export default function Navigation() {
                   <span className="sr-only sm:not-sr-only sm:inline">Login</span>
                 </AppLink>
                 <AppLink
-                  href={`/register${pathname && pathname !== '/login' && pathname !== '/register' ? `?returnTo=${encodeURIComponent(pathname)}` : ''}`}
+                  href={`/register${shouldIncludeAuthReturnTo(pathname) ? `?returnTo=${encodeURIComponent(pathname!)}` : ''}`}
                   loadingMessage="Preparing signup…"
                   className="px-2.5 sm:px-3.5 py-2 bg-yellow-500 text-zinc-950 rounded-lg hover:bg-yellow-400 transition-colors duration-150 font-semibold text-sm flex items-center gap-2 wr-accent-bg"
                 >

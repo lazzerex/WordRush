@@ -27,6 +27,7 @@ function LoginPageContent() {
     searchParams.get('error') === 'google_oauth_failed'
       ? 'Google sign-in could not be completed. Please try again or sign in with email.'
       : null;
+  const resetSucceeded = searchParams.get('reset') === 'success';
   const displayedError = error ?? oauthQueryError;
   const { supabase } = useSupabase();
 
@@ -145,6 +146,15 @@ function LoginPageContent() {
             </div>
 
             <form onSubmit={handleLogin} className="mt-5 space-y-5">
+              {resetSucceeded && !displayedError && (
+                <div
+                  role="status"
+                  className="rounded-lg border border-green-500/40 bg-green-500/10 px-4 py-3 text-sm text-green-300"
+                >
+                  Your password has been updated. Sign in with your new password.
+                </div>
+              )}
+
               {displayedError && (
                 <div
                   role="alert"
@@ -172,9 +182,18 @@ function LoginPageContent() {
               </div>
 
               <div className="space-y-1.5">
-                <label htmlFor="password" className="block text-sm font-medium text-zinc-200">
-                  Password
-                </label>
+                <div className="flex items-center justify-between gap-2">
+                  <label htmlFor="password" className="block text-sm font-medium text-zinc-200">
+                    Password
+                  </label>
+                  <AppLink
+                    href="/forgot-password"
+                    loadingMessage="Loading password reset…"
+                    className="text-xs font-medium text-zinc-400 hover:text-yellow-400 transition-colors duration-150"
+                  >
+                    Forgot password?
+                  </AppLink>
+                </div>
                 <div className="relative">
                   <input
                     id="password"
