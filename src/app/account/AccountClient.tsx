@@ -34,6 +34,7 @@ import {
   Swords,
   Flame,
   Settings,
+  Trash2,
 } from 'lucide-react';
 
 const AccountTrendChart = dynamic(() => import('@/components/AccountTrendChart'), {
@@ -154,9 +155,88 @@ export default function AccountClient({
 
   // Local state for confirmation toast
   const [showConfirm, setShowConfirm] = useState(false);
+  const [showDeleteModal, setShowDeleteModal] = useState(false);
+  const [deleteConfirmation, setDeleteConfirmation] = useState('');
+  const [deletingAccount, setDeletingAccount] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [resendingVerification, setResendingVerification] = useState(false);
+  const [verificationSent, setVerificationSent] = useState(false);
   const [showToast, setShowToast] = useState<{ message: string; type: 'success' | 'error' } | null>(
     null
   );
+
+  const handleResendVerification = async () => {
+    if (!supabase || !user.email || resendingVerification) {
+      return;
+    }
+    setResendingVerification(true);
+    try {
+      const { error } = await supabase.auth.resend({
+        type: 'signup',
+        email: user.email,
+      });
+      if (error) {
+        throw error;
+      }
+      setVerificationSent(true);
+      setShowToast({
+        message: 'Verification email sent. Check your inbox.',
+        type: 'success',
+      });
+      setTimeout(() => setShowToast(null), 4000);
+    } catch (err) {
+      logger.error('Failed to resend verification email:', err);
+      setShowToast({
+        message: 'Could not send verification email. Please try again later.',
+        type: 'error',
+      });
+      setTimeout(() => setShowToast(null), 4000);
+    } finally {
+      setResendingVerification(false);
+    }
+  };
+
+  const handleDeleteAccount = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (deleteConfirmation !== 'DELETE' || deletingAccount) {
+      setDeleteError('Type DELETE in all caps to confirm.');
+      return;
+    }
+
+    setDeletingAccount(true);
+    setDeleteError(null);
+    try {
+      const response = await fetch('/api/account', {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ confirmation: deleteConfirmation }),
+      });
+      const payload = await response.json().catch(() => null);
+      if (!response.ok) {
+        const message =
+          payload?.error?.message || payload?.error || 'Failed to delete your account.';
+        throw new Error(message);
+      }
+
+      if (supabase) {
+        try {
+          await supabase.auth.signOut();
+        } catch {
+          logger.warn('Sign-out after account deletion returned a warning');
+        }
+      }
+
+      setShowDeleteModal(false);
+      router.push('/?account=deleted');
+      router.refresh();
+    } catch (err: unknown) {
+      const message =
+        err instanceof Error && err.message ? err.message : 'Failed to delete your account.';
+      setDeleteError(message);
+    } finally {
+      setDeletingAccount(false);
+    }
+  };
 
   const username = user.user_metadata?.username || user.email?.split('@')[0] || 'User';
   const email = user.email || '';
@@ -264,6 +344,20 @@ export default function AccountClient({
                 >
                   {user.email_confirmed_at ? 'Verified' : 'Not Verified'}
                 </p>
+                {!user.email_confirmed_at && email && (
+                  <button
+                    type="button"
+                    onClick={handleResendVerification}
+                    disabled={resendingVerification || verificationSent}
+                    className="mt-2 text-xs font-medium text-yellow-400 underline underline-offset-2 hover:text-yellow-300 disabled:opacity-60 disabled:no-underline"
+                  >
+                    {verificationSent
+                      ? 'Verification email sent'
+                      : resendingVerification
+                        ? 'Sending…'
+                        : 'Resend verification email'}
+                  </button>
+                )}
               </div>
             </div>
           </section>
@@ -678,6 +772,96 @@ export default function AccountClient({
               </AppLink>
             </section>
           )}
+
+          <section
+            aria-labelledby="account-danger-zone"
+            className="rounded-xl border border-red-500/30 bg-zinc-800/60 p-6 lg:p-8 wr-surface"
+          >
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div>
+                <h2 id="account-danger-zone" className="text-lg font-semibold text-red-300">
+                  Danger Zone
+                </h2>
+                <p className="mt-1 text-sm text-zinc-400">
+                  Permanently delete your account, saved typing results, themes, and ranked history.
+                  This action cannot be undone.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setDeleteConfirmation('');
+                  setDeleteError(null);
+                  setShowDeleteModal(true);
+                }}
+                className="self-start sm:self-center shrink-0 inline-flex items-center gap-2 rounded-lg border border-red-500/50 bg-red-500/10 px-4 py-2.5 text-sm font-semibold text-red-300 transition-colors duration-150 hover:bg-red-500/20"
+              >
+                <Trash2 className="w-4 h-4" aria-hidden="true" />
+                Delete account
+              </button>
+            </div>
+          </section>
+
+          <Modal
+            open={showDeleteModal}
+            onClose={() => {
+              if (!deletingAccount) {
+                setShowDeleteModal(false);
+              }
+            }}
+            title="Delete your account?"
+            description="This permanently removes your profile, typing history, unlocked themes, and ranked stats."
+          >
+            <form onSubmit={handleDeleteAccount} className="space-y-4">
+              {deleteError && (
+                <div
+                  role="alert"
+                  className="rounded-lg border border-red-500/40 bg-red-500/10 px-3 py-2 text-xs text-red-300"
+                >
+                  {deleteError}
+                </div>
+              )}
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="delete-account-confirmation"
+                  className="block text-sm font-medium text-zinc-200"
+                >
+                  Type DELETE to confirm
+                </label>
+                <input
+                  id="delete-account-confirmation"
+                  type="text"
+                  value={deleteConfirmation}
+                  onChange={(e) => {
+                    setDeleteConfirmation(e.target.value);
+                    if (deleteError) {
+                      setDeleteError(null);
+                    }
+                  }}
+                  autoComplete="off"
+                  placeholder="DELETE"
+                  className="w-full rounded-lg border border-zinc-700 bg-zinc-950/80 px-3.5 py-2.5 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-red-500 transition-colors duration-150"
+                />
+              </div>
+              <div className="flex items-center justify-end gap-3">
+                <button
+                  type="button"
+                  onClick={() => setShowDeleteModal(false)}
+                  disabled={deletingAccount}
+                  className="px-4 py-2 rounded-lg bg-zinc-800 border border-zinc-700 text-zinc-200 text-sm font-medium hover:bg-zinc-700 transition-colors duration-150 disabled:opacity-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={deletingAccount || deleteConfirmation !== 'DELETE'}
+                  className="px-4 py-2 rounded-lg bg-red-600 text-white text-sm font-semibold hover:bg-red-500 transition-colors duration-150 disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  {deletingAccount ? 'Deleting…' : 'Delete my account'}
+                </button>
+              </div>
+            </form>
+          </Modal>
         </div>
       </main>
     </div>
