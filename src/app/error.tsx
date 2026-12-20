@@ -4,6 +4,7 @@ import { useEffect } from 'react';
 import Link from 'next/link';
 import { AlertTriangle } from 'lucide-react';
 import * as Sentry from '@sentry/nextjs';
+import { isChunkLoadError } from '@/lib/chunkError';
 import { logger } from '@/lib/logger';
 
 export default function ErrorBoundary({
@@ -13,10 +14,20 @@ export default function ErrorBoundary({
   error: Error & { digest?: string };
   reset: () => void;
 }) {
+  const chunkError = isChunkLoadError(error);
+
   useEffect(() => {
     logger.error('Unhandled route error', error);
     Sentry.captureException(error);
   }, [error]);
+
+  const handleRetry = () => {
+    if (chunkError && typeof window !== 'undefined') {
+      window.location.reload();
+      return;
+    }
+    reset();
+  };
 
   return (
     <main className="min-h-screen flex items-center justify-center bg-zinc-900 px-4 wr-bg-primary wr-text-primary">
@@ -27,16 +38,18 @@ export default function ErrorBoundary({
         <div>
           <h1 className="text-2xl font-bold text-zinc-100">Something went wrong</h1>
           <p className="mt-2 text-sm text-zinc-400">
-            An unexpected error occurred. Try again, or head back home.
+            {chunkError
+              ? 'A page script failed to load or a newer version is available. Reload to refresh.'
+              : 'An unexpected error occurred. Try again, or head back home.'}
           </p>
         </div>
         <div className="flex items-center justify-center gap-3">
           <button
             type="button"
-            onClick={reset}
+            onClick={handleRetry}
             className="rounded-lg bg-yellow-500 px-4 py-2 text-sm font-semibold text-zinc-950 transition-colors duration-150 hover:bg-yellow-400 wr-accent-bg"
           >
-            Try again
+            {chunkError ? 'Reload page' : 'Try again'}
           </button>
           <Link
             href="/"
