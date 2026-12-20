@@ -34,6 +34,7 @@ vi.mock('@/lib/ratelimit', () => ({
 }));
 
 import { DEFAULT_TEST_CUSTOMIZATION } from '@/lib/testCustomization';
+import { DEFAULT_USER_SETTINGS } from '@/lib/userSettings';
 import { GET, PUT } from './route';
 
 describe('/api/user/preferences', () => {
@@ -61,11 +62,12 @@ describe('/api/user/preferences', () => {
     expect(putRes.status).toBe(401);
   });
 
-  it('returns sanitized persisted preferences on GET and falls back cleanly on 42703', async () => {
+  it('returns sanitized persisted test and app settings on GET and falls back on 42703', async () => {
     mockMaybeSingle.mockResolvedValueOnce({
       data: {
         preferences: {
           test: { mode: 'words', wordCount: 50, punctuation: true, topic: 'invalid' },
+          settings: { soundEnabled: true, caretStyle: 'block', fontSize: 'lg' },
         },
       },
       error: null,
@@ -83,6 +85,12 @@ describe('/api/user/preferences', () => {
           wordCount: 50,
           punctuation: true,
         },
+        settings: {
+          ...DEFAULT_USER_SETTINGS,
+          soundEnabled: true,
+          caretStyle: 'block',
+          fontSize: 'lg',
+        },
       },
       persisted: true,
     });
@@ -95,14 +103,17 @@ describe('/api/user/preferences', () => {
     expect(fallbackRes.status).toBe(200);
     expect(await fallbackRes.json()).toEqual({
       success: true,
-      data: { test: DEFAULT_TEST_CUSTOMIZATION },
+      data: {
+        test: DEFAULT_TEST_CUSTOMIZATION,
+        settings: DEFAULT_USER_SETTINGS,
+      },
       persisted: false,
     });
   });
 
-  it('merges sanitized test preferences with existing sibling preferences on PUT', async () => {
+  it('merges sanitized test or settings updates without clobbering sibling preferences', async () => {
     mockMaybeSingle.mockResolvedValueOnce({
-      data: { preferences: { settings: { soundEnabled: true } } },
+      data: { preferences: { settings: { soundEnabled: true, caretStyle: 'underline' } } },
       error: null,
     });
 
@@ -120,7 +131,11 @@ describe('/api/user/preferences', () => {
       expect.objectContaining({
         user_id: 'user-1',
         preferences: {
-          settings: { soundEnabled: true },
+          settings: {
+            ...DEFAULT_USER_SETTINGS,
+            soundEnabled: true,
+            caretStyle: 'underline',
+          },
           test: {
             ...DEFAULT_TEST_CUSTOMIZATION,
             mode: 'words',
@@ -132,14 +147,42 @@ describe('/api/user/preferences', () => {
       }),
       { onConflict: 'user_id' }
     );
+
+    mockMaybeSingle.mockResolvedValueOnce({
+      data: { preferences: { test: { mode: 'words', wordCount: 50 } } },
+      error: null,
+    });
+    const settingsRes = await PUT(
+      new NextRequest('http://localhost:3000/api/user/preferences', {
+        method: 'PUT',
+        headers: { origin: 'http://localhost:3000', 'content-type': 'application/json' },
+        body: JSON.stringify({
+          settings: { reducedMotion: true, defaultLanguage: 'vi' },
+        }),
+      })
+    );
+    expect(settingsRes.status).toBe(200);
+    expect((await settingsRes.json()).data).toEqual({
+      test: { ...DEFAULT_TEST_CUSTOMIZATION, mode: 'words', wordCount: 50 },
+      settings: { ...DEFAULT_USER_SETTINGS, reducedMotion: true, defaultLanguage: 'vi' },
+    });
   });
 
   it('rejects malformed PUT payloads and handles missing-column upsert gracefully', async () => {
+    const emptyRes = await PUT(
+      new NextRequest('http://localhost:3000/api/user/preferences', {
+        method: 'PUT',
+        headers: { origin: 'http://localhost:3000', 'content-type': 'application/json' },
+        body: JSON.stringify({}),
+      })
+    );
+    expect(emptyRes.status).toBe(400);
+
     const badRes = await PUT(
       new NextRequest('http://localhost:3000/api/user/preferences', {
         method: 'PUT',
         headers: { origin: 'http://localhost:3000', 'content-type': 'application/json' },
-        body: JSON.stringify({ test: 'not-an-object' }),
+        body: JSON.stringify({ settings: 'not-an-object' }),
       })
     );
     expect(badRes.status).toBe(400);
