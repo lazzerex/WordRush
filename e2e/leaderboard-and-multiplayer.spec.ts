@@ -175,7 +175,7 @@ test.describe('Leaderboard pagination and mini-leaderboard regressions', () => {
     const rows = page.locator('[role="rowgroup"][aria-label="Leaderboard rows"] [role="row"]');
     await expect(rows).toHaveCount(10);
     await expect(page.getByText('Showing 1–10 of 15')).toBeVisible();
-    await expect(page.getByText('Page 1 of 2')).toBeVisible();
+    await expect(page.getByText('Page 1 of 2', { exact: true })).toBeVisible();
     await expect(page.getByText('racer_1', { exact: true })).toBeVisible();
     await expect(page.getByText('racer_10', { exact: true })).toBeVisible();
     await expect(page.getByText('racer_11', { exact: true })).toHaveCount(0);
@@ -189,7 +189,7 @@ test.describe('Leaderboard pagination and mini-leaderboard regressions', () => {
 
     await expect(rows).toHaveCount(5);
     await expect(page.getByText('Showing 11–15 of 15')).toBeVisible();
-    await expect(page.getByText('Page 2 of 2')).toBeVisible();
+    await expect(page.getByText('Page 2 of 2', { exact: true })).toBeVisible();
     await expect(page.getByText('racer_11', { exact: true })).toBeVisible();
     await expect(page.getByText('racer_15', { exact: true })).toBeVisible();
     await expect(page.getByText('racer_1', { exact: true })).toHaveCount(0);
@@ -199,7 +199,7 @@ test.describe('Leaderboard pagination and mini-leaderboard regressions', () => {
     await prevButton.click();
 
     await expect(rows).toHaveCount(10);
-    await expect(page.getByText('Page 1 of 2')).toBeVisible();
+    await expect(page.getByText('Page 1 of 2', { exact: true })).toBeVisible();
     await expect(page.getByText('racer_1', { exact: true })).toBeVisible();
   });
 
@@ -215,14 +215,34 @@ test.describe('Leaderboard pagination and mini-leaderboard regressions', () => {
 
     await seedMockAuthCookie(context, resolvedBaseUrl);
 
+    const allowedOrigin = new URL(resolvedBaseUrl).origin;
+    const makeCorsHeaders = (requestedHeaders?: string) => ({
+      'access-control-allow-origin': allowedOrigin,
+      'access-control-allow-methods': 'GET, POST, PATCH, PUT, DELETE, HEAD, OPTIONS',
+      'access-control-allow-headers':
+        requestedHeaders ||
+        'apikey, authorization, content-type, accept, prefer, x-client-info, x-supabase-api-version',
+      'access-control-expose-headers': 'content-range',
+    });
+
     await page.route(isSupabaseUrl, async (route) => {
       const request = route.request();
       const url = new URL(request.url());
+      const corsHeaders = makeCorsHeaders(request.headers()['access-control-request-headers']);
+
+      if (request.method() === 'OPTIONS') {
+        await route.fulfill({
+          status: 204,
+          headers: corsHeaders,
+        });
+        return;
+      }
 
       if (url.pathname === '/auth/v1/user') {
         await route.fulfill({
           status: 200,
           contentType: 'application/json',
+          headers: corsHeaders,
           body: JSON.stringify(MOCK_USER),
         });
         return;
@@ -234,6 +254,7 @@ test.describe('Leaderboard pagination and mini-leaderboard regressions', () => {
           await route.fulfill({
             status: 200,
             headers: {
+              ...corsHeaders,
               'content-range': isBetterQuery ? '*/11' : '*/20',
             },
           });
@@ -244,6 +265,7 @@ test.describe('Leaderboard pagination and mini-leaderboard regressions', () => {
           await route.fulfill({
             status: 200,
             contentType: 'application/json',
+            headers: corsHeaders,
             body: JSON.stringify({
               wpm: 48,
               accuracy: 96,
@@ -257,6 +279,7 @@ test.describe('Leaderboard pagination and mini-leaderboard regressions', () => {
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
+        headers: corsHeaders,
         body: '[]',
       });
     });
