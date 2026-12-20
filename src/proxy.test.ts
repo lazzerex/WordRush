@@ -87,6 +87,26 @@ describe('proxy security and routing', () => {
     expect(res.headers.get('location')).toBe('http://localhost:3000/account');
   });
 
+  it('allows authenticated recovery sessions on /reset-password and keeps /forgot-password and /privacy accessible with CSP', async () => {
+    process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY = '0x4AAAAAA-test-key';
+    mockGetUser.mockResolvedValue({ data: { user: { id: 'u1' } }, error: null });
+
+    const resetRes = await proxy(new NextRequest('http://localhost:3000/reset-password'));
+    expect(resetRes.status).toBe(200);
+    expect(resetRes.headers.get('Content-Security-Policy') || '').toContain(
+      "script-src 'self' 'nonce-"
+    );
+
+    mockGetUser.mockResolvedValue({ data: { user: null }, error: null });
+    for (const path of ['/forgot-password', '/privacy']) {
+      const res = await proxy(new NextRequest(`http://localhost:3000${path}`));
+      expect(res.status).toBe(200);
+      const csp = res.headers.get('Content-Security-Policy') || '';
+      expect(csp).toMatch(/script-src [^;]*https:\/\/challenges\.cloudflare\.com/);
+      expect(csp).toMatch(/frame-src 'self' https:\/\/challenges\.cloudflare\.com/);
+    }
+  });
+
   it('skips Supabase auth calls on public stateless API routes while keeping CSP nonces', async () => {
     const publicRequests = [
       new NextRequest('http://localhost:3000/api/health/live'),
