@@ -7,6 +7,7 @@ import GlobalLoadingOverlay from '@/components/GlobalLoadingOverlay';
 import ClientRoot from '@/components/ClientRoot';
 import Navigation from '@/components/Navigation';
 import OfflineBanner from '@/components/OfflineBanner';
+import CookieNotice from '@/components/CookieNotice';
 import ChatBox from '@/components/ChatBoxLazy';
 
 const inter = localFont({
@@ -77,6 +78,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           <Navigation />
           <OfflineBanner />
           {children}
+          <CookieNotice />
           <ChatBox />
         </ClientRoot>
       </body>
