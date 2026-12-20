@@ -1,9 +1,17 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
+import dynamic from 'next/dynamic';
 import { useRouter } from 'next/navigation';
 import AppLink from '@/components/AppLink';
 import type { User } from '@supabase/supabase-js';
+import {
+  buildPerformanceTrend,
+  computePersonalBests,
+  mergeStreakSummaries,
+  type StreakSummary,
+} from '@/lib/accountStats';
+import { DURATION_OPTIONS } from '@/constants/testConfig';
 import { getUserStats } from '@/lib/typingResults';
 import type { UserStats } from '@/types/database';
 import ActivityHeatmap from '@/components/ActivityHeatmap';
@@ -24,7 +32,18 @@ import {
   ArrowRight,
   Trophy,
   Swords,
+  Flame,
+  Settings,
 } from 'lucide-react';
+
+const AccountTrendChart = dynamic(() => import('@/components/AccountTrendChart'), {
+  ssr: false,
+  loading: () => (
+    <div className="h-64 flex items-center justify-center text-sm text-zinc-400">
+      Loading trend chart…
+    </div>
+  ),
+});
 
 export interface AccountProfile {
   elo_rating: number | null;
@@ -40,15 +59,33 @@ interface AccountClientProps {
   user: User;
   initialProfile?: AccountProfile | null;
   initialStats?: UserStats | null;
+  initialStreak?: StreakSummary | null;
 }
 
-export default function AccountClient({ user, initialProfile, initialStats }: AccountClientProps) {
+export default function AccountClient({
+  user,
+  initialProfile,
+  initialStats,
+  initialStreak,
+}: AccountClientProps) {
   const [loading, setLoading] = useState(false);
   const [stats, setStats] = useState<UserStats | null>(initialStats ?? null);
   const [loadingStats, setLoadingStats] = useState(initialStats === undefined);
   const [profile, setProfile] = useState<AccountProfile | null>(initialProfile ?? null);
+  const [streak, setStreak] = useState<StreakSummary>(
+    initialStreak ?? { currentStreak: 0, longestStreak: 0, lastActivityDate: null }
+  );
   const router = useRouter();
   const { supabase } = useSupabase();
+
+  const personalBests = useMemo(
+    () => computePersonalBests(stats?.allResults ?? []),
+    [stats?.allResults]
+  );
+  const trendPoints = useMemo(
+    () => buildPerformanceTrend(stats?.allResults ?? [], 30),
+    [stats?.allResults]
+  );
 
   const loadProfile = useCallback(async () => {
     if (!supabase) return;
@@ -70,6 +107,21 @@ export default function AccountClient({ user, initialProfile, initialStats }: Ac
     setLoadingStats(false);
   }, []);
 
+  const loadStreak = useCallback(async () => {
+    try {
+      const response = await fetch('/api/user/streak');
+      if (!response.ok) {
+        return;
+      }
+      const payload = await response.json();
+      if (payload?.success && payload?.data) {
+        setStreak((prev) => mergeStreakSummaries(prev, payload.data as StreakSummary));
+      }
+    } catch {
+      return;
+    }
+  }, []);
+
   useEffect(() => {
     if (!supabase) return;
     if (initialStats === undefined) {
@@ -78,7 +130,8 @@ export default function AccountClient({ user, initialProfile, initialStats }: Ac
     if (initialProfile === undefined) {
       void loadProfile();
     }
-  }, [supabase, initialStats, initialProfile, loadStats, loadProfile]);
+    void loadStreak();
+  }, [supabase, initialStats, initialProfile, loadStats, loadProfile, loadStreak]);
 
   const handleSignOut = async () => {
     if (!supabase) return;
@@ -154,6 +207,14 @@ export default function AccountClient({ user, initialProfile, initialStats }: Ac
                 >
                   <History className="w-4 h-4" aria-hidden="true" />
                   View Results
+                </AppLink>
+                <AppLink
+                  href="/settings"
+                  loadingMessage="Opening settings…"
+                  className="inline-flex items-center gap-2 rounded-lg bg-zinc-900/70 border border-zinc-700 px-4 py-2.5 text-sm font-semibold text-zinc-100 hover:bg-zinc-800 transition-colors duration-150"
+                >
+                  <Settings className="w-4 h-4" aria-hidden="true" />
+                  Settings
                 </AppLink>
                 <button
                   type="button"
@@ -325,6 +386,73 @@ export default function AccountClient({ user, initialProfile, initialStats }: Ac
                       {stats.highestWpm}
                     </p>
                     <p className="text-xs text-zinc-400 mt-1">Highest recorded WPM</p>
+                  </div>
+                </div>
+
+                <div className="mt-8 grid gap-4 lg:grid-cols-3">
+                  <div className="rounded-xl border border-yellow-500/30 bg-yellow-500/5 p-5">
+                    <div className="flex items-center justify-between text-xs font-medium uppercase tracking-wider text-zinc-400">
+                      Daily Streak
+                      <Flame className="w-4 h-4 text-yellow-400" aria-hidden="true" />
+                    </div>
+                    <div className="mt-4 grid grid-cols-2 gap-4 tabular-nums">
+                      <div>
+                        <p className="text-xs text-zinc-400">Current</p>
+                        <p className="mt-1 text-3xl font-bold text-yellow-400">
+                          {streak.currentStreak}
+                        </p>
+                        <p className="text-xs text-zinc-400">days</p>
+                      </div>
+                      <div>
+                        <p className="text-xs text-zinc-400">Longest</p>
+                        <p className="mt-1 text-3xl font-bold text-zinc-100">
+                          {streak.longestStreak}
+                        </p>
+                        <p className="text-xs text-zinc-400">days</p>
+                      </div>
+                    </div>
+                    <p className="mt-3 text-xs text-zinc-400">
+                      {streak.lastActivityDate
+                        ? `Last active: ${streak.lastActivityDate}`
+                        : 'Complete a test today to start your streak.'}
+                    </p>
+                  </div>
+
+                  <div className="lg:col-span-2 rounded-xl border border-zinc-700/60 bg-zinc-900/50 p-5">
+                    <div className="flex items-center justify-between mb-4">
+                      <h3 className="text-sm font-semibold uppercase tracking-wider text-zinc-300">
+                        Personal Bests
+                      </h3>
+                      <span className="text-xs text-zinc-400">Ranked durations</span>
+                    </div>
+                    <div className="grid gap-3 grid-cols-2 sm:grid-cols-4 tabular-nums">
+                      {DURATION_OPTIONS.map((duration) => {
+                        const pb = personalBests[duration];
+                        return (
+                          <div
+                            key={duration}
+                            className="rounded-lg border border-zinc-700/60 bg-zinc-800/50 p-3.5"
+                          >
+                            <p className="text-xs font-medium text-zinc-400">{duration}s</p>
+                            <p className="mt-1.5 text-2xl font-bold text-yellow-400">
+                              {pb ? pb.wpm : '—'}
+                            </p>
+                            <p className="text-xs text-zinc-300">
+                              {pb ? `${pb.accuracy}% acc` : 'No runs'}
+                            </p>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="mt-8">
+                  <h3 className="text-lg font-semibold text-zinc-100 mb-4">
+                    WPM &amp; Accuracy Trend
+                  </h3>
+                  <div className="rounded-xl border border-zinc-700/60 bg-zinc-900/50 p-5">
+                    <AccountTrendChart points={trendPoints} />
                   </div>
                 </div>
 
