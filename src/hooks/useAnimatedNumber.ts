@@ -2,6 +2,21 @@ import { useEffect, useRef, useState } from 'react';
 
 export type AnimatedTrend = 'up' | 'down' | null;
 
+export function isReducedMotionPreferred(): boolean {
+  if (
+    typeof document !== 'undefined' &&
+    document.documentElement.dataset.reducedMotion === 'true'
+  ) {
+    return true;
+  }
+
+  return (
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  );
+}
+
 /**
  * Smoothly animates a numeric value and exposes the current motion trend (up/down).
  */
@@ -32,12 +47,7 @@ export function useAnimatedNumber(
       return undefined;
     }
 
-    const prefersReducedMotion =
-      typeof window !== 'undefined' &&
-      typeof window.matchMedia === 'function' &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-    if (prefersReducedMotion || duration <= 0) {
+    if (isReducedMotionPreferred() || duration <= 0) {
       previousValueRef.current = targetValue;
       setDisplayValue(targetValue);
       setTrend(null);

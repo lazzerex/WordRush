@@ -22,6 +22,8 @@ import {
   ChevronRight,
 } from 'lucide-react';
 import AppLink from '@/components/AppLink';
+import { isReducedMotionPreferred } from '@/hooks/useAnimatedNumber';
+import { formatRelativeOrUtcDate } from '@/lib/dateFormat';
 import { logger } from '@/lib/logger';
 
 type DurationOption = 15 | 30 | 60 | 120;
@@ -99,6 +101,7 @@ export default function LeaderboardClient({
   const [rowDeltas, setRowDeltas] = useState<Record<string, LeaderboardRowDelta>>({});
   const [removedRowsCount, setRemovedRowsCount] = useState(0);
   const [prefersReducedMotion, setPrefersReducedMotion] = useState(false);
+  const [clientNowMs, setClientNowMs] = useState<number | null>(null);
 
   const leaderboardRef = useRef<LeaderboardEntry[]>(initialRankedEntries);
   const currentPageRef = useRef(1);
@@ -128,16 +131,32 @@ export default function LeaderboardClient({
   }, [realtimeStatus]);
 
   useEffect(() => {
+    setClientNowMs(Date.now());
+    const interval = window.setInterval(() => {
+      setClientNowMs(Date.now());
+    }, 60000);
+    return () => window.clearInterval(interval);
+  }, []);
+
+  useEffect(() => {
     if (typeof window === 'undefined' || !window.matchMedia) {
       return;
     }
 
     const media = window.matchMedia('(prefers-reduced-motion: reduce)');
-    const update = () => setPrefersReducedMotion(media.matches);
+    const update = () => setPrefersReducedMotion(isReducedMotionPreferred());
     update();
 
+    const observer = typeof MutationObserver !== 'undefined' ? new MutationObserver(update) : null;
+    observer?.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['data-reduced-motion'],
+    });
     media.addEventListener('change', update);
-    return () => media.removeEventListener('change', update);
+    return () => {
+      media.removeEventListener('change', update);
+      observer?.disconnect();
+    };
   }, []);
 
   useEffect(() => {
@@ -511,18 +530,7 @@ export default function LeaderboardClient({
   };
 
   const formatDate = (dateString: string) => {
-    const date = new Date(dateString);
-    const now = new Date();
-    const diffMs = now.getTime() - date.getTime();
-    const diffMins = Math.floor(diffMs / 60000);
-    const diffHours = Math.floor(diffMs / 3600000);
-    const diffDays = Math.floor(diffMs / 86400000);
-
-    if (diffMins < 1) return 'Just now';
-    if (diffMins < 60) return `${diffMins}m ago`;
-    if (diffHours < 24) return `${diffHours}h ago`;
-    if (diffDays < 7) return `${diffDays}d ago`;
-    return date.toLocaleDateString();
+    return formatRelativeOrUtcDate(dateString, clientNowMs);
   };
 
   const GRID_COLUMNS = 'grid-cols-[5rem_1fr_9rem_9rem_8rem]';

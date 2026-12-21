@@ -16,7 +16,7 @@ import {
 import { logger } from '@/lib/logger';
 import type { LeaderboardEntry } from '@/types/leaderboard';
 import type { WpmBucket } from './types';
-import { useAnimatedNumber } from '@/hooks/useAnimatedNumber';
+import { isReducedMotionPreferred, useAnimatedNumber } from '@/hooks/useAnimatedNumber';
 
 interface TestResultsProps {
   wpm: number;
@@ -89,11 +89,19 @@ export const TestResults: React.FC<TestResultsProps> = ({
     }
 
     const media = window.matchMedia('(prefers-reduced-motion: reduce)');
-    const update = () => setPrefersReducedMotion(media.matches);
+    const update = () => setPrefersReducedMotion(isReducedMotionPreferred());
     update();
 
+    const observer = typeof MutationObserver !== 'undefined' ? new MutationObserver(update) : null;
+    observer?.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['data-reduced-motion'],
+    });
     media.addEventListener('change', update);
-    return () => media.removeEventListener('change', update);
+    return () => {
+      media.removeEventListener('change', update);
+      observer?.disconnect();
+    };
   }, []);
 
   useEffect(() => {

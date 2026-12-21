@@ -1,6 +1,15 @@
 'use client';
 
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  buildUtcHeatmapDateKeys,
+  formatUtcDate,
+  formatUtcMonthShort,
+  getLatestResultUtcDateKey,
+  getUtcDayOfWeek,
+  getUtcMonthIndex,
+  toUtcDateKey,
+} from '@/lib/dateFormat';
 import type { TypingResult } from '@/types/database';
 
 interface ActivityHeatmapProps {
@@ -14,26 +23,26 @@ interface DayData {
 }
 
 const ActivityHeatmap: React.FC<ActivityHeatmapProps> = ({ results }) => {
-  const heatmapData = useMemo(() => {
-    // Get the last 12 months of data
-    const today = new Date();
-    const startDate = new Date(today);
-    startDate.setMonth(startDate.getMonth() - 12);
+  const initialAnchorKey = useMemo(() => getLatestResultUtcDateKey(results), [results]);
+  const [anchorDateKey, setAnchorDateKey] = useState(initialAnchorKey);
 
-    // Create a map of dates to test counts
+  useEffect(() => {
+    const todayKey = toUtcDateKey(new Date());
+    if (todayKey) {
+      setAnchorDateKey(todayKey);
+    }
+  }, []);
+
+  const heatmapData = useMemo(() => {
+    const dateKeys = buildUtcHeatmapDateKeys(anchorDateKey);
     const dateMap = new Map<string, DayData>();
 
-    // Initialize all days in the range
-    const currentDate = new Date(startDate);
-    while (currentDate <= today) {
-      const dateStr = currentDate.toISOString().split('T')[0] ?? '';
+    dateKeys.forEach((dateStr) => {
       dateMap.set(dateStr, { date: dateStr, count: 0, tests: [] });
-      currentDate.setDate(currentDate.getDate() + 1);
-    }
+    });
 
-    // Fill in the actual test data
     results.forEach((result) => {
-      const dateStr = new Date(result.created_at).toISOString().split('T')[0] ?? '';
+      const dateStr = toUtcDateKey(result.created_at);
       const dayData = dateMap.get(dateStr);
       if (dayData) {
         dayData.count++;
@@ -42,19 +51,16 @@ const ActivityHeatmap: React.FC<ActivityHeatmapProps> = ({ results }) => {
     });
 
     return Array.from(dateMap.values());
-  }, [results]);
+  }, [anchorDateKey, results]);
 
   const weeks = useMemo(() => {
     const weeksArray: DayData[][] = [];
     let currentWeek: DayData[] = [];
 
     heatmapData.forEach((day, index) => {
-      const date = new Date(day.date);
-      const dayOfWeek = date.getDay();
+      const dayOfWeek = getUtcDayOfWeek(day.date);
 
-      // Start a new week on Sunday (0)
       if (index === 0) {
-        // Fill in empty days at the start
         for (let i = 0; i < dayOfWeek; i++) {
           currentWeek.push({ date: '', count: 0, tests: [] });
         }
@@ -62,16 +68,13 @@ const ActivityHeatmap: React.FC<ActivityHeatmapProps> = ({ results }) => {
 
       currentWeek.push(day);
 
-      // End of week (Saturday = 6)
       if (dayOfWeek === 6) {
         weeksArray.push(currentWeek);
         currentWeek = [];
       }
     });
 
-    // Add remaining days
     if (currentWeek.length > 0) {
-      // Fill in empty days at the end
       while (currentWeek.length < 7) {
         currentWeek.push({ date: '', count: 0, tests: [] });
       }
@@ -97,15 +100,14 @@ const ActivityHeatmap: React.FC<ActivityHeatmapProps> = ({ results }) => {
     weeks.forEach((week, weekIndex) => {
       week.forEach((day) => {
         if (day.date) {
-          const date = new Date(day.date);
-          const month = date.getMonth();
+          const month = getUtcMonthIndex(day.date);
 
           if (month !== currentMonth) {
             currentMonth = month;
             const prev = monthsArray[monthsArray.length - 1];
             if (!prev || weekIndex - prev.startWeek >= 3) {
               monthsArray.push({
-                name: date.toLocaleDateString('en-US', { month: 'short' }).toLowerCase(),
+                name: formatUtcMonthShort(day.date),
                 startWeek: weekIndex,
               });
             }
@@ -193,19 +195,9 @@ const ActivityHeatmap: React.FC<ActivityHeatmapProps> = ({ results }) => {
                     }`}
                     title={
                       day.date && day.count > 0
-                        ? `${day.count} test${day.count > 1 ? 's' : ''} on ${new Date(
-                            day.date
-                          ).toLocaleDateString('en-US', {
-                            month: 'short',
-                            day: 'numeric',
-                            year: 'numeric',
-                          })}`
+                        ? `${day.count} test${day.count > 1 ? 's' : ''} on ${formatUtcDate(day.date, 'short')}`
                         : day.date
-                          ? `No tests on ${new Date(day.date).toLocaleDateString('en-US', {
-                              month: 'short',
-                              day: 'numeric',
-                              year: 'numeric',
-                            })}`
+                          ? `No tests on ${formatUtcDate(day.date, 'short')}`
                           : ''
                     }
                   />

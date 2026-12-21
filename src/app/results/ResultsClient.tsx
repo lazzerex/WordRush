@@ -4,6 +4,7 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import type { User } from '@supabase/supabase-js';
 import { getUserResultsPaginated, deleteResult } from '@/lib/typingResults';
 import { createSynchronousActionLock } from '@/lib/actionLock';
+import { formatDateTimeHydrationSafe } from '@/lib/dateFormat';
 import type { TypingResult } from '@/types/database';
 import AppLink from '@/components/AppLink';
 import Modal from '@/components/ui/Modal';
@@ -29,8 +30,13 @@ export default function ResultsClient({
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [page, setPage] = useState(1);
   const [totalCount, setTotalCount] = useState(initialTotal ?? 0);
+  const [isClientMounted, setIsClientMounted] = useState(false);
   const deleteLockRef = useRef(createSynchronousActionLock());
   const initialHydrationPendingRef = useRef(hasInitialData);
+
+  useEffect(() => {
+    setIsClientMounted(true);
+  }, []);
 
   const loadResults = useCallback(async (requestedPage: number = 1) => {
     setLoading(true);
@@ -77,14 +83,7 @@ export default function ResultsClient({
   };
 
   const formatDate = (dateString: string) => {
-    const date = new Date(dateString);
-    return date.toLocaleDateString('en-US', {
-      year: 'numeric',
-      month: 'short',
-      day: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit',
-    });
+    return formatDateTimeHydrationSafe(dateString, isClientMounted);
   };
 
   const getThemeColor = (theme: string) => {
