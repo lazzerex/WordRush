@@ -717,7 +717,7 @@ export default function ChatBox() {
       <button
         type="button"
         onClick={() => setIsOpen(true)}
-        className="fixed bottom-4 right-4 z-20 p-3.5 bg-yellow-500 hover:bg-yellow-400 rounded-full shadow-lg transition-colors duration-150"
+        className="wr-focus-dim fixed bottom-4 right-4 z-20 p-3.5 bg-yellow-500 hover:bg-yellow-400 rounded-full shadow-lg transition-colors duration-150"
         title="Open chat"
         aria-label={unreadCount > 0 ? `Open live chat (${unreadCount} unread)` : 'Open live chat'}
       >

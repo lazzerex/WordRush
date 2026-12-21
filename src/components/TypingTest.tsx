@@ -84,6 +84,9 @@ const TypingTest: React.FC<TypingTestProps> = ({ initialSession = null }) => {
     hasInitialSession ? (initialSession?.wordList ?? []) : []
   );
   const [currentWordIndex, setCurrentWordIndex] = useState<number>(0);
+  const [focusDimmed, setFocusDimmed] = useState<boolean>(false);
+  const [isCaretSteady, setIsCaretSteady] = useState<boolean>(false);
+  const caretSteadyTimerRef = useRef<number | null>(null);
   const [currentInput, setCurrentInput] = useState<string>('');
   const [correctChars, setCorrectChars] = useState<number>(0);
   const [incorrectChars, setIncorrectChars] = useState<number>(0);
@@ -771,6 +774,59 @@ const TypingTest: React.FC<TypingTestProps> = ({ initialSession = null }) => {
     void submitResult();
   };
 
+  const focusTypingInput = useCallback(() => {
+    window.requestAnimationFrame(() => {
+      inputRef.current?.focus({ preventScroll: true });
+    });
+  }, []);
+
+  const markTypingPulse = useCallback(() => {
+    setFocusDimmed(true);
+    setIsCaretSteady(true);
+    if (caretSteadyTimerRef.current !== null) {
+      window.clearTimeout(caretSteadyTimerRef.current);
+    }
+    caretSteadyTimerRef.current = window.setTimeout(() => {
+      setIsCaretSteady(false);
+      caretSteadyTimerRef.current = null;
+    }, 550);
+  }, []);
+
+  useEffect(() => {
+    if (!testActive || testComplete) {
+      setFocusDimmed(false);
+      setIsCaretSteady(false);
+      if (caretSteadyTimerRef.current !== null) {
+        window.clearTimeout(caretSteadyTimerRef.current);
+        caretSteadyTimerRef.current = null;
+      }
+      return;
+    }
+
+    const handleMouseMove = () => {
+      setFocusDimmed(false);
+    };
+
+    window.addEventListener('mousemove', handleMouseMove, { passive: true });
+    return () => {
+      window.removeEventListener('mousemove', handleMouseMove);
+    };
+  }, [testActive, testComplete]);
+
+  useEffect(() => {
+    if (typeof document === 'undefined') {
+      return;
+    }
+    if (focusDimmed && testActive && !testComplete) {
+      document.documentElement.dataset.typingFocus = 'true';
+    } else {
+      delete document.documentElement.dataset.typingFocus;
+    }
+    return () => {
+      delete document.documentElement.dataset.typingFocus;
+    };
+  }, [focusDimmed, testActive, testComplete]);
+
   const commitTypingValue = (rawValue: string, previousValue: string) => {
     const normalizedValue = normalizeTypingInput(rawValue);
     const currentWord = normalizeTypingInput(wordsToType[currentWordIndex] ?? '');
@@ -778,10 +834,12 @@ const TypingTest: React.FC<TypingTestProps> = ({ initialSession = null }) => {
     const isStarting = !testActive && !testComplete;
     if (isStarting) {
       setTestActive(true);
+      setOverlayVisible(false);
       testStartTimeRef.current = Date.now();
       keystrokesRef.current = [];
       wordsTypedRef.current = [];
     }
+    markTypingPulse();
 
     if (testActive || isStarting) {
       const committedKeystrokes = extractCommittedKeystrokes(
@@ -893,10 +951,12 @@ const TypingTest: React.FC<TypingTestProps> = ({ initialSession = null }) => {
     if (isComposingRef.current || nativeEvent?.isComposing) {
       if (!testActive && !testComplete) {
         setTestActive(true);
+        setOverlayVisible(false);
         testStartTimeRef.current = Date.now();
         keystrokesRef.current = [];
         wordsTypedRef.current = [];
       }
+      markTypingPulse();
       setCurrentInput(value);
       return;
     }
@@ -1113,6 +1173,7 @@ const TypingTest: React.FC<TypingTestProps> = ({ initialSession = null }) => {
         languageLabel={activeLanguageLabel}
         onToggleLanguage={handleToggleLanguage}
         onReset={handleReset}
+        onConfigApplied={focusTypingInput}
         disabled={isLoadingWords}
         onChange={handleCustomizationChange}
       />
@@ -1138,6 +1199,7 @@ const TypingTest: React.FC<TypingTestProps> = ({ initialSession = null }) => {
             wordPoolError={wordPoolError}
             caretStyle={appSettings.caretStyle}
             fontSize={appSettings.fontSize}
+            pauseCaretBlink={isCaretSteady}
             onContainerClick={handleContainerClick}
           />
           <HiddenInput
@@ -1149,7 +1211,7 @@ const TypingTest: React.FC<TypingTestProps> = ({ initialSession = null }) => {
             onCompositionStart={handleCompositionStart}
             onCompositionEnd={handleCompositionEnd}
           />
-          <div className="flex flex-col items-center gap-2 pt-1 text-center">
+          <div className="wr-focus-dim flex flex-col items-center gap-2 pt-1 text-center">
             <p className="hidden sm:flex items-center justify-center gap-2 text-xs text-zinc-400">
               <span>
                 <kbd className="rounded border border-zinc-700 bg-zinc-800/80 px-1.5 py-0.5 font-mono text-[11px] text-zinc-200">

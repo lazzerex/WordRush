@@ -265,6 +265,19 @@ dialog::backdrop {
   will-change: transform;
 }
 
+.wr-focus-dim {
+  transition: opacity 220ms var(--ease-smooth);
+}
+
+html[data-typing-focus='true'] .wr-focus-dim {
+  opacity: 0.15;
+}
+
+html[data-typing-focus='true'] .wr-focus-dim:hover,
+html[data-typing-focus='true'] .wr-focus-dim:focus-within {
+  opacity: 1;
+}
+
 .animate-shake {
   animation: shake 0.2s ease-in-out;
 }

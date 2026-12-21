@@ -194,7 +194,7 @@ export default function Navigation() {
   return (
     <nav
       aria-label="Primary navigation"
-      className="fixed top-0 left-0 right-0 z-50 bg-zinc-900/90 backdrop-blur-md border-b border-zinc-800 wr-elevated wr-border"
+      className="wr-focus-dim fixed top-0 left-0 right-0 z-50 bg-zinc-900/90 backdrop-blur-md border-b border-zinc-800 wr-elevated wr-border"
     >
       <div className="max-w-7xl mx-auto px-3 sm:px-6 py-3 sm:py-4">
         <div className="flex items-center justify-between gap-2">

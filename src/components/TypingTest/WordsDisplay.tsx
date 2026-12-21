@@ -23,6 +23,7 @@ interface WordsDisplayProps {
   wordPoolError: string | null;
   caretStyle?: CaretStyle;
   fontSize?: TypingFontSize;
+  pauseCaretBlink?: boolean;
   onContainerClick: () => void;
 }
 
@@ -38,6 +39,7 @@ export const WordsDisplay: React.FC<WordsDisplayProps> = ({
   wordPoolError,
   caretStyle = 'line',
   fontSize = 'md',
+  pauseCaretBlink = false,
   onContainerClick,
 }) => {
   const viewportRef = useRef<HTMLDivElement>(null);
@@ -152,7 +154,9 @@ export const WordsDisplay: React.FC<WordsDisplayProps> = ({
           ) : (
             <div
               ref={wordsContainerRef}
-              className="relative transition-transform duration-150 ease-out"
+              className={`relative transition-[transform,opacity] duration-150 ease-out ${
+                !testActive && overlayVisible ? 'opacity-60' : 'opacity-100'
+              }`}
               style={{ transform: `translateY(-${translateY}px)` }}
             >
               {wordsToType.map((word, index) => (
@@ -169,6 +173,7 @@ export const WordsDisplay: React.FC<WordsDisplayProps> = ({
                     currentInput={currentInput}
                     wordStatus={wordStatus[index] ?? 'pending'}
                     caretStyle={caretStyle}
+                    pauseCaretBlink={pauseCaretBlink}
                   />
                 </span>
               ))}

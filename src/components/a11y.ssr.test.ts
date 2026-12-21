@@ -54,6 +54,7 @@ import Navigation from './Navigation';
 import OfflineBanner from './OfflineBanner';
 import { TestConfigBar } from './TypingTest/TestConfigBar';
 import { TestTimer } from './TypingTest/TestTimer';
+import { Word } from './TypingTest/Word';
 import Modal from './ui/Modal';
 
 function assertEveryButtonHasAccessibleName(html: string) {
@@ -301,6 +302,32 @@ describe('SSR accessibility invariants', () => {
     expect(wordsTimerHtml).toContain('words completed');
     expect(wordsTimerHtml).toContain('7');
     expect(wordsTimerHtml).toContain('/ 25');
+
+    const activeWordHtml = renderToStaticMarkup(
+      React.createElement(Word, {
+        word: 'rush',
+        index: 0,
+        currentWordIndex: 0,
+        currentInput: 'rushx',
+        wordStatus: 'pending',
+        pauseCaretBlink: true,
+      })
+    );
+    expect(activeWordHtml).not.toContain('animate-shake');
+    expect(activeWordHtml).not.toContain('bg-zinc-700/70');
+    expect(activeWordHtml).not.toContain('animate-caret');
+
+    const idleWordHtml = renderToStaticMarkup(
+      React.createElement(Word, {
+        word: 'rush',
+        index: 0,
+        currentWordIndex: 0,
+        currentInput: 'r',
+        wordStatus: 'pending',
+        pauseCaretBlink: false,
+      })
+    );
+    expect(idleWordHtml).toContain('animate-caret');
   });
 
   it('renders SettingsClient with one h1, main landmark, and labeled setting controls', () => {

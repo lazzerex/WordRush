@@ -14,6 +14,7 @@ interface WordProps {
   currentInput: string;
   wordStatus: WordStatus;
   caretStyle?: CaretStyle;
+  pauseCaretBlink?: boolean;
 }
 
 const WordComponent: React.FC<WordProps> = ({
@@ -23,6 +24,7 @@ const WordComponent: React.FC<WordProps> = ({
   currentInput,
   wordStatus,
   caretStyle = 'line',
+  pauseCaretBlink = false,
 }) => {
   const isCurrentWord = index === currentWordIndex;
   const isPastWord = index < currentWordIndex;
@@ -50,30 +52,29 @@ const WordComponent: React.FC<WordProps> = ({
           {normalizedWord.split('').map((char, charIndex) => {
             const typedChar = normalizedInput[charIndex];
             let className = 'wr-text-tertiary transition-colors duration-150';
-            let highlightClass = '';
 
             if (typedChar !== undefined) {
               className = typedChar === char ? 'wr-text-primary' : 'text-red-400';
-            } else if (charIndex === normalizedInput.length) {
-              highlightClass = 'bg-zinc-700/70 rounded-sm outline outline-1 outline-zinc-600/60';
             }
 
             return (
-              <span key={charIndex} className={`${className} ${highlightClass}`}>
+              <span key={charIndex} className={className}>
                 {char}
               </span>
             );
           })}
 
           {normalizedInput.length > normalizedWord.length && (
-            <span className="text-red-400 animate-shake">
+            <span className="text-red-400 underline decoration-red-400/70 underline-offset-4">
               {normalizedInput.slice(normalizedWord.length)}
             </span>
           )}
 
           {caretStyle === 'line' && (
             <span
-              className="pointer-events-none absolute left-0 top-1/2 w-[2px] h-[1.3em] bg-yellow-400 rounded animate-caret wr-caret"
+              className={`pointer-events-none absolute left-0 top-1/2 w-[2px] h-[1.3em] bg-yellow-400 rounded wr-caret ${
+                pauseCaretBlink ? '' : 'animate-caret'
+              }`}
               style={{
                 transform: `translate3d(calc(${cursorPositionCh}ch - 1px), -50%, 0)`,
               }}
@@ -81,7 +82,9 @@ const WordComponent: React.FC<WordProps> = ({
           )}
           {caretStyle === 'block' && (
             <span
-              className="pointer-events-none absolute left-0 top-1/2 w-[1ch] h-[1.3em] bg-yellow-400/35 border border-yellow-400 rounded-sm animate-caret wr-caret"
+              className={`pointer-events-none absolute left-0 top-1/2 w-[1ch] h-[1.3em] bg-yellow-400/35 border border-yellow-400 rounded-sm wr-caret ${
+                pauseCaretBlink ? '' : 'animate-caret'
+              }`}
               style={{
                 transform: `translate3d(${cursorPositionCh}ch, -50%, 0)`,
               }}
@@ -89,7 +92,9 @@ const WordComponent: React.FC<WordProps> = ({
           )}
           {caretStyle === 'underline' && (
             <span
-              className="pointer-events-none absolute left-0 bottom-0 w-[1ch] h-[3px] bg-yellow-400 rounded animate-caret wr-caret"
+              className={`pointer-events-none absolute left-0 bottom-0 w-[1ch] h-[3px] bg-yellow-400 rounded wr-caret ${
+                pauseCaretBlink ? '' : 'animate-caret'
+              }`}
               style={{
                 transform: `translate3d(${cursorPositionCh}ch, 0, 0)`,
               }}
@@ -121,7 +126,8 @@ const areWordPropsEqual = (prev: WordProps, next: WordProps): boolean => {
     prevIsCurrent !== nextIsCurrent ||
     prevIsPast !== nextIsPast ||
     prev.wordStatus !== next.wordStatus ||
-    prev.caretStyle !== next.caretStyle
+    prev.caretStyle !== next.caretStyle ||
+    prev.pauseCaretBlink !== next.pauseCaretBlink
   ) {
     return false;
   }
