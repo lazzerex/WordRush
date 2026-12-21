@@ -69,6 +69,61 @@ export const calculateElapsedStats = (
   return { wpm, accuracy };
 };
 
+export const calculateRawWpm = (
+  correctChars: number,
+  incorrectChars: number,
+  elapsedMs: number,
+  netWpm: number
+): number => {
+  const totalChars = Math.max(0, correctChars + incorrectChars);
+  if (totalChars === 0) {
+    return Math.max(0, netWpm);
+  }
+  const safeSeconds =
+    Number.isFinite(elapsedMs) && elapsedMs > 0 ? Math.max(1, elapsedMs / 1000) : 1;
+  const computed = Math.round(totalChars / 5 / (safeSeconds / 60));
+  return Math.max(netWpm, computed);
+};
+
+export const calculateWpmConsistency = (
+  wpmHistory: WpmBucket[] | undefined,
+  fallbackAccuracy: number
+): number => {
+  if (!wpmHistory || wpmHistory.length < 2) {
+    return Math.round(Math.max(0, Math.min(100, fallbackAccuracy)));
+  }
+  const values = wpmHistory.map((bucket) => bucket.wpm).filter((value) => Number.isFinite(value));
+  if (values.length < 2) {
+    return Math.round(Math.max(0, Math.min(100, fallbackAccuracy)));
+  }
+  const mean = values.reduce((sum, value) => sum + value, 0) / values.length;
+  if (mean <= 0) {
+    return Math.round(Math.max(0, Math.min(100, fallbackAccuracy)));
+  }
+  const variance = values.reduce((sum, value) => sum + (value - mean) ** 2, 0) / values.length;
+  const stdDev = Math.sqrt(variance);
+  const cv = stdDev / mean;
+  return Math.round(Math.max(0, Math.min(100, (1 - cv) * 100)));
+};
+
+export const formatResultModeLabel = (params: {
+  mode: 'time' | 'words' | 'custom';
+  duration: number;
+  practiceModeLabel?: string;
+  isPracticeMode?: boolean;
+}): string => {
+  if (params.isPracticeMode && params.practiceModeLabel) {
+    return params.practiceModeLabel;
+  }
+  if (params.mode === 'words') {
+    return 'Words mode';
+  }
+  if (params.mode === 'custom') {
+    return 'Custom text';
+  }
+  return `Time ${params.duration}s`;
+};
+
 export const isFinalWordComplete = (typedValue: string, expectedWord: string): boolean => {
   const expected = normalizeTypingInput(expectedWord);
   if (!expected) {

@@ -2,8 +2,11 @@ import { describe, expect, it } from 'vitest';
 import {
   buildWpmProgression,
   calculateElapsedStats,
+  calculateRawWpm,
   calculateStats,
+  calculateWpmConsistency,
   extractCommittedKeystrokes,
+  formatResultModeLabel,
   generateRandomWords,
   isFinalWordComplete,
   isPrefetchedSessionUsable,
@@ -40,6 +43,44 @@ describe('calculateElapsedStats and isFinalWordComplete', () => {
     expect(calculateElapsedStats(50, 0, 10)).toEqual({ wpm: 60, accuracy: 100 });
     expect(calculateElapsedStats(25, 5, 2)).toEqual({ wpm: 150, accuracy: 83 });
     expect(calculateElapsedStats(0, 0, 0)).toEqual({ wpm: 0, accuracy: 100 });
+  });
+
+  it('computes raw WPM >= net WPM, WPM-variance consistency, and accurate mode labels', () => {
+    expect(calculateRawWpm(50, 10, 10_000, 60)).toBe(72);
+    expect(calculateRawWpm(50, 0, 10_200, 62)).toBe(62);
+    expect(calculateRawWpm(0, 0, 5_000, 0)).toBe(0);
+
+    expect(
+      calculateWpmConsistency(
+        [
+          { time: 1, wpm: 80, raw: 82, errors: 0 },
+          { time: 2, wpm: 80, raw: 82, errors: 0 },
+          { time: 3, wpm: 80, raw: 82, errors: 0 },
+        ],
+        95
+      )
+    ).toBe(100);
+    expect(
+      calculateWpmConsistency(
+        [
+          { time: 1, wpm: 40, raw: 40, errors: 0 },
+          { time: 2, wpm: 120, raw: 120, errors: 0 },
+        ],
+        100
+      )
+    ).toBe(50);
+    expect(calculateWpmConsistency([], 94)).toBe(94);
+
+    expect(formatResultModeLabel({ mode: 'time', duration: 30 })).toBe('Time 30s');
+    expect(
+      formatResultModeLabel({
+        mode: 'words',
+        duration: 12,
+        isPracticeMode: true,
+        practiceModeLabel: '25 words · Punctuation',
+      })
+    ).toBe('25 words · Punctuation');
+    expect(formatResultModeLabel({ mode: 'custom', duration: 8 })).toBe('Custom text');
   });
 
   it('detects exact completion of the final word with NFC normalization', () => {

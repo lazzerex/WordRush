@@ -59,6 +59,33 @@ const TestResults = dynamic(
   }
 );
 
+const PERSONAL_BESTS_STORAGE_KEY = 'wordrush.personal-bests.v1';
+
+function checkAndUpdateLocalPersonalBest(duration: number, wpm: number): boolean {
+  if (typeof window === 'undefined' || wpm <= 0) {
+    return false;
+  }
+  try {
+    const raw = window.localStorage.getItem(PERSONAL_BESTS_STORAGE_KEY);
+    const parsed = raw ? (JSON.parse(raw) as Record<string, number>) : {};
+    const key = String(duration);
+    const previous = typeof parsed[key] === 'number' ? parsed[key] : null;
+    if (previous === null) {
+      parsed[key] = wpm;
+      window.localStorage.setItem(PERSONAL_BESTS_STORAGE_KEY, JSON.stringify(parsed));
+      return false;
+    }
+    if (wpm > previous) {
+      parsed[key] = wpm;
+      window.localStorage.setItem(PERSONAL_BESTS_STORAGE_KEY, JSON.stringify(parsed));
+      return true;
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
 const SUPPORTED_LANGUAGES = [
   { code: 'en', label: 'English' },
   { code: 'vi', label: 'Tiếng Việt' },
@@ -84,6 +111,8 @@ const TypingTest: React.FC<TypingTestProps> = ({ initialSession = null }) => {
     hasInitialSession ? (initialSession?.wordList ?? []) : []
   );
   const [currentWordIndex, setCurrentWordIndex] = useState<number>(0);
+  const [completedElapsedMs, setCompletedElapsedMs] = useState<number>(30_000);
+  const [isNewPersonalBest, setIsNewPersonalBest] = useState<boolean>(false);
   const [focusDimmed, setFocusDimmed] = useState<boolean>(false);
   const [isCaretSteady, setIsCaretSteady] = useState<boolean>(false);
   const caretSteadyTimerRef = useRef<number | null>(null);
@@ -737,12 +766,17 @@ const TypingTest: React.FC<TypingTestProps> = ({ initialSession = null }) => {
       setWpm(stats.wpm);
       setAccuracy(stats.accuracy);
       setCompletedDuration(selectedDuration);
+      setCompletedElapsedMs(selectedDuration * 1000);
+      setIsNewPersonalBest(
+        !isPracticeMode && checkAndUpdateLocalPersonalBest(selectedDuration, stats.wpm)
+      );
       setWpmHistory(
         buildWpmProgression(keystrokesRef.current, testStartTimeRef.current, selectedDuration)
       );
     } else {
-      const elapsedExact =
-        testStartTimeRef.current > 0 ? (Date.now() - testStartTimeRef.current) / 1000 : 1;
+      const elapsedMsExact =
+        testStartTimeRef.current > 0 ? Math.max(1000, Date.now() - testStartTimeRef.current) : 1000;
+      const elapsedExact = elapsedMsExact / 1000;
       const chartSeconds = Math.max(1, Math.round(elapsedExact));
       const stats = calculateElapsedStats(
         correctCharsRef.current,
@@ -752,6 +786,8 @@ const TypingTest: React.FC<TypingTestProps> = ({ initialSession = null }) => {
       setWpm(stats.wpm);
       setAccuracy(stats.accuracy);
       setCompletedDuration(chartSeconds);
+      setCompletedElapsedMs(elapsedMsExact);
+      setIsNewPersonalBest(false);
       setWpmHistory(
         buildWpmProgression(keystrokesRef.current, testStartTimeRef.current, chartSeconds)
       );
@@ -1052,7 +1088,7 @@ const TypingTest: React.FC<TypingTestProps> = ({ initialSession = null }) => {
 
       if (action === 'arm-restart') {
         tabArmedAtRef.current = Date.now();
-        if (isTypingFocused && testActive) {
+        if ((isTypingFocused && testActive) || testComplete) {
           e.preventDefault();
         }
         return;
@@ -1076,7 +1112,7 @@ const TypingTest: React.FC<TypingTestProps> = ({ initialSession = null }) => {
     return () => {
       window.removeEventListener('keydown', handleShortcutKeyDown);
     };
-  }, [testActive]);
+  }, [testActive, testComplete]);
 
   // Change duration
   const handleDurationChange = (duration: DurationOption) => {
@@ -1165,18 +1201,20 @@ const TypingTest: React.FC<TypingTestProps> = ({ initialSession = null }) => {
 
   return (
     <div className="max-w-6xl mx-auto">
-      <TestConfigBar
-        config={customization}
-        selectedDuration={selectedDuration}
-        onDurationChange={handleDurationChange}
-        selectedLanguage={selectedLanguage}
-        languageLabel={activeLanguageLabel}
-        onToggleLanguage={handleToggleLanguage}
-        onReset={handleReset}
-        onConfigApplied={focusTypingInput}
-        disabled={isLoadingWords}
-        onChange={handleCustomizationChange}
-      />
+      {!testComplete && (
+        <TestConfigBar
+          config={customization}
+          selectedDuration={selectedDuration}
+          onDurationChange={handleDurationChange}
+          selectedLanguage={selectedLanguage}
+          languageLabel={activeLanguageLabel}
+          onToggleLanguage={handleToggleLanguage}
+          onReset={handleReset}
+          onConfigApplied={focusTypingInput}
+          disabled={isLoadingWords}
+          onChange={handleCustomizationChange}
+        />
+      )}
 
       {/* Main Typing Area or Results */}
       {!testComplete ? (
@@ -1243,6 +1281,9 @@ const TypingTest: React.FC<TypingTestProps> = ({ initialSession = null }) => {
           correctChars={correctChars}
           incorrectChars={incorrectChars}
           duration={completedDuration}
+          elapsedMs={completedElapsedMs}
+          mode={customization.mode}
+          isNewPersonalBest={isNewPersonalBest}
           wpmHistory={wpmHistory}
           coinsEarned={coinsEarned}
           isGuest={isGuestResult}
