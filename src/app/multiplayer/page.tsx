@@ -3,10 +3,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import AppLink from '@/components/AppLink';
 import {
-  Users,
-  Plus,
-  Search,
-  Clock,
   Trophy,
   Zap,
   Loader2,
@@ -28,11 +24,8 @@ import { useAnimatedNumber } from '@/hooks/useAnimatedNumber';
 import { useSupabase } from '@/components/SupabaseProvider';
 import { createMultiplayerService } from '@/services/multiplayerService';
 
-type TabType = 'find-match' | 'create-room';
-
 export default function MultiplayerPage() {
   const { supabase } = useSupabase();
-  const [activeTab, setActiveTab] = useState<TabType>('find-match');
   const [refreshTrigger, setRefreshTrigger] = useState(0);
   const [forfeitNotice, setForfeitNotice] = useState<string | null>(null);
   const checkedForfeitRef = useRef(false);
@@ -258,255 +251,177 @@ export default function MultiplayerPage() {
         </div>
       )}
 
-      <main className="pt-24 pb-12 px-4">
+      <main className="pt-24 pb-20 sm:pb-12 px-4">
         <div className="max-w-4xl mx-auto">
-          <div className="text-center mb-8">
-            <div className="inline-flex items-center justify-center w-14 h-14 bg-yellow-500/15 rounded-xl mb-4 border border-yellow-500/30">
-              <Users className="w-7 h-7 text-yellow-500" aria-hidden="true" />
+          <div className="mb-6 flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-widest text-yellow-400 wr-accent">
+                Ranked 1v1
+              </p>
+              <h1 className="mt-1 text-3xl sm:text-4xl font-bold text-zinc-100">Multiplayer</h1>
+              <p className="mt-1 text-sm text-zinc-400">
+                Challenge opponents in 30-second head-to-head typing duels.
+              </p>
             </div>
-            <h1 className="text-3xl sm:text-4xl font-bold text-zinc-100 mb-2">Multiplayer</h1>
-            <p className="text-sm sm:text-base text-zinc-400">
-              Challenge worthy opponents in ranked 1v1 typing duels
-            </p>
+            <span className="self-start sm:self-auto rounded-full border border-zinc-700/70 bg-zinc-800/60 px-3 py-1 text-xs font-medium text-zinc-400">
+              Private rooms coming soon
+            </span>
           </div>
 
-          <div
-            role="tablist"
-            aria-label="Multiplayer modes"
-            className="flex gap-2 mb-6 p-1.5 bg-zinc-800/60 rounded-xl border border-zinc-700/60"
-          >
-            <button
-              type="button"
-              role="tab"
-              id="tab-find-match"
-              aria-selected={activeTab === 'find-match'}
-              aria-controls="panel-find-match"
-              onClick={() => setActiveTab('find-match')}
-              className={`flex-1 flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg text-sm font-semibold transition-colors duration-150 ${
-                activeTab === 'find-match'
-                  ? 'bg-yellow-500 text-zinc-950 wr-accent-bg'
-                  : 'text-zinc-300 hover:text-zinc-100 hover:bg-zinc-700/50'
-              }`}
-            >
-              <Search className="w-4 h-4" aria-hidden="true" />
-              <span>Find Match</span>
-            </button>
-            <button
-              type="button"
-              role="tab"
-              id="tab-create-room"
-              aria-selected={activeTab === 'create-room'}
-              aria-controls="panel-create-room"
-              onClick={() => setActiveTab('create-room')}
-              className={`flex-1 flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg text-sm font-semibold transition-colors duration-150 ${
-                activeTab === 'create-room'
-                  ? 'bg-yellow-500 text-zinc-950 wr-accent-bg'
-                  : 'text-zinc-300 hover:text-zinc-100 hover:bg-zinc-700/50'
-              }`}
-            >
-              <Plus className="w-4 h-4" aria-hidden="true" />
-              <span>Create Room</span>
-            </button>
-          </div>
-
-          <div className="bg-zinc-800/50 rounded-xl border border-zinc-700/60 p-6 sm:p-8 wr-surface">
-            {activeTab === 'find-match' && (
-              <div role="tabpanel" id="panel-find-match" aria-labelledby="tab-find-match">
-                {isLoggedOut ? (
-                  <div className="py-10 text-center max-w-md mx-auto space-y-5">
-                    <div className="inline-flex items-center justify-center w-14 h-14 bg-yellow-500/15 border border-yellow-500/30 rounded-xl">
-                      <Sword className="w-7 h-7 text-yellow-500" aria-hidden="true" />
-                    </div>
-                    <div className="space-y-2">
-                      <h2 className="text-2xl font-bold text-zinc-100">
-                        Sign in to play ranked 1v1
-                      </h2>
-                      <p className="text-sm text-zinc-400">
-                        Multiplayer tracks your ELO rating, win-loss record, and match history. Sign
-                        in to enter the matchmaking queue.
-                      </p>
-                    </div>
-                    <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-1">
-                      <AppLink
-                        href="/login?returnTo=/multiplayer"
-                        loadingMessage="Loading login…"
-                        className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-2.5 bg-yellow-500 hover:bg-yellow-400 text-zinc-950 rounded-lg font-semibold text-sm transition-colors duration-150 wr-accent-bg"
-                      >
-                        <LogIn className="w-4 h-4" aria-hidden="true" />
-                        <span>Sign in to play</span>
-                      </AppLink>
-                      <AppLink
-                        href="/register?returnTo=/multiplayer"
-                        loadingMessage="Preparing signup…"
-                        className="w-full sm:w-auto inline-flex items-center justify-center px-6 py-2.5 bg-zinc-900/70 hover:bg-zinc-800 border border-zinc-700 text-zinc-100 rounded-lg font-medium text-sm transition-colors duration-150"
-                      >
-                        Create account
-                      </AppLink>
-                    </div>
-                  </div>
-                ) : (
-                  <div>
-                    <div className="text-center mb-8">
-                      <div className="inline-flex items-center justify-center w-12 h-12 bg-yellow-500/15 border border-yellow-500/30 rounded-xl mb-3">
-                        <Sword className="w-6 h-6 text-yellow-500" aria-hidden="true" />
-                      </div>
-                      <h2 className="text-2xl font-bold text-zinc-100 mb-1">Find a Match</h2>
-                      <p className="text-sm text-zinc-400">
-                        Get matched with players of similar ELO rating
-                      </p>
-                    </div>
-
-                    <div className="mb-6">
-                      <div className="p-5 sm:p-6 bg-yellow-500/5 rounded-xl border border-yellow-500/30">
-                        <div className="flex flex-col md:flex-row md:items-center gap-5">
-                          <div className="p-3.5 bg-yellow-500/15 rounded-xl self-start">
-                            <Zap className="w-7 h-7 text-yellow-500" aria-hidden="true" />
-                          </div>
-                          <div className="flex-1 space-y-2">
-                            <h3 className="text-xl sm:text-2xl font-bold text-zinc-100">
-                              Ranked Match
-                            </h3>
-                            <p className="text-sm text-zinc-400">
-                              30s head-to-head run • ELO-based matchmaking
-                            </p>
-                            <div className="flex flex-wrap gap-2 text-xs">
-                              <span className="px-2.5 py-1 bg-yellow-500/15 rounded-full text-yellow-300 font-medium">
-                                Competitive
-                              </span>
-                              <span className="px-2.5 py-1 bg-zinc-800 border border-zinc-700 rounded-full text-zinc-300">
-                                1v1 duel
-                              </span>
-                            </div>
-                          </div>
-                          <div className="flex flex-col items-stretch md:items-center gap-2">
-                            <button
-                              type="button"
-                              onClick={startQueue}
-                              disabled={isQueueing || isQueued}
-                              className="px-6 py-3 bg-yellow-500 text-zinc-950 rounded-lg font-semibold text-base hover:bg-yellow-400 transition-colors duration-150 disabled:opacity-60 disabled:cursor-not-allowed wr-accent-bg"
-                            >
-                              {isQueueing ? (
-                                <span className="flex items-center justify-center gap-2">
-                                  <Loader2 className="animate-spin w-4 h-4" aria-hidden="true" />
-                                  Matching…
-                                </span>
-                              ) : isQueued ? (
-                                'Searching…'
-                              ) : (
-                                'Find Match'
-                              )}
-                            </button>
-                            {isQueued && (
-                              <button
-                                type="button"
-                                onClick={cancelQueue}
-                                className="text-xs text-zinc-300 hover:text-zinc-100 py-1"
-                              >
-                                Cancel
-                              </button>
-                            )}
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-
-                    {forfeitNotice && (
-                      <div
-                        role="alert"
-                        className="mb-6 flex items-center justify-between gap-3 p-4 bg-red-500/10 border border-red-500/30 text-sm text-red-300 rounded-xl"
-                      >
-                        <span>{forfeitNotice}</span>
-                        <button
-                          type="button"
-                          onClick={() => setForfeitNotice(null)}
-                          aria-label="Dismiss forfeit notice"
-                          className="p-1 rounded-lg text-red-300 hover:bg-red-500/20 hover:text-red-100 transition-colors duration-150"
-                        >
-                          <X className="w-4 h-4" aria-hidden="true" />
-                        </button>
-                      </div>
-                    )}
-
-                    {error && (
-                      <div
-                        role="alert"
-                        className="mb-6 p-4 bg-red-500/10 border border-red-500/30 text-sm text-red-300 rounded-xl"
-                      >
-                        {error}
-                      </div>
-                    )}
-
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 p-5 bg-zinc-900/50 rounded-xl border border-zinc-700/50 tabular-nums">
-                      <StatBlock label="ELO Rating" accent="text-yellow-500">
-                        <div className="flex items-center justify-center gap-1.5">
-                          <span className={eloValueClass}>{eloValue}</span>
-                          {eloTrend === 'up' && (
-                            <TrendingUp className="w-4 h-4 text-green-400" aria-hidden="true" />
-                          )}
-                          {eloTrend === 'down' && (
-                            <TrendingDown className="w-4 h-4 text-red-400" aria-hidden="true" />
-                          )}
-                        </div>
-                      </StatBlock>
-                      <StatBlock label="Wins" value={winsDisplay} accent="text-green-400" />
-                      <StatBlock label="Losses" value={lossesDisplay} accent="text-red-400" />
-                      <StatBlock label="Win Rate" value={winRateDisplay} />
-                    </div>
-
-                    {rankedStatsError && (
-                      <p role="alert" className="mt-3 text-sm text-red-400">
-                        {rankedStatsError}
-                      </p>
-                    )}
-
-                    <div className="mt-6 p-4 bg-zinc-900/50 border border-zinc-700/50 rounded-xl">
-                      <div className="flex items-start gap-3">
-                        <Trophy
-                          className="w-5 h-5 text-yellow-500 mt-0.5 flex-shrink-0"
-                          aria-hidden="true"
-                        />
-                        <div>
-                          <h4 className="text-sm font-semibold text-zinc-100 mb-1">
-                            ELO Rating System
-                          </h4>
-                          <p className="text-xs text-zinc-400 leading-relaxed">
-                            Your skill rating adjusts based on match performance. Win against
-                            higher-rated players to gain more ELO. Starting rating is 1000.
-                          </p>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                )}
+          <div className="min-h-[360px] bg-zinc-800/50 rounded-xl border border-zinc-700/60 p-6 sm:p-8 wr-surface flex flex-col justify-center">
+            {rankedStatsLoading && !userId ? (
+              <div className="py-10 max-w-md mx-auto w-full space-y-4 animate-pulse">
+                <div className="h-12 w-12 mx-auto rounded-xl bg-zinc-700/60" />
+                <div className="h-7 w-56 mx-auto rounded bg-zinc-700/60" />
+                <div className="h-4 w-72 mx-auto rounded bg-zinc-700/40" />
+                <div className="flex justify-center gap-3 pt-2">
+                  <div className="h-10 w-36 rounded-lg bg-zinc-700/60" />
+                  <div className="h-10 w-36 rounded-lg bg-zinc-700/40" />
+                </div>
               </div>
-            )}
-
-            {activeTab === 'create-room' && (
-              <div
-                role="tabpanel"
-                id="panel-create-room"
-                aria-labelledby="tab-create-room"
-                className="py-12 text-center max-w-md mx-auto space-y-4"
-              >
-                <div className="inline-flex items-center justify-center w-14 h-14 bg-zinc-900 border border-zinc-700 rounded-xl">
-                  <Clock className="w-7 h-7 text-yellow-500" aria-hidden="true" />
+            ) : isLoggedOut ? (
+              <div className="py-6 text-center max-w-md mx-auto space-y-5">
+                <div className="inline-flex items-center justify-center w-12 h-12 bg-yellow-500/15 border border-yellow-500/30 rounded-xl">
+                  <Sword className="w-6 h-6 text-yellow-500" aria-hidden="true" />
                 </div>
                 <div className="space-y-2">
-                  <h2 className="text-2xl font-bold text-zinc-100">Private Rooms (Coming Soon)</h2>
+                  <h2 className="text-2xl font-bold text-zinc-100">Sign in to play ranked 1v1</h2>
                   <p className="text-sm text-zinc-400">
-                    Custom private rooms with configurable duration and invite links are currently
-                    in development. Use Ranked Match to play 1v1 right now.
+                    Multiplayer tracks your ELO rating, win-loss record, and match history. Sign in
+                    to enter the matchmaking queue.
                   </p>
                 </div>
-                <div className="pt-2">
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab('find-match')}
-                    className="inline-flex items-center gap-2 px-5 py-2.5 bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-zinc-100 rounded-lg text-sm font-medium transition-colors duration-150"
+                <div className="flex flex-col sm:flex-row items-center justify-center gap-3 pt-1">
+                  <AppLink
+                    href="/login?returnTo=/multiplayer"
+                    loadingMessage="Loading login…"
+                    className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-2.5 bg-yellow-500 hover:bg-yellow-400 text-zinc-950 rounded-lg font-semibold text-sm transition-colors duration-150 wr-accent-bg"
                   >
-                    <Search className="w-4 h-4" aria-hidden="true" />
-                    Go to Find Match
-                  </button>
+                    <LogIn className="w-4 h-4" aria-hidden="true" />
+                    <span>Sign in to play</span>
+                  </AppLink>
+                  <AppLink
+                    href="/register?returnTo=/multiplayer"
+                    loadingMessage="Preparing signup…"
+                    className="w-full sm:w-auto inline-flex items-center justify-center px-6 py-2.5 bg-zinc-900/70 hover:bg-zinc-800 border border-zinc-700 text-zinc-100 rounded-lg font-medium text-sm transition-colors duration-150"
+                  >
+                    Create account
+                  </AppLink>
+                </div>
+              </div>
+            ) : (
+              <div>
+                <div className="mb-6">
+                  <div className="p-5 sm:p-6 bg-yellow-500/5 rounded-xl border border-yellow-500/30">
+                    <div className="flex flex-col md:flex-row md:items-center gap-5">
+                      <div className="p-3 bg-yellow-500/15 rounded-xl self-start">
+                        <Zap className="w-6 h-6 text-yellow-500" aria-hidden="true" />
+                      </div>
+                      <div className="flex-1 space-y-1.5">
+                        <h2 className="text-xl sm:text-2xl font-bold text-zinc-100">
+                          Ranked Match
+                        </h2>
+                        <p className="text-sm text-zinc-400">
+                          30s head-to-head run · ELO-based matchmaking
+                        </p>
+                      </div>
+                      <div className="flex flex-col items-stretch md:items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={startQueue}
+                          disabled={isQueueing || isQueued}
+                          className="px-6 py-3 bg-yellow-500 text-zinc-950 rounded-lg font-semibold text-base hover:bg-yellow-400 transition-colors duration-150 disabled:opacity-60 disabled:cursor-not-allowed wr-accent-bg"
+                        >
+                          {isQueueing ? (
+                            <span className="flex items-center justify-center gap-2">
+                              <Loader2 className="animate-spin w-4 h-4" aria-hidden="true" />
+                              Matching…
+                            </span>
+                          ) : isQueued ? (
+                            'Searching…'
+                          ) : (
+                            'Find Match'
+                          )}
+                        </button>
+                        {isQueued && (
+                          <button
+                            type="button"
+                            onClick={cancelQueue}
+                            className="text-xs text-zinc-300 hover:text-zinc-100 py-1"
+                          >
+                            Cancel
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {forfeitNotice && (
+                  <div
+                    role="alert"
+                    className="mb-6 flex items-center justify-between gap-3 p-4 bg-red-500/10 border border-red-500/30 text-sm text-red-300 rounded-xl"
+                  >
+                    <span>{forfeitNotice}</span>
+                    <button
+                      type="button"
+                      onClick={() => setForfeitNotice(null)}
+                      aria-label="Dismiss forfeit notice"
+                      className="p-1 rounded-lg text-red-300 hover:bg-red-500/20 hover:text-red-100 transition-colors duration-150"
+                    >
+                      <X className="w-4 h-4" aria-hidden="true" />
+                    </button>
+                  </div>
+                )}
+
+                {error && (
+                  <div
+                    role="alert"
+                    className="mb-6 p-4 bg-red-500/10 border border-red-500/30 text-sm text-red-300 rounded-xl"
+                  >
+                    {error}
+                  </div>
+                )}
+
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 p-5 bg-zinc-900/50 rounded-xl border border-zinc-700/50 tabular-nums">
+                  <StatBlock label="ELO Rating" accent="text-yellow-500">
+                    <div className="flex items-center justify-center gap-1.5">
+                      <span className={eloValueClass}>{eloValue}</span>
+                      {eloTrend === 'up' && (
+                        <TrendingUp className="w-4 h-4 text-green-400" aria-hidden="true" />
+                      )}
+                      {eloTrend === 'down' && (
+                        <TrendingDown className="w-4 h-4 text-red-400" aria-hidden="true" />
+                      )}
+                    </div>
+                  </StatBlock>
+                  <StatBlock label="Wins" value={winsDisplay} accent="text-green-400" />
+                  <StatBlock label="Losses" value={lossesDisplay} accent="text-red-400" />
+                  <StatBlock label="Win Rate" value={winRateDisplay} />
+                </div>
+
+                {rankedStatsError && (
+                  <p role="alert" className="mt-3 text-sm text-red-400">
+                    {rankedStatsError}
+                  </p>
+                )}
+
+                <div className="mt-6 p-4 bg-zinc-900/50 border border-zinc-700/50 rounded-xl">
+                  <div className="flex items-start gap-3">
+                    <Trophy
+                      className="w-5 h-5 text-yellow-500 mt-0.5 flex-shrink-0"
+                      aria-hidden="true"
+                    />
+                    <div>
+                      <h3 className="text-sm font-semibold text-zinc-100 mb-1">
+                        ELO Rating System
+                      </h3>
+                      <p className="text-xs text-zinc-400 leading-relaxed">
+                        Your skill rating adjusts based on match performance. Win against
+                        higher-rated players to gain more ELO. Starting rating is 1000.
+                      </p>
+                    </div>
+                  </div>
                 </div>
               </div>
             )}

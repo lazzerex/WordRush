@@ -168,7 +168,12 @@ export default function ResultsClient({
               </AppLink>
             </div>
           ) : (
-            <div className="overflow-x-auto">
+            <div
+              role="region"
+              aria-label="Typing results history"
+              tabIndex={0}
+              className="overflow-x-auto"
+            >
               <table className="w-full text-left">
                 <thead className="border-b border-zinc-700/60 bg-zinc-900/40 text-xs font-medium uppercase tracking-wider text-zinc-400">
                   <tr>

@@ -1123,7 +1123,7 @@ const TypingTest: React.FC<TypingTestProps> = ({ initialSession = null }) => {
                   {duration}s
                 </span>
               ),
-              label: `${duration} seconds`,
+              label: `${duration}s duration`,
               active: customization.mode === 'time' && selectedDuration === duration,
               onClick: () => handleDurationChange(duration),
               className:

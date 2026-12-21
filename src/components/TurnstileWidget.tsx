@@ -150,5 +150,20 @@ export default function TurnstileWidget({
     return null;
   }
 
-  return <div ref={containerRef} className={className} />;
+  const wrapperClassName = [
+    theme === 'dark'
+      ? 'inline-flex items-center justify-center rounded-lg border border-zinc-800/80 bg-zinc-950/90 p-1 min-h-[65px] overflow-hidden'
+      : 'inline-flex items-center justify-center rounded-lg overflow-hidden',
+    className,
+  ]
+    .filter(Boolean)
+    .join(' ');
+
+  return (
+    <div
+      ref={containerRef}
+      className={wrapperClassName}
+      style={{ colorScheme: theme === 'light' ? 'light' : 'dark' }}
+    />
+  );
 }

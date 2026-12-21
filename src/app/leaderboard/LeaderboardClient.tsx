@@ -533,7 +533,8 @@ export default function LeaderboardClient({
     return formatRelativeOrUtcDate(dateString, clientNowMs);
   };
 
-  const GRID_COLUMNS = 'grid-cols-[5rem_1fr_9rem_9rem_8rem]';
+  const GRID_COLUMNS =
+    'grid-cols-[3.25rem_minmax(0,1fr)_5.25rem_4.25rem] md:grid-cols-[5rem_minmax(0,1fr)_9rem_9rem_8rem]';
   const pageBounds = getLeaderboardPageBounds(totalCount, currentPage, PAGE_SIZE);
   const liveUpdatesEnabled = realtimeStatus === 'live';
 
@@ -730,26 +731,31 @@ export default function LeaderboardClient({
             </div>
           ) : (
             <div>
-              <div className="overflow-x-auto">
-                <div role="table" aria-label="Leaderboard" className="min-w-[720px]">
+              <div
+                role="region"
+                aria-label="Leaderboard scores"
+                tabIndex={0}
+                className="overflow-x-auto"
+              >
+                <div role="table" aria-label="Leaderboard" className="w-full">
                   <div role="rowgroup">
                     <div
                       role="row"
                       className={`grid ${GRID_COLUMNS} bg-zinc-900/40 text-left text-xs font-medium uppercase tracking-wider text-zinc-400`}
                     >
-                      <div role="columnheader" className="px-6 py-3.5">
+                      <div role="columnheader" className="px-3 py-3 md:px-6 md:py-3.5">
                         Rank
                       </div>
-                      <div role="columnheader" className="px-6 py-3.5">
+                      <div role="columnheader" className="px-3 py-3 md:px-6 md:py-3.5">
                         Player
                       </div>
-                      <div role="columnheader" className="px-6 py-3.5">
+                      <div role="columnheader" className="px-3 py-3 md:px-6 md:py-3.5">
                         WPM
                       </div>
-                      <div role="columnheader" className="px-6 py-3.5">
-                        Accuracy
+                      <div role="columnheader" className="px-3 py-3 md:px-6 md:py-3.5">
+                        Acc
                       </div>
-                      <div role="columnheader" className="px-6 py-3.5">
+                      <div role="columnheader" className="hidden md:block px-6 py-3.5">
                         When
                       </div>
                     </div>
@@ -760,7 +766,7 @@ export default function LeaderboardClient({
                       <div
                         key={entry.id}
                         role="row"
-                        className={`grid ${GRID_COLUMNS} border-b border-zinc-800/80 transition-colors ${
+                        className={`grid ${GRID_COLUMNS} items-center border-b border-zinc-800/80 transition-colors ${
                           rowDeltas[entry.id]?.type === 'insert'
                             ? 'bg-green-500/10'
                             : rowDeltas[entry.id]?.type === 'move'
@@ -775,47 +781,59 @@ export default function LeaderboardClient({
                             : `${ROW_TRANSITION_MS}ms`,
                         }}
                       >
-                        <div role="cell" className="px-6 py-5 text-lg font-semibold tabular-nums">
+                        <div
+                          role="cell"
+                          className="px-3 py-3.5 md:px-6 md:py-5 text-base md:text-lg font-semibold tabular-nums"
+                        >
                           <div
-                            className={`flex items-center gap-3 ${getRankColor(entry.rank || 0)}`}
+                            className={`flex items-center gap-2 md:gap-3 ${getRankColor(entry.rank || 0)}`}
                           >
                             {getMedalIcon(entry.rank || 0)}
                           </div>
                         </div>
-                        <div role="cell" className="px-6 py-5">
-                          <div className="flex items-center gap-3">
-                            <div className="flex h-9 w-9 items-center justify-center rounded-full bg-zinc-700 text-sm font-semibold text-zinc-100 shrink-0">
+                        <div role="cell" className="px-3 py-3.5 md:px-6 md:py-5 min-w-0">
+                          <div className="flex items-center gap-2.5 md:gap-3 min-w-0">
+                            <div className="hidden sm:flex h-9 w-9 items-center justify-center rounded-full bg-zinc-700 text-sm font-semibold text-zinc-100 shrink-0">
                               {entry.username.charAt(0).toUpperCase()}
                             </div>
                             <div className="min-w-0">
-                              <p className="font-medium text-zinc-100 truncate">{entry.username}</p>
+                              <p className="font-medium text-sm md:text-base text-zinc-100 truncate">
+                                {entry.username}
+                              </p>
                               {isCurrentUser(entry.user_id) && (
                                 <p className="text-xs text-yellow-400">This is you</p>
                               )}
                             </div>
                           </div>
                         </div>
-                        <div role="cell" className="px-6 py-5 tabular-nums">
-                          <div className="flex items-baseline gap-2">
-                            <span className={`text-2xl font-semibold ${getWpmColor(entry.wpm)}`}>
+                        <div role="cell" className="px-3 py-3.5 md:px-6 md:py-5 tabular-nums">
+                          <div className="flex items-baseline gap-1.5 md:gap-2">
+                            <span
+                              className={`text-lg md:text-2xl font-semibold ${getWpmColor(entry.wpm)}`}
+                            >
                               {entry.wpm}
                             </span>
-                            <span className="text-xs uppercase tracking-wider text-zinc-400">
+                            <span className="hidden md:inline text-xs uppercase tracking-wider text-zinc-400">
                               WPM
                             </span>
                           </div>
                         </div>
-                        <div role="cell" className="px-6 py-5 tabular-nums">
+                        <div role="cell" className="px-3 py-3.5 md:px-6 md:py-5 tabular-nums">
                           <div className="flex items-baseline gap-2">
-                            <span className="text-lg font-semibold text-zinc-100">
+                            <span className="text-sm md:text-lg font-semibold text-zinc-100">
                               {entry.accuracy}%
                             </span>
                             {entry.accuracy >= 95 && (
-                              <span className="text-green-400 text-xs font-medium">precise</span>
+                              <span className="hidden md:inline text-green-400 text-xs font-medium">
+                                precise
+                              </span>
                             )}
                           </div>
                         </div>
-                        <div role="cell" className="px-6 py-5 text-sm text-zinc-400">
+                        <div
+                          role="cell"
+                          className="hidden md:block px-6 py-5 text-sm text-zinc-400"
+                        >
                           {formatDate(entry.created_at)}
                           {rowDeltas[entry.id]?.type === 'insert' && (
                             <span className="ml-2 text-green-400 font-semibold">new</span>

@@ -14,7 +14,7 @@ export default function HomeClient({
 }) {
   return (
     <div className="relative min-h-screen bg-zinc-900 wr-bg-primary wr-text-primary">
-      <main className="pt-20 pb-12 px-4">
+      <main className="pt-20 pb-24 sm:pb-12 px-4">
         <h1 className="sr-only">WordRush Typing Test</h1>
         <TypingTest initialSession={initialSession} />
         <div className="mt-8 flex flex-wrap items-center justify-center gap-4 text-xs text-zinc-400">

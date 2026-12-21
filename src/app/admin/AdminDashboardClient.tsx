@@ -455,7 +455,12 @@ export default function AdminDashboard() {
 
             <div className="bg-zinc-800/60 border border-zinc-700/60 rounded-xl p-6 wr-surface">
               <h2 className="text-lg font-semibold text-zinc-100 mb-4">Top Players</h2>
-              <div className="overflow-x-auto">
+              <div
+                role="region"
+                aria-label="Top players table"
+                tabIndex={0}
+                className="overflow-x-auto"
+              >
                 <table className="w-full text-left">
                   <thead>
                     <tr className="border-b border-zinc-700 text-xs uppercase tracking-wider text-zinc-400">
@@ -504,7 +509,7 @@ export default function AdminDashboard() {
             </div>
 
             <div className="bg-zinc-800/60 border border-zinc-700/60 rounded-xl overflow-hidden wr-surface">
-              <div className="overflow-x-auto">
+              <div role="region" aria-label="Users table" tabIndex={0} className="overflow-x-auto">
                 <table className="w-full text-left">
                   <thead>
                     <tr className="border-b border-zinc-700 bg-zinc-900/40 text-xs uppercase tracking-wider text-zinc-400">
@@ -597,7 +602,12 @@ export default function AdminDashboard() {
 
         {activeTab === 'results' && (
           <div className="bg-zinc-800/60 border border-zinc-700/60 rounded-xl overflow-hidden wr-surface">
-            <div className="overflow-x-auto">
+            <div
+              role="region"
+              aria-label="Test results table"
+              tabIndex={0}
+              className="overflow-x-auto"
+            >
               <table className="w-full text-left">
                 <thead>
                   <tr className="border-b border-zinc-700 bg-zinc-900/40 text-xs uppercase tracking-wider text-zinc-400">
@@ -672,7 +682,12 @@ export default function AdminDashboard() {
 
         {activeTab === 'logs' && (
           <div className="bg-zinc-800/60 border border-zinc-700/60 rounded-xl overflow-hidden wr-surface">
-            <div className="overflow-x-auto">
+            <div
+              role="region"
+              aria-label="Admin audit logs table"
+              tabIndex={0}
+              className="overflow-x-auto"
+            >
               <table className="w-full text-left">
                 <thead>
                   <tr className="border-b border-zinc-700 bg-zinc-900/40 text-xs uppercase tracking-wider text-zinc-400">

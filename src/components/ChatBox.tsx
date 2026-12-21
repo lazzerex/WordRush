@@ -75,6 +75,7 @@ export default function ChatBox() {
   const [authLoading, setAuthLoading] = useState(true);
   const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
   const [turnstileResetKey, setTurnstileResetKey] = useState(0);
+  const [turnstileVisible, setTurnstileVisible] = useState(false);
   const turnstileEnabled = Boolean(process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY?.trim());
   const [lastReadAt, setLastReadAt] = useState<string | null>(() => {
     if (typeof window === 'undefined') return null;
@@ -540,6 +541,7 @@ export default function ChatBox() {
     const guest = isGuest ? guestData || getOrCreateGuestId() : null;
 
     if (isGuest && turnstileEnabled && !turnstileToken) {
+      setTurnstileVisible(true);
       setError('Please complete the verification challenge before sending.');
       setTimeout(() => setError(null), 3000);
       return;
@@ -594,6 +596,7 @@ export default function ChatBox() {
     const guest = isGuest ? guestData || getOrCreateGuestId() : null;
 
     if (isGuest && turnstileEnabled && !turnstileToken) {
+      setTurnstileVisible(true);
       setError('Please complete the verification challenge before retrying.');
       setTimeout(() => setError(null), 3000);
       return;
@@ -960,26 +963,39 @@ export default function ChatBox() {
       )}
 
       <div className="p-3 sm:p-4 border-t border-zinc-700 bg-zinc-800/60">
-        {!authLoading && !user && turnstileEnabled && (
-          <div className="mb-2.5 flex justify-center">
-            <TurnstileWidget
-              size="compact"
-              resetKey={turnstileResetKey}
-              onVerify={(token) => setTurnstileToken(token)}
-              onExpire={() => setTurnstileToken(null)}
-              onError={() => {
-                setTurnstileToken(null);
-                setError('Verification challenge failed to load. Please retry.');
-              }}
-            />
-          </div>
-        )}
+        {!authLoading &&
+          !user &&
+          turnstileEnabled &&
+          (turnstileVisible || inputMessage.length > 0) && (
+            <div className="mb-2.5 flex justify-center">
+              <TurnstileWidget
+                size="compact"
+                resetKey={turnstileResetKey}
+                onVerify={(token) => setTurnstileToken(token)}
+                onExpire={() => setTurnstileToken(null)}
+                onError={() => {
+                  setTurnstileToken(null);
+                  setError('Verification challenge failed to load. Please retry.');
+                }}
+              />
+            </div>
+          )}
         <div className="flex gap-2">
           <input
             type="text"
             aria-label="Chat message"
             value={inputMessage}
-            onChange={(e) => setInputMessage(e.target.value)}
+            onFocus={() => {
+              if (!user && turnstileEnabled) {
+                setTurnstileVisible(true);
+              }
+            }}
+            onChange={(e) => {
+              setInputMessage(e.target.value);
+              if (!user && turnstileEnabled && e.target.value.length > 0) {
+                setTurnstileVisible(true);
+              }
+            }}
             onKeyDown={handleInputKeyDown}
             onKeyUp={(e) => e.stopPropagation()}
             placeholder="Type a message..."

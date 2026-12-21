@@ -203,6 +203,8 @@ describe('SSR accessibility invariants', () => {
       })
     );
     expect(html).toMatch(/<div role="table" aria-label="Leaderboard"[^>]*><div role="rowgroup">/);
+    expect(html).toContain('tabindex="0"');
+    expect(html).not.toContain('min-w-[720px]');
     expect(html).toContain('role="columnheader"');
     expect(html).toContain('role="cell"');
     assertEveryButtonHasAccessibleName(html);

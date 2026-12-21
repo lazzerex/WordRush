@@ -343,7 +343,7 @@ test.describe('Leaderboard pagination and mini-leaderboard regressions', () => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto('/', { waitUntil: 'networkidle' });
 
-    await page.getByRole('button', { name: '15 seconds' }).click();
+    await page.getByRole('button', { name: '15s duration' }).click();
     await expect(page.getByText('alpha').first()).toBeVisible();
 
     const typingInput = page.locator('input[type="text"], input:not([type])').first();
