@@ -3,7 +3,7 @@ import { DEFAULT_DESCRIPTION, SITE_NAME } from '@/lib/siteMetadata';
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: `${SITE_NAME} — Competitive Typing Test`,
+    name: SITE_NAME,
     short_name: SITE_NAME,
     description: DEFAULT_DESCRIPTION,
     start_url: '/',

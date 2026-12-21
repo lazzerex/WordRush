@@ -20,8 +20,8 @@ describe('siteMetadata', () => {
     });
     expect(publicMeta.title).toBe('Leaderboard');
     expect(publicMeta.alternates?.canonical).toBe('/leaderboard');
-    expect(publicMeta.openGraph?.title).toBe('Leaderboard — WordRush');
-    expect(publicMeta.twitter?.title).toBe('Leaderboard — WordRush');
+    expect(publicMeta.openGraph?.title).toBe('Leaderboard | WordRush');
+    expect(publicMeta.twitter?.title).toBe('Leaderboard | WordRush');
     expect(publicMeta.robots).toBeUndefined();
 
     const privateMeta = buildPageMetadata({

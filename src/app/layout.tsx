@@ -58,12 +58,12 @@ const robotoMonoVietnamese = localFont({
 export const metadata: Metadata = {
   metadataBase: new URL(getSiteUrl()),
   title: {
-    default: `${SITE_NAME} — Competitive Typing Test`,
-    template: `%s — ${SITE_NAME}`,
+    default: SITE_NAME,
+    template: `%s | ${SITE_NAME}`,
   },
   description: DEFAULT_DESCRIPTION,
   openGraph: {
-    title: `${SITE_NAME} — Competitive Typing Test`,
+    title: SITE_NAME,
     description: DEFAULT_DESCRIPTION,
     url: '/',
     siteName: SITE_NAME,
@@ -79,7 +79,7 @@ export const metadata: Metadata = {
   },
   twitter: {
     card: 'summary',
-    title: `${SITE_NAME} — Competitive Typing Test`,
+    title: SITE_NAME,
     description: DEFAULT_DESCRIPTION,
     images: ['/wordrush-large.png'],
   },

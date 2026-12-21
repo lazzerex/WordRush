@@ -173,7 +173,7 @@ test.describe('Test mode customization flows', () => {
 
     await expect(page.getByRole('heading', { level: 2, name: 'Practice Complete' })).toBeVisible();
     await expect(page.locator('main').getByRole('status')).toContainText(
-      'Practice mode — custom settings are not ranked on the leaderboard.'
+      'Practice mode: custom settings are not ranked on the leaderboard.'
     );
     expect(submitResultCalled).toBe(false);
   });

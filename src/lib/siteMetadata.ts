@@ -36,7 +36,7 @@ export function buildPageMetadata(params: {
       canonical: path,
     },
     openGraph: {
-      title: `${title} — ${SITE_NAME}`,
+      title: `${title} | ${SITE_NAME}`,
       description,
       url: path,
       siteName: SITE_NAME,
@@ -52,7 +52,7 @@ export function buildPageMetadata(params: {
     },
     twitter: {
       card: 'summary',
-      title: `${title} — ${SITE_NAME}`,
+      title: `${title} | ${SITE_NAME}`,
       description,
       images: ['/wordrush-large.png'],
     },

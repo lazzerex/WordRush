@@ -492,7 +492,7 @@ export default function MultiplayerPage() {
                   <Clock className="w-7 h-7 text-yellow-500" aria-hidden="true" />
                 </div>
                 <div className="space-y-2">
-                  <h2 className="text-2xl font-bold text-zinc-100">Private Rooms — Coming Soon</h2>
+                  <h2 className="text-2xl font-bold text-zinc-100">Private Rooms (Coming Soon)</h2>
                   <p className="text-sm text-zinc-400">
                     Custom private rooms with configurable duration and invite links are currently
                     in development. Use Ranked Match to play 1v1 right now.

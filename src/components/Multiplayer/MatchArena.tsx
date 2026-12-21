@@ -639,7 +639,7 @@ export function MatchArena({
               <div className="text-center py-4">
                 <ResultBanner
                   tone="warning"
-                  title="Opponent left — match aborted (no ELO change)"
+                  title="Opponent left. Match aborted (no ELO change)."
                   icon={<AlertTriangle className="w-12 h-12" aria-hidden="true" />}
                 />
               </div>
@@ -661,7 +661,7 @@ export function MatchArena({
                     tone="positive"
                     title={
                       completionReason === 'opponent_forfeited'
-                        ? 'Victory — Opponent forfeited'
+                        ? 'Victory: Opponent forfeited'
                         : 'Victory!'
                     }
                     icon={<Trophy className="w-12 h-12" aria-hidden="true" />}

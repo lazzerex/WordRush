@@ -376,7 +376,7 @@ export const TestResults: React.FC<TestResultsProps> = ({
                 role="alert"
                 className="flex flex-wrap items-center justify-center gap-3 rounded-xl border border-zinc-700 bg-zinc-900/60 px-3 py-2 text-xs text-zinc-300"
               >
-                <span>Result not saved to your account — the stats above are still yours.</span>
+                <span>Result not saved to your account. Your stats above are still yours.</span>
                 {onRetrySave && (
                   <button
                     type="button"
@@ -394,7 +394,7 @@ export const TestResults: React.FC<TestResultsProps> = ({
                 role="status"
                 className="flex flex-wrap items-center justify-center gap-2 rounded-xl border border-yellow-500/30 bg-yellow-500/10 px-3 py-2 text-xs text-yellow-200"
               >
-                <span>Practice mode — custom settings are not ranked on the leaderboard.</span>
+                <span>Practice mode: custom settings are not ranked on the leaderboard.</span>
               </div>
             )}
             {!isPracticeMode && !isSaving && !saveFailed && isGuest && (
