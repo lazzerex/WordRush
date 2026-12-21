@@ -179,6 +179,11 @@ describe('theme tokens and CSS accessibility contract', () => {
       const textPrimary = theme.vars['--color-text-primary'] ?? '';
       const textSecondary = theme.vars['--color-text-secondary'] ?? '';
       const textTertiary = theme.vars['--color-text-tertiary'] ?? '';
+      const accentPrimary = theme.vars['--color-accent-primary'] ?? '';
+      const accentForeground =
+        theme.vars['--color-accent-foreground'] ??
+        defaultThemeVars['--color-accent-foreground'] ??
+        '#18181b';
 
       expect(
         contrastRatio(textPrimary, bgPrimary),
@@ -204,6 +209,18 @@ describe('theme tokens and CSS accessibility contract', () => {
         contrastRatio(textTertiary, bgSecondary),
         `${theme.name} tertiary/bg2`
       ).toBeGreaterThanOrEqual(4.5);
+      expect(
+        contrastRatio(accentPrimary, bgPrimary),
+        `${theme.name} accent/bg1`
+      ).toBeGreaterThanOrEqual(4.5);
+      expect(
+        contrastRatio(accentPrimary, bgSecondary),
+        `${theme.name} accent/bg2`
+      ).toBeGreaterThanOrEqual(4.5);
+      expect(
+        contrastRatio(accentForeground, accentPrimary),
+        `${theme.name} accentFg/accent`
+      ).toBeGreaterThanOrEqual(4.5);
     }
   });
 
@@ -213,6 +230,9 @@ describe('theme tokens and CSS accessibility contract', () => {
     expect(globalsCss).toContain('.bg-zinc-800\\/40');
     expect(globalsCss).toContain('.bg-zinc-700');
     expect(globalsCss).toContain('.text-zinc-300');
+    expect(globalsCss).toContain('.text-yellow-500');
+    expect(globalsCss).toContain('.bg-yellow-500');
+    expect(globalsCss).toContain('color: var(--color-accent-foreground) !important');
     expect(globalsCss).toContain('cursor: pointer');
     expect(globalsCss).toContain('var(--font-inter-vi), var(--font-inter)');
     expect(globalsCss).toContain('var(--font-roboto-mono-vi), var(--font-roboto-mono)');

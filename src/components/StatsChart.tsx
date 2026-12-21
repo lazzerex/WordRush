@@ -163,16 +163,16 @@ const StatsChart: React.FC<StatsChartProps> = ({
             <AreaChart data={wpmProgressionData}>
               <defs>
                 <linearGradient id="wpmGradient" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="5%" stopColor="#eab308" stopOpacity={0.3} />
-                  <stop offset="95%" stopColor="#eab308" stopOpacity={0} />
+                  <stop offset="5%" stopColor="var(--color-accent-primary)" stopOpacity={0.3} />
+                  <stop offset="95%" stopColor="var(--color-accent-primary)" stopOpacity={0} />
                 </linearGradient>
               </defs>
               <XAxis
                 dataKey="time"
-                stroke="#52525b"
-                tick={{ fill: '#71717a', fontSize: 12 }}
+                stroke="var(--color-text-tertiary)"
+                tick={{ fill: 'var(--color-text-secondary)', fontSize: 12 }}
                 tickLine={false}
-                axisLine={{ stroke: '#3f3f46' }}
+                axisLine={{ stroke: 'var(--color-border-strong)' }}
                 domain={[1, duration]}
                 type="number"
                 tickCount={Math.min(6, Math.max(3, Math.floor(duration / 3)))}
@@ -180,39 +180,39 @@ const StatsChart: React.FC<StatsChartProps> = ({
                   value: 'seconds',
                   position: 'insideBottomRight',
                   offset: -5,
-                  fill: '#52525b',
+                  fill: 'var(--color-text-secondary)',
                   fontSize: 11,
                 }}
               />
               <YAxis
-                stroke="#52525b"
-                tick={{ fill: '#71717a', fontSize: 12 }}
+                stroke="var(--color-text-tertiary)"
+                tick={{ fill: 'var(--color-text-secondary)', fontSize: 12 }}
                 tickLine={false}
-                axisLine={{ stroke: '#3f3f46' }}
+                axisLine={{ stroke: 'var(--color-border-strong)' }}
                 label={{
                   value: 'WPM',
                   angle: -90,
                   position: 'insideLeft',
-                  fill: '#52525b',
+                  fill: 'var(--color-text-secondary)',
                   fontSize: 11,
                 }}
               />
               <Tooltip content={<StatsTooltip />} />
               <ReferenceLine
                 y={wpm}
-                stroke="#52525b"
+                stroke="var(--color-text-tertiary)"
                 strokeDasharray="3 3"
                 label={{
                   value: `avg: ${wpm}`,
                   position: 'right',
-                  fill: '#71717a',
+                  fill: 'var(--color-text-secondary)',
                   fontSize: 12,
                 }}
               />
               <Area
                 type="monotone"
                 dataKey="wpm"
-                stroke="#eab308"
+                stroke="var(--color-accent-primary)"
                 strokeWidth={2}
                 fill="url(#wpmGradient)"
                 animationDuration={1000}

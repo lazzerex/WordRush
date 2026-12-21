@@ -35,6 +35,7 @@ export const applyThemeVariables = (cssVariables?: Record<string, string> | null
   });
 
   if (!cssVariables) {
+    root.style.colorScheme = 'dark';
     return;
   }
 
@@ -43,6 +44,9 @@ export const applyThemeVariables = (cssVariables?: Record<string, string> | null
       root.style.setProperty(key, value);
     }
   });
+
+  const bgPrimary = (cssVariables['--color-bg-primary'] ?? '').trim().toLowerCase();
+  root.style.colorScheme = bgPrimary === '#ffffff' || bgPrimary === '#fff' ? 'light' : 'dark';
 };
 
 export const getStoredThemePreference = (): StoredThemePreference | null => {

@@ -28,34 +28,37 @@ export default function AccountTrendChart({ points }: AccountTrendChartProps) {
     <div className="h-64 w-full" aria-label="Historical WPM and accuracy trend chart">
       <ResponsiveContainer width="100%" height="100%">
         <LineChart data={points} margin={{ top: 8, right: 16, left: -12, bottom: 4 }}>
-          <CartesianGrid strokeDasharray="3 3" stroke="rgba(161, 161, 170, 0.16)" />
+          <CartesianGrid
+            strokeDasharray="3 3"
+            stroke="color-mix(in srgb, var(--color-text-secondary) 16%, transparent)"
+          />
           <XAxis
             dataKey="label"
-            stroke="#a1a1aa"
-            tick={{ fill: '#a1a1aa', fontSize: 11 }}
+            stroke="var(--color-text-secondary)"
+            tick={{ fill: 'var(--color-text-secondary)', fontSize: 11 }}
             tickLine={false}
           />
           <YAxis
             yAxisId="wpm"
-            stroke="#e5a345"
-            tick={{ fill: '#a1a1aa', fontSize: 11 }}
+            stroke="var(--color-accent-primary)"
+            tick={{ fill: 'var(--color-text-secondary)', fontSize: 11 }}
             tickLine={false}
           />
           <YAxis
             yAxisId="accuracy"
             orientation="right"
             domain={[0, 100]}
-            stroke="#22c55e"
-            tick={{ fill: '#a1a1aa', fontSize: 11 }}
+            stroke="var(--color-success)"
+            tick={{ fill: 'var(--color-text-secondary)', fontSize: 11 }}
             tickLine={false}
           />
           <Tooltip
             contentStyle={{
-              backgroundColor: '#18181b',
-              borderColor: '#3f3f46',
+              backgroundColor: 'var(--color-bg-secondary)',
+              borderColor: 'var(--color-border-strong)',
               borderRadius: '0.5rem',
               fontSize: '0.75rem',
-              color: '#e4e4e7',
+              color: 'var(--color-text-primary)',
             }}
           />
           <Line
@@ -63,9 +66,9 @@ export default function AccountTrendChart({ points }: AccountTrendChartProps) {
             type="monotone"
             dataKey="wpm"
             name="WPM"
-            stroke="#e5a345"
+            stroke="var(--color-accent-primary)"
             strokeWidth={2}
-            dot={{ r: 3, fill: '#e5a345' }}
+            dot={{ r: 3, fill: 'var(--color-accent-primary)' }}
             activeDot={{ r: 5 }}
           />
           <Line
@@ -73,7 +76,7 @@ export default function AccountTrendChart({ points }: AccountTrendChartProps) {
             type="monotone"
             dataKey="accuracy"
             name="Accuracy (%)"
-            stroke="#22c55e"
+            stroke="var(--color-success)"
             strokeWidth={2}
             dot={false}
           />
