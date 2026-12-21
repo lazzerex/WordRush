@@ -180,12 +180,15 @@ export default function OnlinePlayersCounter() {
     return null;
   }
 
+  const label = `${onlineCount} ${onlineCount === 1 ? 'player' : 'players'} typing`;
+
   return (
     <div
-      className="flex items-center gap-1.5 text-xs sm:text-sm text-zinc-400 wr-text-secondary shrink-0"
-      aria-label={`${onlineCount} ${onlineCount === 1 ? 'player' : 'players'} typing`}
+      className="hidden sm:flex items-center gap-1.5 text-xs sm:text-sm text-zinc-400 wr-text-secondary shrink-0 whitespace-nowrap"
+      title={label}
+      aria-label={label}
     >
-      <Users className="w-3.5 h-3.5 sm:w-4 sm:h-4" aria-hidden="true" />
+      <Users className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" aria-hidden="true" />
       <span className="tabular-nums font-medium">{onlineCount}</span>
       <span className="hidden xl:inline">
         {onlineCount === 1 ? 'player typing' : 'players typing'}

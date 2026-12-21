@@ -94,6 +94,7 @@ describe('SSR accessibility invariants', () => {
     expect(html).toContain('href="/leaderboard"');
     expect(html).toContain('href="/shop"');
     expect(html).toContain('href="/settings"');
+    expect(html).toContain('flex items-center gap-2 lg:gap-3 shrink-0');
     expect(html).not.toMatch(/<h1[\s>]/i);
     assertEveryButtonHasAccessibleName(html);
   });
