@@ -2,9 +2,6 @@
 
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import dynamic from 'next/dynamic';
-import { useRouter } from 'next/navigation';
-import { ShoppingBag, Palette, RotateCcw, Globe, Settings } from 'lucide-react';
-import Dock from './TypingTest/Dock';
 import { TestConfigBar } from './TypingTest/TestConfigBar';
 import { TestTimer } from './TypingTest/TestTimer';
 import { WordsDisplay } from './TypingTest/WordsDisplay';
@@ -72,7 +69,6 @@ interface TypingTestProps {
 }
 
 const TypingTest: React.FC<TypingTestProps> = ({ initialSession = null }) => {
-  const router = useRouter();
   const hasInitialSession = Boolean(initialSession && initialSession.wordList.length > 0);
   const testIdRef = useRef<string | null>(
     hasInitialSession ? (initialSession?.sessionId ?? null) : null
@@ -1094,73 +1090,29 @@ const TypingTest: React.FC<TypingTestProps> = ({ initialSession = null }) => {
     }
   }, [testActive, overlayVisible, testComplete, isLoadingWords, wordPoolError]);
 
+  const activeLanguageLabel =
+    SUPPORTED_LANGUAGES.find((l) => l.code === selectedLanguage)?.label || 'English';
+
+  const handleToggleLanguage = () => {
+    const idx = SUPPORTED_LANGUAGES.findIndex((l) => l.code === selectedLanguage);
+    const nextIdx = (idx + 1) % SUPPORTED_LANGUAGES.length;
+    const nextLanguage = SUPPORTED_LANGUAGES[nextIdx];
+    if (nextLanguage) {
+      userMutatedLanguageRef.current = true;
+      setSelectedLanguage(nextLanguage.code);
+    }
+  };
+
   return (
     <div className="max-w-6xl mx-auto">
-      <div className="flex justify-center mb-4">
-        <Dock
-          items={[
-            {
-              icon: <ShoppingBag className="w-5 h-5" />,
-              label: 'Shop',
-              onClick: () => router.push('/shop'),
-            },
-            {
-              icon: <Palette className="w-5 h-5" />,
-              label: 'Customize',
-              onClick: () => router.push('/customize'),
-            },
-            {
-              icon: <Settings className="w-5 h-5" />,
-              label: 'Settings',
-              onClick: () => router.push('/settings'),
-            },
-            { kind: 'divider' },
-            ...([15, 30, 60, 120] as DurationOption[]).map((duration) => ({
-              icon: (
-                <span
-                  className={`text-sm font-semibold tabular-nums ${customization.mode === 'time' && selectedDuration === duration ? 'text-yellow-400 wr-accent' : 'text-zinc-300'}`}
-                >
-                  {duration}s
-                </span>
-              ),
-              label: `${duration}s duration`,
-              active: customization.mode === 'time' && selectedDuration === duration,
-              onClick: () => handleDurationChange(duration),
-              className:
-                customization.mode === 'time' && selectedDuration === duration
-                  ? 'border-yellow-500/50 bg-zinc-800'
-                  : '',
-            })),
-            { kind: 'divider' },
-            {
-              icon: <RotateCcw className="w-5 h-5" />,
-              label: 'Reset',
-              onClick: handleReset,
-            },
-            {
-              icon: <Globe className="w-5 h-5" />,
-              label:
-                SUPPORTED_LANGUAGES.find((l) => l.code === selectedLanguage)?.label || 'Language',
-              onClick: () => {
-                const idx = SUPPORTED_LANGUAGES.findIndex((l) => l.code === selectedLanguage);
-                const nextIdx = (idx + 1) % SUPPORTED_LANGUAGES.length;
-                const nextLanguage = SUPPORTED_LANGUAGES[nextIdx];
-                if (nextLanguage) {
-                  userMutatedLanguageRef.current = true;
-                  setSelectedLanguage(nextLanguage.code);
-                }
-              },
-            },
-          ]}
-          spring={{ mass: 0.1, stiffness: 150, damping: 12 }}
-          magnification={62}
-          distance={140}
-          baseItemSize={46}
-        />
-      </div>
-
       <TestConfigBar
         config={customization}
+        selectedDuration={selectedDuration}
+        onDurationChange={handleDurationChange}
+        selectedLanguage={selectedLanguage}
+        languageLabel={activeLanguageLabel}
+        onToggleLanguage={handleToggleLanguage}
+        onReset={handleReset}
         disabled={isLoadingWords}
         onChange={handleCustomizationChange}
       />

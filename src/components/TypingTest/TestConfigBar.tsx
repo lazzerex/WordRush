@@ -1,8 +1,9 @@
 'use client';
 
 import { useState } from 'react';
-import { Code2, FileText, Hash, Sparkles } from 'lucide-react';
+import { Code2, FileText, Globe, Hash, RotateCcw, Sparkles } from 'lucide-react';
 import Modal from '@/components/ui/Modal';
+import { DURATION_OPTIONS } from '@/constants/testConfig';
 import {
   MAX_CUSTOM_TEXT_CHARS,
   MAX_CUSTOM_WORDS,
@@ -15,9 +16,16 @@ import {
   type WordCountOption,
   type WordRangeOption,
 } from '@/lib/testCustomization';
+import type { DurationOption } from './types';
 
 interface TestConfigBarProps {
   config: TestCustomizationConfig;
+  selectedDuration?: DurationOption;
+  onDurationChange?: (duration: DurationOption) => void;
+  selectedLanguage?: string;
+  languageLabel?: string;
+  onToggleLanguage?: () => void;
+  onReset?: () => void;
   disabled?: boolean;
   onChange: (next: TestCustomizationConfig) => void;
 }
@@ -34,7 +42,17 @@ const RANGE_LABELS: Record<WordRangeOption, string> = {
   top1000: 'Top 1000',
 };
 
-export function TestConfigBar({ config, disabled = false, onChange }: TestConfigBarProps) {
+export function TestConfigBar({
+  config,
+  selectedDuration = 30,
+  onDurationChange,
+  selectedLanguage = 'en',
+  languageLabel = 'English',
+  onToggleLanguage,
+  onReset,
+  disabled = false,
+  onChange,
+}: TestConfigBarProps) {
   const [customModalOpen, setCustomModalOpen] = useState(false);
   const [draftCustomText, setDraftCustomText] = useState(config.customText);
   const [customError, setCustomError] = useState<string | null>(null);
@@ -110,6 +128,27 @@ export function TestConfigBar({ config, disabled = false, onChange }: TestConfig
             </button>
           ))}
         </div>
+
+        {config.mode === 'time' && onDurationChange && (
+          <>
+            <span aria-hidden="true" className="mx-1 h-4 w-px bg-zinc-700/70" />
+            <div className="inline-flex items-center gap-1">
+              {DURATION_OPTIONS.map((duration) => (
+                <button
+                  key={duration}
+                  type="button"
+                  disabled={disabled}
+                  aria-pressed={selectedDuration === duration}
+                  aria-label={`${duration}s duration`}
+                  onClick={() => onDurationChange(duration)}
+                  className={`${pillClass(selectedDuration === duration)} tabular-nums`}
+                >
+                  {duration}s
+                </button>
+              ))}
+            </div>
+          </>
+        )}
 
         {config.mode === 'words' && (
           <>
@@ -195,6 +234,39 @@ export function TestConfigBar({ config, disabled = false, onChange }: TestConfig
                   className={pillClass(config.wordRange !== 'all')}
                 >
                   {RANGE_LABELS[config.wordRange]}
+                </button>
+              )}
+            </div>
+          </>
+        )}
+
+        {(onToggleLanguage || onReset) && (
+          <>
+            <span aria-hidden="true" className="mx-1 h-4 w-px bg-zinc-700/70" />
+            <div className="inline-flex items-center gap-1">
+              {onToggleLanguage && (
+                <button
+                  type="button"
+                  disabled={disabled}
+                  onClick={onToggleLanguage}
+                  aria-label={`Language: ${languageLabel}`}
+                  title={`Switch language (${languageLabel})`}
+                  className={`${pillClass(false)} inline-flex items-center gap-1`}
+                >
+                  <Globe className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>{selectedLanguage === 'vi' ? 'Tiếng Việt' : 'English'}</span>
+                </button>
+              )}
+              {onReset && (
+                <button
+                  type="button"
+                  disabled={disabled}
+                  onClick={onReset}
+                  aria-label="Reset test"
+                  title="Reset test"
+                  className={`${pillClass(false)} inline-flex items-center justify-center`}
+                >
+                  <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
                 </button>
               )}
             </div>

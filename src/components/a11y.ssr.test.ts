@@ -85,10 +85,14 @@ describe('SSR accessibility invariants', () => {
     assertEveryButtonHasAccessibleName(html);
   });
 
-  it('renders Navigation landmark without an h1 tag or unlabeled buttons', () => {
+  it('renders Navigation landmark with instant links and without an h1 tag', () => {
     const html = renderToStaticMarkup(React.createElement(Navigation));
     expect(html).toContain('<nav');
     expect(html).toContain('aria-label="Primary navigation"');
+    expect(html).toContain('href="/multiplayer"');
+    expect(html).toContain('href="/leaderboard"');
+    expect(html).toContain('href="/shop"');
+    expect(html).toContain('href="/settings"');
     expect(html).not.toMatch(/<h1[\s>]/i);
     assertEveryButtonHasAccessibleName(html);
   });
@@ -257,11 +261,17 @@ describe('SSR accessibility invariants', () => {
     const rankedHtml = renderToStaticMarkup(
       React.createElement(TestConfigBar, {
         config: DEFAULT_TEST_CUSTOMIZATION,
+        selectedDuration: 30,
+        onDurationChange: () => {},
+        onToggleLanguage: () => {},
+        onReset: () => {},
         onChange: () => {},
       })
     );
     expect(rankedHtml).toContain('role="toolbar"');
     expect(rankedHtml).toContain('aria-label="Test customization"');
+    expect(rankedHtml).toContain('aria-label="30s duration"');
+    expect(rankedHtml).toContain('aria-label="Reset test"');
     expect(rankedHtml).not.toContain('>Practice<');
     assertEveryButtonHasAccessibleName(rankedHtml);
 
