@@ -3,9 +3,46 @@ import { createClient } from '@/lib/supabase/client';
 import type { LeaderboardEntry } from '@/types/leaderboard';
 import { logger } from '@/lib/logger';
 
+export type LeaderboardScope = 'best' | 'all';
+
+const BEST_SCOPE_FETCH_LIMIT = 1000;
+
 interface RawLeaderboardResult {
   entries: any[];
   total: number;
+}
+
+export function deduplicateBestPerPlayer<
+  T extends { id: string; user_id: string; wpm: number; accuracy: number; created_at: string },
+>(entries: T[]): T[] {
+  const sorted = [...entries].sort((a, b) => {
+    if (b.wpm !== a.wpm) {
+      return b.wpm - a.wpm;
+    }
+    if (b.accuracy !== a.accuracy) {
+      return b.accuracy - a.accuracy;
+    }
+    const timeA = Date.parse(a.created_at);
+    const timeB = Date.parse(b.created_at);
+    if (Number.isFinite(timeA) && Number.isFinite(timeB) && timeA !== timeB) {
+      return timeA - timeB;
+    }
+    if (a.created_at !== b.created_at) {
+      return a.created_at.localeCompare(b.created_at);
+    }
+    return a.id.localeCompare(b.id);
+  });
+
+  const seenUsers = new Set<string>();
+  const unique: T[] = [];
+  for (const item of sorted) {
+    if (seenUsers.has(item.user_id)) {
+      continue;
+    }
+    seenUsers.add(item.user_id);
+    unique.push(item);
+  }
+  return unique;
 }
 
 async function fetchLeaderboardBatch(
@@ -64,18 +101,26 @@ export async function getLeaderboardPaginated(
   duration: number,
   limit: number = 100,
   offset: number = 0,
-  supabaseClient?: SupabaseClient
+  supabaseClient?: SupabaseClient,
+  scope: LeaderboardScope = 'all'
 ): Promise<{ entries: LeaderboardEntry[]; total: number }> {
   const supabase = supabaseClient ?? createClient();
-  const { entries: rawEntries, total } = await fetchLeaderboardBatch(
-    duration,
-    limit,
-    offset,
-    supabase
-  );
+  let rawEntries: any[] = [];
+  let total = 0;
+
+  if (scope === 'best') {
+    const batch = await fetchLeaderboardBatch(duration, BEST_SCOPE_FETCH_LIMIT, 0, supabase);
+    const bestPerPlayer = deduplicateBestPerPlayer(batch.entries);
+    total = bestPerPlayer.length;
+    rawEntries = bestPerPlayer.slice(offset, offset + limit);
+  } else {
+    const batch = await fetchLeaderboardBatch(duration, limit, offset, supabase);
+    rawEntries = batch.entries;
+    total = batch.total;
+  }
 
   if (rawEntries.length === 0) {
-    return { entries: [], total: 0 };
+    return { entries: [], total };
   }
 
   const missingProfileUserIds = Array.from(

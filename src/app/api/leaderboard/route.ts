@@ -4,7 +4,7 @@ import {
   getLeaderboardFromCache,
   refreshLeaderboardCache,
 } from '@/services/leaderboardCacheService';
-import { getLeaderboardPaginated } from '@/lib/leaderboard';
+import { getLeaderboardPaginated, type LeaderboardScope } from '@/lib/leaderboard';
 import { createClient } from '@/lib/supabase/server';
 import { checkRateLimit, getRateLimitIdentifier, leaderboardLimiter } from '@/lib/ratelimit';
 import { logger } from '@/lib/logger';
@@ -34,6 +34,13 @@ import { logger } from '@/lib/logger';
  *           type: integer
  *           default: 10
  *           maximum: 100
+ *       - in: query
+ *         name: scope
+ *         schema:
+ *           type: string
+ *           enum: [best, all]
+ *           default: best
+ *         description: Return best score per player or all runs
  *     responses:
  *       200:
  *         description: Leaderboard page
@@ -81,6 +88,12 @@ export const GET = withApiHandler(async (request) => {
   const rawDuration = searchParams.get('duration') ?? '30';
   const rawPage = searchParams.get('page') ?? '1';
   const rawPageSize = searchParams.get('pageSize') ?? '10';
+  const rawScope = searchParams.get('scope') ?? 'best';
+
+  if (rawScope !== 'best' && rawScope !== 'all') {
+    throw new ApiError('VALIDATION_FAILED', 'Invalid scope. Must be best or all');
+  }
+  const scope: LeaderboardScope = rawScope;
 
   if (!/^\d+$/.test(rawDuration)) {
     throw new ApiError('VALIDATION_FAILED', 'Invalid duration. Must be 15, 30, 60, or 120');
@@ -101,14 +114,14 @@ export const GET = withApiHandler(async (request) => {
     throw new ApiError('VALIDATION_FAILED', 'Invalid pagination parameters');
   }
 
-  let result = await getLeaderboardFromCache(duration, page, pageSize);
+  let result = await getLeaderboardFromCache(duration, page, pageSize, scope);
   let source = 'cache';
 
   if (result === null) {
     source = 'database';
     const offset = (page - 1) * pageSize;
     const supabase = await createClient();
-    result = await getLeaderboardPaginated(duration, pageSize, offset, supabase);
+    result = await getLeaderboardPaginated(duration, pageSize, offset, supabase, scope);
 
     refreshLeaderboardCache(duration, supabase).catch((error) => {
       logger.error('Error refreshing cache:', error);
@@ -123,6 +136,7 @@ export const GET = withApiHandler(async (request) => {
       page,
       pageSize,
       totalPages: Math.ceil(result.total / pageSize),
+      scope,
       source,
     },
   });

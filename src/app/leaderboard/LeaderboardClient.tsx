@@ -9,6 +9,7 @@ import {
   getUserRank,
   sortAndRankLeaderboardEntries,
   type LeaderboardRowDelta,
+  type LeaderboardScope,
 } from '@/lib/leaderboard';
 import type { LeaderboardEntry } from '@/types/leaderboard';
 import type { User } from '@supabase/supabase-js';
@@ -46,11 +47,12 @@ interface LeaderboardClientProps {
 async function fetchLeaderboardChunk(
   duration: DurationOption,
   page: number,
-  pageSize: number
+  pageSize: number,
+  scope: LeaderboardScope
 ): Promise<LeaderboardChunk | null> {
   try {
     const response = await fetch(
-      `/api/leaderboard?duration=${duration}&page=${page}&pageSize=${pageSize}`
+      `/api/leaderboard?duration=${duration}&page=${page}&pageSize=${pageSize}&scope=${scope}`
     );
 
     if (!response.ok) {
@@ -87,6 +89,7 @@ export default function LeaderboardClient({
     : [];
 
   const [selectedDuration, setSelectedDuration] = useState<DurationOption>(30);
+  const [selectedScope, setSelectedScope] = useState<LeaderboardScope>('best');
   const [currentPage, setCurrentPage] = useState(1);
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>(initialRankedEntries);
   const [loading, setLoading] = useState(!hasInitialData);
@@ -178,7 +181,7 @@ export default function LeaderboardClient({
         setLoading(true);
       }
 
-      const result = await fetchLeaderboardChunk(selectedDuration, page, PAGE_SIZE);
+      const result = await fetchLeaderboardChunk(selectedDuration, page, PAGE_SIZE, selectedScope);
 
       if (result) {
         const startRank = (page - 1) * PAGE_SIZE + 1;
@@ -210,7 +213,7 @@ export default function LeaderboardClient({
             }
           }
         }
-        pageCacheRef.current.set(`${selectedDuration}:${page}`, {
+        pageCacheRef.current.set(`${selectedDuration}:${selectedScope}:${page}`, {
           entries: rankedEntries,
           total: result.total,
           cachedAt: Date.now(),
@@ -230,13 +233,18 @@ export default function LeaderboardClient({
         setLoading(false);
       }
     },
-    [selectedDuration]
+    [selectedDuration, selectedScope]
   );
 
   useEffect(() => {
-    if (initialHydrationPendingRef.current && selectedDuration === 30 && currentPage === 1) {
+    if (
+      initialHydrationPendingRef.current &&
+      selectedDuration === 30 &&
+      selectedScope === 'best' &&
+      currentPage === 1
+    ) {
       initialHydrationPendingRef.current = false;
-      pageCacheRef.current.set('30:1', {
+      pageCacheRef.current.set('30:best:1', {
         entries: leaderboardRef.current,
         total: initialTotal ?? 0,
         cachedAt: Date.now(),
@@ -244,7 +252,7 @@ export default function LeaderboardClient({
       return;
     }
 
-    const cacheKey = `${selectedDuration}:${currentPage}`;
+    const cacheKey = `${selectedDuration}:${selectedScope}:${currentPage}`;
     const cached = pageCacheRef.current.get(cacheKey);
     if (cached && Date.now() - cached.cachedAt <= PAGE_CACHE_TTL_MS) {
       hasSettledPageRef.current = true;
@@ -268,30 +276,32 @@ export default function LeaderboardClient({
     setFetchError(null);
     setLoading(true);
 
-    void fetchLeaderboardChunk(selectedDuration, currentPage, PAGE_SIZE).then((result) => {
-      if (cancelled) return;
-      if (result) {
-        const startRank = (currentPage - 1) * PAGE_SIZE + 1;
-        const rankedEntries = sortAndRankLeaderboardEntries(result.entries, startRank);
-        hasSettledPageRef.current = true;
-        pageCacheRef.current.set(cacheKey, {
-          entries: rankedEntries,
-          total: result.total,
-          cachedAt: Date.now(),
-        });
-        setLeaderboard(rankedEntries);
-        setTotalCount(result.total);
-        setFetchError(null);
-      } else {
-        setFetchError('Could not load leaderboard scores. Please try again.');
+    void fetchLeaderboardChunk(selectedDuration, currentPage, PAGE_SIZE, selectedScope).then(
+      (result) => {
+        if (cancelled) return;
+        if (result) {
+          const startRank = (currentPage - 1) * PAGE_SIZE + 1;
+          const rankedEntries = sortAndRankLeaderboardEntries(result.entries, startRank);
+          hasSettledPageRef.current = true;
+          pageCacheRef.current.set(cacheKey, {
+            entries: rankedEntries,
+            total: result.total,
+            cachedAt: Date.now(),
+          });
+          setLeaderboard(rankedEntries);
+          setTotalCount(result.total);
+          setFetchError(null);
+        } else {
+          setFetchError('Could not load leaderboard scores. Please try again.');
+        }
+        setLoading(false);
       }
-      setLoading(false);
-    });
+    );
 
     return () => {
       cancelled = true;
     };
-  }, [selectedDuration, currentPage, initialTotal]);
+  }, [selectedDuration, selectedScope, currentPage, initialTotal]);
 
   const runRealtimeRefresh = useCallback(
     async (insertedId: string | null = null) => {
@@ -544,6 +554,12 @@ export default function LeaderboardClient({
     setSelectedDuration(duration);
   };
 
+  const handleScopeSelect = (scope: LeaderboardScope) => {
+    if (scope === selectedScope) return;
+    setCurrentPage(1);
+    setSelectedScope(scope);
+  };
+
   return (
     <div className="min-h-screen bg-zinc-900 text-zinc-100 wr-bg-primary wr-text-primary">
       <main className="max-w-6xl mx-auto px-4 pt-24 pb-12 space-y-8">
@@ -664,20 +680,52 @@ export default function LeaderboardClient({
                     : 'Best verified runs from the community.'}
               </p>
             </div>
-            <button
-              type="button"
-              onClick={() => {
-                void loadPage(currentPage, 'manual');
-              }}
-              disabled={loading || refreshing}
-              className="self-start md:self-auto inline-flex items-center gap-2 rounded-lg border border-zinc-700 bg-zinc-900/60 px-4 py-2 text-sm font-medium text-zinc-200 transition-colors duration-150 hover:border-zinc-500 hover:text-zinc-100 disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              <RefreshCcw
-                className={`w-4 h-4 ${loading || refreshing ? 'animate-spin' : ''}`}
-                aria-hidden="true"
-              />
-              {loading || refreshing ? 'Refreshing' : 'Refresh'}
-            </button>
+            <div className="flex flex-wrap items-center gap-2 self-start md:self-auto">
+              <div
+                role="group"
+                aria-label="Leaderboard view"
+                className="inline-flex rounded-lg border border-zinc-700 bg-zinc-900/60 p-0.5"
+              >
+                <button
+                  type="button"
+                  aria-pressed={selectedScope === 'best'}
+                  onClick={() => handleScopeSelect('best')}
+                  className={`rounded-md px-3 py-1.5 text-xs font-semibold transition-colors duration-150 ${
+                    selectedScope === 'best'
+                      ? 'bg-yellow-500/15 text-yellow-400'
+                      : 'text-zinc-300 hover:text-zinc-100'
+                  }`}
+                >
+                  Best per player
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={selectedScope === 'all'}
+                  onClick={() => handleScopeSelect('all')}
+                  className={`rounded-md px-3 py-1.5 text-xs font-semibold transition-colors duration-150 ${
+                    selectedScope === 'all'
+                      ? 'bg-yellow-500/15 text-yellow-400'
+                      : 'text-zinc-300 hover:text-zinc-100'
+                  }`}
+                >
+                  All runs
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  void loadPage(currentPage, 'manual');
+                }}
+                disabled={loading || refreshing}
+                className="inline-flex items-center gap-2 rounded-lg border border-zinc-700 bg-zinc-900/60 px-4 py-2 text-sm font-medium text-zinc-200 transition-colors duration-150 hover:border-zinc-500 hover:text-zinc-100 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                <RefreshCcw
+                  className={`w-4 h-4 ${loading || refreshing ? 'animate-spin' : ''}`}
+                  aria-hidden="true"
+                />
+                {loading || refreshing ? 'Refreshing' : 'Refresh'}
+              </button>
+            </div>
           </div>
 
           {fetchError && leaderboard.length > 0 && (

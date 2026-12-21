@@ -201,6 +201,13 @@ test.describe('Leaderboard pagination and mini-leaderboard regressions', () => {
     await expect(rows).toHaveCount(10);
     await expect(page.getByText('Page 1 of 2', { exact: true })).toBeVisible();
     await expect(page.getByText('racer_1', { exact: true })).toBeVisible();
+
+    const allRunsButton = page.getByRole('button', { name: 'All runs', exact: true });
+    const bestPerPlayerButton = page.getByRole('button', { name: 'Best per player', exact: true });
+    await expect(bestPerPlayerButton).toHaveAttribute('aria-pressed', 'true');
+    await allRunsButton.click();
+    await expect(allRunsButton).toHaveAttribute('aria-pressed', 'true');
+    await expect(bestPerPlayerButton).toHaveAttribute('aria-pressed', 'false');
   });
 
   test('pins an outside-top-10 run in a separate mini-leaderboard footer row after completing a test', async ({

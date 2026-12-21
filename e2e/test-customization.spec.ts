@@ -167,14 +167,17 @@ test.describe('Test mode customization flows', () => {
     await expect(dialog).toBeHidden();
     await expect(page.locator('main')).toContainText('/ 3');
 
-    const input = page.getByLabel('Typing test input', { exact: true });
-    await input.focus();
+    await page.setViewportSize({ width: 1440, height: 900 });
     await page.keyboard.type('alpha beta gamma', { delay: 15 });
 
     await expect(page.getByRole('heading', { level: 2, name: 'Practice Complete' })).toBeVisible();
     await expect(page.locator('main').getByRole('status')).toContainText(
       'Practice mode: custom settings are not ranked on the leaderboard.'
     );
+    const tryAgainButton = page.getByRole('button', { name: 'Try Again' });
+    await expect(tryAgainButton).toBeVisible();
+    const box = await tryAgainButton.boundingBox();
+    expect(box ? box.y + box.height : 9999).toBeLessThanOrEqual(900);
     expect(submitResultCalled).toBe(false);
   });
 });

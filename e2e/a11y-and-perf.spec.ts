@@ -254,4 +254,26 @@ test.describe('Typing performance and Web Vitals budgets', () => {
     expect(metrics?.cls ?? 0).toBeLessThanOrEqual(0.1);
     expect(p95Latency).toBeLessThanOrEqual(150);
   });
+
+  test('keeps /multiplayer layout shift below 0.05 on desktop', async ({ page }) => {
+    await stubBackendRoutes(page);
+    await page.addInitScript(() => {
+      const state = { cls: 0 };
+      (window as unknown as Record<string, unknown>).__mpCls = state;
+      new PerformanceObserver((list) => {
+        for (const entry of list.getEntries() as Array<{ value?: number; hadRecentInput?: boolean }>) {
+          if (!entry.hadRecentInput && typeof entry.value === 'number') {
+            state.cls += entry.value;
+          }
+        }
+      }).observe({ type: 'layout-shift', buffered: true });
+    });
+
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto('/multiplayer', { waitUntil: 'networkidle' });
+    const cls = await page.evaluate(
+      () => ((window as unknown as Record<string, { cls: number }>).__mpCls?.cls ?? 0)
+    );
+    expect(cls).toBeLessThanOrEqual(0.05);
+  });
 });

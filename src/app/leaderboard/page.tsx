@@ -20,10 +20,10 @@ export default async function LeaderboardPage() {
   let initialTotal: number | undefined;
 
   try {
-    let result = await getLeaderboardFromCache(30, 1, 10);
+    let result = await getLeaderboardFromCache(30, 1, 10, 'best');
     if (result === null) {
       const supabase = await createClient();
-      result = await getLeaderboardPaginated(30, 10, 0, supabase);
+      result = await getLeaderboardPaginated(30, 10, 0, supabase, 'best');
     }
     initialEntries = result.entries;
     initialTotal = result.total;

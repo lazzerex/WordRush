@@ -8,7 +8,7 @@ import {
 } from '@/lib/redis';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { LeaderboardEntry } from '@/types/leaderboard';
-import { getLeaderboardPaginated } from '@/lib/leaderboard';
+import { getLeaderboardPaginated, type LeaderboardScope } from '@/lib/leaderboard';
 import { logger } from '@/lib/logger';
 
 const MAX_LEADERBOARD_SIZE = 1000;
@@ -98,7 +98,8 @@ export async function addToLeaderboardCache(entry: {
 export async function getLeaderboardFromCache(
   duration: number,
   page: number = 1,
-  pageSize: number = 10
+  pageSize: number = 10,
+  scope: LeaderboardScope = 'all'
 ): Promise<{ entries: LeaderboardEntry[]; total: number } | null> {
   if (!isRedisConfigured()) {
     return null;
@@ -106,43 +107,68 @@ export async function getLeaderboardFromCache(
 
   try {
     const leaderboardKey = LEADERBOARD_KEYS.leaderboard(duration);
-
-    // Get total count
-    const total = await redis.zcard(leaderboardKey);
-
-    if (!total || total === 0) {
-      logger.warn(`[leaderboard_cache][cache_miss] empty_zset duration=${duration} page=${page}`);
-      return null;
-    }
-
-    // Calculate offset for Redis ZRANGE (0-based indexing)
     const startIndex = (page - 1) * pageSize;
     const stopIndex = startIndex + pageSize - 1;
 
-    // Get members with scores (highest to lowest)
-    // Note: withScores returns [member, score, member, score, ...]
-    const membersWithScores = await redis.zrange(leaderboardKey, startIndex, stopIndex, {
-      rev: true,
-      withScores: true,
-    });
+    let total = 0;
+    const members: string[] = [];
 
-    if (!membersWithScores || membersWithScores.length === 0) {
-      return { entries: [], total };
+    if (scope === 'best') {
+      const allMembers = await redis.zrange<string[]>(leaderboardKey, 0, -1, { rev: true });
+      if (!allMembers || allMembers.length === 0) {
+        logger.warn(`[leaderboard_cache][cache_miss] empty_zset duration=${duration} page=${page}`);
+        return null;
+      }
+
+      const seenUsers = new Set<string>();
+      const uniqueMembers: string[] = [];
+      for (const rawMember of allMembers) {
+        const member = String(rawMember);
+        const { userId } = parseLeaderboardMember(member);
+        const dedupeKey = userId || member;
+        if (seenUsers.has(dedupeKey)) {
+          continue;
+        }
+        seenUsers.add(dedupeKey);
+        uniqueMembers.push(member);
+      }
+
+      total = uniqueMembers.length;
+      const pageSlice = uniqueMembers.slice(startIndex, stopIndex + 1);
+      if (pageSlice.length === 0) {
+        return { entries: [], total };
+      }
+      members.push(...pageSlice);
+    } else {
+      total = await redis.zcard(leaderboardKey);
+
+      if (!total || total === 0) {
+        logger.warn(`[leaderboard_cache][cache_miss] empty_zset duration=${duration} page=${page}`);
+        return null;
+      }
+
+      const membersWithScores = await redis.zrange(leaderboardKey, startIndex, stopIndex, {
+        rev: true,
+        withScores: true,
+      });
+
+      if (!membersWithScores || membersWithScores.length === 0) {
+        return { entries: [], total };
+      }
+
+      for (let i = 0; i < membersWithScores.length; i += 2) {
+        const member = membersWithScores[i] as string;
+        if (member) {
+          members.push(member);
+        }
+      }
     }
 
-    // Parse members and batch fetch entry details using pipeline (more efficient)
     const entries: LeaderboardEntry[] = [];
-    const members: string[] = [];
     const pipeline = redis.pipeline();
 
-    // withScores returns alternating [member, score, member, score, ...]
-    // So we iterate by 2 to get only the members (at even indices)
-    for (let i = 0; i < membersWithScores.length; i += 2) {
-      const member = membersWithScores[i] as string;
-      if (!member) continue; // Skip if member is undefined
-
+    for (const member of members) {
       const { entryId } = parseLeaderboardMember(member);
-      members.push(member);
       pipeline.hgetall(LEADERBOARD_KEYS.entry(entryId));
     }
 

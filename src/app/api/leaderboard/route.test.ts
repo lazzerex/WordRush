@@ -63,6 +63,11 @@ describe('GET /api/leaderboard', () => {
       new NextRequest('http://localhost:3000/api/leaderboard?duration=30&page=1001')
     );
     expect(hugePage.status).toBe(400);
+
+    const badScope = await GET(
+      new NextRequest('http://localhost:3000/api/leaderboard?duration=30&scope=invalid')
+    );
+    expect(badScope.status).toBe(400);
   });
 
   it('serves cached entries without hitting DB when cache hits', async () => {
@@ -86,11 +91,13 @@ describe('GET /api/leaderboard', () => {
     expect(res.status).toBe(200);
     const json = await res.json();
     expect(json.data.source).toBe('cache');
+    expect(json.data.scope).toBe('best');
     expect(json.data.entries[0].email).toBeUndefined();
+    expect(mockGetFromCache).toHaveBeenCalledWith(30, 1, 10, 'best');
     expect(mockGetPaginated).not.toHaveBeenCalled();
   });
 
-  it('falls back to database and triggers background cache refresh on miss', async () => {
+  it('forwards scope=all and falls back to database on cache miss', async () => {
     mockGetFromCache.mockResolvedValue(null);
     mockGetPaginated.mockResolvedValue({
       entries: [
@@ -107,12 +114,16 @@ describe('GET /api/leaderboard', () => {
     });
 
     const res = await GET(
-      new NextRequest('http://localhost:3000/api/leaderboard?duration=60&page=2&pageSize=10')
+      new NextRequest(
+        'http://localhost:3000/api/leaderboard?duration=60&page=2&pageSize=10&scope=all'
+      )
     );
     expect(res.status).toBe(200);
     const json = await res.json();
     expect(json.data.source).toBe('database');
+    expect(json.data.scope).toBe('all');
     expect(json.data.totalPages).toBe(2);
+    expect(mockGetPaginated).toHaveBeenCalledWith(60, 10, 10, {}, 'all');
     expect(mockRefreshCache).toHaveBeenCalledTimes(1);
   });
 });

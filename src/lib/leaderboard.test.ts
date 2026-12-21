@@ -5,6 +5,7 @@ import {
   buildMiniLeaderboardDisplay,
   classifyLeaderboardRowDeltas,
   compareLeaderboardEntries,
+  deduplicateBestPerPlayer,
   getLeaderboardPageBounds,
   getRealtimeReconnectDelayMs,
   getResultRank,
@@ -96,6 +97,84 @@ describe('getLeaderboardPaginated', () => {
     expect(queriedTables).toEqual(['typing_results', 'public_profiles']);
     expect(result.entries[0]?.username).toBe('public_nick');
     expect(result.entries[0] && 'email' in result.entries[0]).toBe(false);
+  });
+
+  it('deduplicates to best score per player when scope is best', async () => {
+    const duplicateRows = [
+      rawEntry({
+        id: 'a-1',
+        user_id: 'u-1',
+        wpm: 120,
+        accuracy: 99,
+        created_at: '2026-01-02T00:00:00Z',
+      }),
+      rawEntry({
+        id: 'a-2',
+        user_id: 'u-1',
+        wpm: 115,
+        accuracy: 98,
+        created_at: '2026-01-01T00:00:00Z',
+      }),
+      rawEntry({
+        id: 'b-1',
+        user_id: 'u-2',
+        wpm: 110,
+        accuracy: 97,
+        created_at: '2026-01-03T00:00:00Z',
+      }),
+      rawEntry({
+        id: 'b-2',
+        user_id: 'u-2',
+        wpm: 110,
+        accuracy: 99,
+        created_at: '2026-01-04T00:00:00Z',
+      }),
+    ];
+
+    const deduped = deduplicateBestPerPlayer(duplicateRows);
+    expect(deduped.map((row) => row.id)).toEqual(['a-1', 'b-2']);
+
+    const fakeSupabase = {
+      from: vi.fn((table: string) => {
+        if (table === 'typing_results') {
+          return {
+            select: () => ({
+              eq: () => ({
+                order: () => ({
+                  order: () => ({
+                    order: () => ({
+                      range: async () => ({
+                        data: duplicateRows,
+                        error: null,
+                        count: duplicateRows.length,
+                      }),
+                    }),
+                  }),
+                }),
+              }),
+            }),
+          };
+        }
+        return {
+          select: () => ({
+            in: async () => ({
+              data: [
+                { id: 'u-1', username: 'alice' },
+                { id: 'u-2', username: 'bob' },
+              ],
+              error: null,
+            }),
+          }),
+        };
+      }),
+    } as unknown as SupabaseClient;
+
+    const result = await getLeaderboardPaginated(30, 10, 0, fakeSupabase, 'best');
+    expect(result.total).toBe(2);
+    expect(result.entries.map((e) => [e.id, e.username, e.rank])).toEqual([
+      ['a-1', 'alice', 1],
+      ['b-2', 'bob', 2],
+    ]);
   });
 });
 
