@@ -54,6 +54,7 @@ import Navigation from './Navigation';
 import OfflineBanner from './OfflineBanner';
 import { TestConfigBar } from './TypingTest/TestConfigBar';
 import { TestTimer } from './TypingTest/TestTimer';
+import { Word } from './TypingTest/Word';
 import Modal from './ui/Modal';
 
 function assertEveryButtonHasAccessibleName(html: string) {
@@ -85,10 +86,14 @@ describe('SSR accessibility invariants', () => {
     assertEveryButtonHasAccessibleName(html);
   });
 
-  it('renders Navigation landmark without an h1 tag or unlabeled buttons', () => {
+  it('renders Navigation landmark with instant links and without an h1 tag', () => {
     const html = renderToStaticMarkup(React.createElement(Navigation));
     expect(html).toContain('<nav');
     expect(html).toContain('aria-label="Primary navigation"');
+    expect(html).toContain('href="/multiplayer"');
+    expect(html).toContain('href="/leaderboard"');
+    expect(html).toContain('href="/shop"');
+    expect(html).toContain('href="/settings"');
     expect(html).not.toMatch(/<h1[\s>]/i);
     assertEveryButtonHasAccessibleName(html);
   });
@@ -203,6 +208,8 @@ describe('SSR accessibility invariants', () => {
       })
     );
     expect(html).toMatch(/<div role="table" aria-label="Leaderboard"[^>]*><div role="rowgroup">/);
+    expect(html).toContain('tabindex="0"');
+    expect(html).not.toContain('min-w-[720px]');
     expect(html).toContain('role="columnheader"');
     expect(html).toContain('role="cell"');
     assertEveryButtonHasAccessibleName(html);
@@ -255,11 +262,17 @@ describe('SSR accessibility invariants', () => {
     const rankedHtml = renderToStaticMarkup(
       React.createElement(TestConfigBar, {
         config: DEFAULT_TEST_CUSTOMIZATION,
+        selectedDuration: 30,
+        onDurationChange: () => {},
+        onToggleLanguage: () => {},
+        onReset: () => {},
         onChange: () => {},
       })
     );
     expect(rankedHtml).toContain('role="toolbar"');
     expect(rankedHtml).toContain('aria-label="Test customization"');
+    expect(rankedHtml).toContain('aria-label="30s duration"');
+    expect(rankedHtml).toContain('aria-label="Reset test"');
     expect(rankedHtml).not.toContain('>Practice<');
     assertEveryButtonHasAccessibleName(rankedHtml);
 
@@ -289,6 +302,32 @@ describe('SSR accessibility invariants', () => {
     expect(wordsTimerHtml).toContain('words completed');
     expect(wordsTimerHtml).toContain('7');
     expect(wordsTimerHtml).toContain('/ 25');
+
+    const activeWordHtml = renderToStaticMarkup(
+      React.createElement(Word, {
+        word: 'rush',
+        index: 0,
+        currentWordIndex: 0,
+        currentInput: 'rushx',
+        wordStatus: 'pending',
+        pauseCaretBlink: true,
+      })
+    );
+    expect(activeWordHtml).not.toContain('animate-shake');
+    expect(activeWordHtml).not.toContain('bg-zinc-700/70');
+    expect(activeWordHtml).not.toContain('animate-caret');
+
+    const idleWordHtml = renderToStaticMarkup(
+      React.createElement(Word, {
+        word: 'rush',
+        index: 0,
+        currentWordIndex: 0,
+        currentInput: 'r',
+        wordStatus: 'pending',
+        pauseCaretBlink: false,
+      })
+    );
+    expect(idleWordHtml).toContain('animate-caret');
   });
 
   it('renders SettingsClient with one h1, main landmark, and labeled setting controls', () => {

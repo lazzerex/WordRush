@@ -2,9 +2,6 @@
 
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import dynamic from 'next/dynamic';
-import { useRouter } from 'next/navigation';
-import { ShoppingBag, Palette, RotateCcw, Globe, Settings } from 'lucide-react';
-import Dock from './TypingTest/Dock';
 import { TestConfigBar } from './TypingTest/TestConfigBar';
 import { TestTimer } from './TypingTest/TestTimer';
 import { WordsDisplay } from './TypingTest/WordsDisplay';
@@ -62,6 +59,33 @@ const TestResults = dynamic(
   }
 );
 
+const PERSONAL_BESTS_STORAGE_KEY = 'wordrush.personal-bests.v1';
+
+function checkAndUpdateLocalPersonalBest(duration: number, wpm: number): boolean {
+  if (typeof window === 'undefined' || wpm <= 0) {
+    return false;
+  }
+  try {
+    const raw = window.localStorage.getItem(PERSONAL_BESTS_STORAGE_KEY);
+    const parsed = raw ? (JSON.parse(raw) as Record<string, number>) : {};
+    const key = String(duration);
+    const previous = typeof parsed[key] === 'number' ? parsed[key] : null;
+    if (previous === null) {
+      parsed[key] = wpm;
+      window.localStorage.setItem(PERSONAL_BESTS_STORAGE_KEY, JSON.stringify(parsed));
+      return false;
+    }
+    if (wpm > previous) {
+      parsed[key] = wpm;
+      window.localStorage.setItem(PERSONAL_BESTS_STORAGE_KEY, JSON.stringify(parsed));
+      return true;
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
 const SUPPORTED_LANGUAGES = [
   { code: 'en', label: 'English' },
   { code: 'vi', label: 'Tiếng Việt' },
@@ -72,7 +96,6 @@ interface TypingTestProps {
 }
 
 const TypingTest: React.FC<TypingTestProps> = ({ initialSession = null }) => {
-  const router = useRouter();
   const hasInitialSession = Boolean(initialSession && initialSession.wordList.length > 0);
   const testIdRef = useRef<string | null>(
     hasInitialSession ? (initialSession?.sessionId ?? null) : null
@@ -88,6 +111,11 @@ const TypingTest: React.FC<TypingTestProps> = ({ initialSession = null }) => {
     hasInitialSession ? (initialSession?.wordList ?? []) : []
   );
   const [currentWordIndex, setCurrentWordIndex] = useState<number>(0);
+  const [completedElapsedMs, setCompletedElapsedMs] = useState<number>(30_000);
+  const [isNewPersonalBest, setIsNewPersonalBest] = useState<boolean>(false);
+  const [focusDimmed, setFocusDimmed] = useState<boolean>(false);
+  const [isCaretSteady, setIsCaretSteady] = useState<boolean>(false);
+  const caretSteadyTimerRef = useRef<number | null>(null);
   const [currentInput, setCurrentInput] = useState<string>('');
   const [correctChars, setCorrectChars] = useState<number>(0);
   const [incorrectChars, setIncorrectChars] = useState<number>(0);
@@ -738,12 +766,17 @@ const TypingTest: React.FC<TypingTestProps> = ({ initialSession = null }) => {
       setWpm(stats.wpm);
       setAccuracy(stats.accuracy);
       setCompletedDuration(selectedDuration);
+      setCompletedElapsedMs(selectedDuration * 1000);
+      setIsNewPersonalBest(
+        !isPracticeMode && checkAndUpdateLocalPersonalBest(selectedDuration, stats.wpm)
+      );
       setWpmHistory(
         buildWpmProgression(keystrokesRef.current, testStartTimeRef.current, selectedDuration)
       );
     } else {
-      const elapsedExact =
-        testStartTimeRef.current > 0 ? (Date.now() - testStartTimeRef.current) / 1000 : 1;
+      const elapsedMsExact =
+        testStartTimeRef.current > 0 ? Math.max(1000, Date.now() - testStartTimeRef.current) : 1000;
+      const elapsedExact = elapsedMsExact / 1000;
       const chartSeconds = Math.max(1, Math.round(elapsedExact));
       const stats = calculateElapsedStats(
         correctCharsRef.current,
@@ -753,6 +786,8 @@ const TypingTest: React.FC<TypingTestProps> = ({ initialSession = null }) => {
       setWpm(stats.wpm);
       setAccuracy(stats.accuracy);
       setCompletedDuration(chartSeconds);
+      setCompletedElapsedMs(elapsedMsExact);
+      setIsNewPersonalBest(false);
       setWpmHistory(
         buildWpmProgression(keystrokesRef.current, testStartTimeRef.current, chartSeconds)
       );
@@ -775,6 +810,59 @@ const TypingTest: React.FC<TypingTestProps> = ({ initialSession = null }) => {
     void submitResult();
   };
 
+  const focusTypingInput = useCallback(() => {
+    window.requestAnimationFrame(() => {
+      inputRef.current?.focus({ preventScroll: true });
+    });
+  }, []);
+
+  const markTypingPulse = useCallback(() => {
+    setFocusDimmed(true);
+    setIsCaretSteady(true);
+    if (caretSteadyTimerRef.current !== null) {
+      window.clearTimeout(caretSteadyTimerRef.current);
+    }
+    caretSteadyTimerRef.current = window.setTimeout(() => {
+      setIsCaretSteady(false);
+      caretSteadyTimerRef.current = null;
+    }, 550);
+  }, []);
+
+  useEffect(() => {
+    if (!testActive || testComplete) {
+      setFocusDimmed(false);
+      setIsCaretSteady(false);
+      if (caretSteadyTimerRef.current !== null) {
+        window.clearTimeout(caretSteadyTimerRef.current);
+        caretSteadyTimerRef.current = null;
+      }
+      return;
+    }
+
+    const handleMouseMove = () => {
+      setFocusDimmed(false);
+    };
+
+    window.addEventListener('mousemove', handleMouseMove, { passive: true });
+    return () => {
+      window.removeEventListener('mousemove', handleMouseMove);
+    };
+  }, [testActive, testComplete]);
+
+  useEffect(() => {
+    if (typeof document === 'undefined') {
+      return;
+    }
+    if (focusDimmed && testActive && !testComplete) {
+      document.documentElement.dataset.typingFocus = 'true';
+    } else {
+      delete document.documentElement.dataset.typingFocus;
+    }
+    return () => {
+      delete document.documentElement.dataset.typingFocus;
+    };
+  }, [focusDimmed, testActive, testComplete]);
+
   const commitTypingValue = (rawValue: string, previousValue: string) => {
     const normalizedValue = normalizeTypingInput(rawValue);
     const currentWord = normalizeTypingInput(wordsToType[currentWordIndex] ?? '');
@@ -782,10 +870,12 @@ const TypingTest: React.FC<TypingTestProps> = ({ initialSession = null }) => {
     const isStarting = !testActive && !testComplete;
     if (isStarting) {
       setTestActive(true);
+      setOverlayVisible(false);
       testStartTimeRef.current = Date.now();
       keystrokesRef.current = [];
       wordsTypedRef.current = [];
     }
+    markTypingPulse();
 
     if (testActive || isStarting) {
       const committedKeystrokes = extractCommittedKeystrokes(
@@ -897,10 +987,12 @@ const TypingTest: React.FC<TypingTestProps> = ({ initialSession = null }) => {
     if (isComposingRef.current || nativeEvent?.isComposing) {
       if (!testActive && !testComplete) {
         setTestActive(true);
+        setOverlayVisible(false);
         testStartTimeRef.current = Date.now();
         keystrokesRef.current = [];
         wordsTypedRef.current = [];
       }
+      markTypingPulse();
       setCurrentInput(value);
       return;
     }
@@ -996,7 +1088,7 @@ const TypingTest: React.FC<TypingTestProps> = ({ initialSession = null }) => {
 
       if (action === 'arm-restart') {
         tabArmedAtRef.current = Date.now();
-        if (isTypingFocused && testActive) {
+        if ((isTypingFocused && testActive) || testComplete) {
           e.preventDefault();
         }
         return;
@@ -1020,7 +1112,7 @@ const TypingTest: React.FC<TypingTestProps> = ({ initialSession = null }) => {
     return () => {
       window.removeEventListener('keydown', handleShortcutKeyDown);
     };
-  }, [testActive]);
+  }, [testActive, testComplete]);
 
   // Change duration
   const handleDurationChange = (duration: DurationOption) => {
@@ -1094,76 +1186,35 @@ const TypingTest: React.FC<TypingTestProps> = ({ initialSession = null }) => {
     }
   }, [testActive, overlayVisible, testComplete, isLoadingWords, wordPoolError]);
 
+  const activeLanguageLabel =
+    SUPPORTED_LANGUAGES.find((l) => l.code === selectedLanguage)?.label || 'English';
+
+  const handleToggleLanguage = () => {
+    const idx = SUPPORTED_LANGUAGES.findIndex((l) => l.code === selectedLanguage);
+    const nextIdx = (idx + 1) % SUPPORTED_LANGUAGES.length;
+    const nextLanguage = SUPPORTED_LANGUAGES[nextIdx];
+    if (nextLanguage) {
+      userMutatedLanguageRef.current = true;
+      setSelectedLanguage(nextLanguage.code);
+    }
+  };
+
   return (
     <div className="max-w-6xl mx-auto">
-      <div className="flex justify-center mb-4">
-        <Dock
-          items={[
-            {
-              icon: <ShoppingBag className="w-5 h-5" />,
-              label: 'Shop',
-              onClick: () => router.push('/shop'),
-            },
-            {
-              icon: <Palette className="w-5 h-5" />,
-              label: 'Customize',
-              onClick: () => router.push('/customize'),
-            },
-            {
-              icon: <Settings className="w-5 h-5" />,
-              label: 'Settings',
-              onClick: () => router.push('/settings'),
-            },
-            { kind: 'divider' },
-            ...([15, 30, 60, 120] as DurationOption[]).map((duration) => ({
-              icon: (
-                <span
-                  className={`text-sm font-semibold tabular-nums ${customization.mode === 'time' && selectedDuration === duration ? 'text-yellow-400 wr-accent' : 'text-zinc-300'}`}
-                >
-                  {duration}s
-                </span>
-              ),
-              label: `${duration} seconds`,
-              active: customization.mode === 'time' && selectedDuration === duration,
-              onClick: () => handleDurationChange(duration),
-              className:
-                customization.mode === 'time' && selectedDuration === duration
-                  ? 'border-yellow-500/50 bg-zinc-800'
-                  : '',
-            })),
-            { kind: 'divider' },
-            {
-              icon: <RotateCcw className="w-5 h-5" />,
-              label: 'Reset',
-              onClick: handleReset,
-            },
-            {
-              icon: <Globe className="w-5 h-5" />,
-              label:
-                SUPPORTED_LANGUAGES.find((l) => l.code === selectedLanguage)?.label || 'Language',
-              onClick: () => {
-                const idx = SUPPORTED_LANGUAGES.findIndex((l) => l.code === selectedLanguage);
-                const nextIdx = (idx + 1) % SUPPORTED_LANGUAGES.length;
-                const nextLanguage = SUPPORTED_LANGUAGES[nextIdx];
-                if (nextLanguage) {
-                  userMutatedLanguageRef.current = true;
-                  setSelectedLanguage(nextLanguage.code);
-                }
-              },
-            },
-          ]}
-          spring={{ mass: 0.1, stiffness: 150, damping: 12 }}
-          magnification={62}
-          distance={140}
-          baseItemSize={46}
+      {!testComplete && (
+        <TestConfigBar
+          config={customization}
+          selectedDuration={selectedDuration}
+          onDurationChange={handleDurationChange}
+          selectedLanguage={selectedLanguage}
+          languageLabel={activeLanguageLabel}
+          onToggleLanguage={handleToggleLanguage}
+          onReset={handleReset}
+          onConfigApplied={focusTypingInput}
+          disabled={isLoadingWords}
+          onChange={handleCustomizationChange}
         />
-      </div>
-
-      <TestConfigBar
-        config={customization}
-        disabled={isLoadingWords}
-        onChange={handleCustomizationChange}
-      />
+      )}
 
       {/* Main Typing Area or Results */}
       {!testComplete ? (
@@ -1186,6 +1237,7 @@ const TypingTest: React.FC<TypingTestProps> = ({ initialSession = null }) => {
             wordPoolError={wordPoolError}
             caretStyle={appSettings.caretStyle}
             fontSize={appSettings.fontSize}
+            pauseCaretBlink={isCaretSteady}
             onContainerClick={handleContainerClick}
           />
           <HiddenInput
@@ -1197,7 +1249,7 @@ const TypingTest: React.FC<TypingTestProps> = ({ initialSession = null }) => {
             onCompositionStart={handleCompositionStart}
             onCompositionEnd={handleCompositionEnd}
           />
-          <div className="flex flex-col items-center gap-2 pt-1 text-center">
+          <div className="wr-focus-dim flex flex-col items-center gap-2 pt-1 text-center">
             <p className="hidden sm:flex items-center justify-center gap-2 text-xs text-zinc-400">
               <span>
                 <kbd className="rounded border border-zinc-700 bg-zinc-800/80 px-1.5 py-0.5 font-mono text-[11px] text-zinc-200">
@@ -1218,7 +1270,7 @@ const TypingTest: React.FC<TypingTestProps> = ({ initialSession = null }) => {
               </span>
             </p>
             <p className="sm:hidden rounded-lg border border-zinc-700/60 bg-zinc-800/40 px-3 py-1.5 text-xs text-zinc-400">
-              Best on desktop — tap the words above to type on mobile.
+              Best on desktop. Tap the words above to type on mobile.
             </p>
           </div>
         </div>
@@ -1229,6 +1281,9 @@ const TypingTest: React.FC<TypingTestProps> = ({ initialSession = null }) => {
           correctChars={correctChars}
           incorrectChars={incorrectChars}
           duration={completedDuration}
+          elapsedMs={completedElapsedMs}
+          mode={customization.mode}
+          isNewPersonalBest={isNewPersonalBest}
           wpmHistory={wpmHistory}
           coinsEarned={coinsEarned}
           isGuest={isGuestResult}

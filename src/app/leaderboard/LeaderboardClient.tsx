@@ -9,6 +9,7 @@ import {
   getUserRank,
   sortAndRankLeaderboardEntries,
   type LeaderboardRowDelta,
+  type LeaderboardScope,
 } from '@/lib/leaderboard';
 import type { LeaderboardEntry } from '@/types/leaderboard';
 import type { User } from '@supabase/supabase-js';
@@ -22,6 +23,8 @@ import {
   ChevronRight,
 } from 'lucide-react';
 import AppLink from '@/components/AppLink';
+import { isReducedMotionPreferred } from '@/hooks/useAnimatedNumber';
+import { formatRelativeOrUtcDate } from '@/lib/dateFormat';
 import { logger } from '@/lib/logger';
 
 type DurationOption = 15 | 30 | 60 | 120;
@@ -44,11 +47,12 @@ interface LeaderboardClientProps {
 async function fetchLeaderboardChunk(
   duration: DurationOption,
   page: number,
-  pageSize: number
+  pageSize: number,
+  scope: LeaderboardScope
 ): Promise<LeaderboardChunk | null> {
   try {
     const response = await fetch(
-      `/api/leaderboard?duration=${duration}&page=${page}&pageSize=${pageSize}`
+      `/api/leaderboard?duration=${duration}&page=${page}&pageSize=${pageSize}&scope=${scope}`
     );
 
     if (!response.ok) {
@@ -85,6 +89,7 @@ export default function LeaderboardClient({
     : [];
 
   const [selectedDuration, setSelectedDuration] = useState<DurationOption>(30);
+  const [selectedScope, setSelectedScope] = useState<LeaderboardScope>('best');
   const [currentPage, setCurrentPage] = useState(1);
   const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>(initialRankedEntries);
   const [loading, setLoading] = useState(!hasInitialData);
@@ -99,6 +104,7 @@ export default function LeaderboardClient({
   const [rowDeltas, setRowDeltas] = useState<Record<string, LeaderboardRowDelta>>({});
   const [removedRowsCount, setRemovedRowsCount] = useState(0);
   const [prefersReducedMotion, setPrefersReducedMotion] = useState(false);
+  const [clientNowMs, setClientNowMs] = useState<number | null>(null);
 
   const leaderboardRef = useRef<LeaderboardEntry[]>(initialRankedEntries);
   const currentPageRef = useRef(1);
@@ -128,16 +134,32 @@ export default function LeaderboardClient({
   }, [realtimeStatus]);
 
   useEffect(() => {
+    setClientNowMs(Date.now());
+    const interval = window.setInterval(() => {
+      setClientNowMs(Date.now());
+    }, 60000);
+    return () => window.clearInterval(interval);
+  }, []);
+
+  useEffect(() => {
     if (typeof window === 'undefined' || !window.matchMedia) {
       return;
     }
 
     const media = window.matchMedia('(prefers-reduced-motion: reduce)');
-    const update = () => setPrefersReducedMotion(media.matches);
+    const update = () => setPrefersReducedMotion(isReducedMotionPreferred());
     update();
 
+    const observer = typeof MutationObserver !== 'undefined' ? new MutationObserver(update) : null;
+    observer?.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['data-reduced-motion'],
+    });
     media.addEventListener('change', update);
-    return () => media.removeEventListener('change', update);
+    return () => {
+      media.removeEventListener('change', update);
+      observer?.disconnect();
+    };
   }, []);
 
   useEffect(() => {
@@ -159,7 +181,7 @@ export default function LeaderboardClient({
         setLoading(true);
       }
 
-      const result = await fetchLeaderboardChunk(selectedDuration, page, PAGE_SIZE);
+      const result = await fetchLeaderboardChunk(selectedDuration, page, PAGE_SIZE, selectedScope);
 
       if (result) {
         const startRank = (page - 1) * PAGE_SIZE + 1;
@@ -191,7 +213,7 @@ export default function LeaderboardClient({
             }
           }
         }
-        pageCacheRef.current.set(`${selectedDuration}:${page}`, {
+        pageCacheRef.current.set(`${selectedDuration}:${selectedScope}:${page}`, {
           entries: rankedEntries,
           total: result.total,
           cachedAt: Date.now(),
@@ -211,13 +233,18 @@ export default function LeaderboardClient({
         setLoading(false);
       }
     },
-    [selectedDuration]
+    [selectedDuration, selectedScope]
   );
 
   useEffect(() => {
-    if (initialHydrationPendingRef.current && selectedDuration === 30 && currentPage === 1) {
+    if (
+      initialHydrationPendingRef.current &&
+      selectedDuration === 30 &&
+      selectedScope === 'best' &&
+      currentPage === 1
+    ) {
       initialHydrationPendingRef.current = false;
-      pageCacheRef.current.set('30:1', {
+      pageCacheRef.current.set('30:best:1', {
         entries: leaderboardRef.current,
         total: initialTotal ?? 0,
         cachedAt: Date.now(),
@@ -225,7 +252,7 @@ export default function LeaderboardClient({
       return;
     }
 
-    const cacheKey = `${selectedDuration}:${currentPage}`;
+    const cacheKey = `${selectedDuration}:${selectedScope}:${currentPage}`;
     const cached = pageCacheRef.current.get(cacheKey);
     if (cached && Date.now() - cached.cachedAt <= PAGE_CACHE_TTL_MS) {
       hasSettledPageRef.current = true;
@@ -249,30 +276,32 @@ export default function LeaderboardClient({
     setFetchError(null);
     setLoading(true);
 
-    void fetchLeaderboardChunk(selectedDuration, currentPage, PAGE_SIZE).then((result) => {
-      if (cancelled) return;
-      if (result) {
-        const startRank = (currentPage - 1) * PAGE_SIZE + 1;
-        const rankedEntries = sortAndRankLeaderboardEntries(result.entries, startRank);
-        hasSettledPageRef.current = true;
-        pageCacheRef.current.set(cacheKey, {
-          entries: rankedEntries,
-          total: result.total,
-          cachedAt: Date.now(),
-        });
-        setLeaderboard(rankedEntries);
-        setTotalCount(result.total);
-        setFetchError(null);
-      } else {
-        setFetchError('Could not load leaderboard scores. Please try again.');
+    void fetchLeaderboardChunk(selectedDuration, currentPage, PAGE_SIZE, selectedScope).then(
+      (result) => {
+        if (cancelled) return;
+        if (result) {
+          const startRank = (currentPage - 1) * PAGE_SIZE + 1;
+          const rankedEntries = sortAndRankLeaderboardEntries(result.entries, startRank);
+          hasSettledPageRef.current = true;
+          pageCacheRef.current.set(cacheKey, {
+            entries: rankedEntries,
+            total: result.total,
+            cachedAt: Date.now(),
+          });
+          setLeaderboard(rankedEntries);
+          setTotalCount(result.total);
+          setFetchError(null);
+        } else {
+          setFetchError('Could not load leaderboard scores. Please try again.');
+        }
+        setLoading(false);
       }
-      setLoading(false);
-    });
+    );
 
     return () => {
       cancelled = true;
     };
-  }, [selectedDuration, currentPage, initialTotal]);
+  }, [selectedDuration, selectedScope, currentPage, initialTotal]);
 
   const runRealtimeRefresh = useCallback(
     async (insertedId: string | null = null) => {
@@ -511,21 +540,11 @@ export default function LeaderboardClient({
   };
 
   const formatDate = (dateString: string) => {
-    const date = new Date(dateString);
-    const now = new Date();
-    const diffMs = now.getTime() - date.getTime();
-    const diffMins = Math.floor(diffMs / 60000);
-    const diffHours = Math.floor(diffMs / 3600000);
-    const diffDays = Math.floor(diffMs / 86400000);
-
-    if (diffMins < 1) return 'Just now';
-    if (diffMins < 60) return `${diffMins}m ago`;
-    if (diffHours < 24) return `${diffHours}h ago`;
-    if (diffDays < 7) return `${diffDays}d ago`;
-    return date.toLocaleDateString();
+    return formatRelativeOrUtcDate(dateString, clientNowMs);
   };
 
-  const GRID_COLUMNS = 'grid-cols-[5rem_1fr_9rem_9rem_8rem]';
+  const GRID_COLUMNS =
+    'grid-cols-[3.25rem_minmax(0,1fr)_5.25rem_4.25rem] md:grid-cols-[5rem_minmax(0,1fr)_9rem_9rem_8rem]';
   const pageBounds = getLeaderboardPageBounds(totalCount, currentPage, PAGE_SIZE);
   const liveUpdatesEnabled = realtimeStatus === 'live';
 
@@ -533,6 +552,12 @@ export default function LeaderboardClient({
     if (duration === selectedDuration) return;
     setCurrentPage(1);
     setSelectedDuration(duration);
+  };
+
+  const handleScopeSelect = (scope: LeaderboardScope) => {
+    if (scope === selectedScope) return;
+    setCurrentPage(1);
+    setSelectedScope(scope);
   };
 
   return (
@@ -655,20 +680,52 @@ export default function LeaderboardClient({
                     : 'Best verified runs from the community.'}
               </p>
             </div>
-            <button
-              type="button"
-              onClick={() => {
-                void loadPage(currentPage, 'manual');
-              }}
-              disabled={loading || refreshing}
-              className="self-start md:self-auto inline-flex items-center gap-2 rounded-lg border border-zinc-700 bg-zinc-900/60 px-4 py-2 text-sm font-medium text-zinc-200 transition-colors duration-150 hover:border-zinc-500 hover:text-zinc-100 disabled:cursor-not-allowed disabled:opacity-60"
-            >
-              <RefreshCcw
-                className={`w-4 h-4 ${loading || refreshing ? 'animate-spin' : ''}`}
-                aria-hidden="true"
-              />
-              {loading || refreshing ? 'Refreshing' : 'Refresh'}
-            </button>
+            <div className="flex flex-wrap items-center gap-2 self-start md:self-auto">
+              <div
+                role="group"
+                aria-label="Leaderboard view"
+                className="inline-flex rounded-lg border border-zinc-700 bg-zinc-900/60 p-0.5"
+              >
+                <button
+                  type="button"
+                  aria-pressed={selectedScope === 'best'}
+                  onClick={() => handleScopeSelect('best')}
+                  className={`rounded-md px-3 py-1.5 text-xs font-semibold transition-colors duration-150 ${
+                    selectedScope === 'best'
+                      ? 'bg-yellow-500/15 text-yellow-400'
+                      : 'text-zinc-300 hover:text-zinc-100'
+                  }`}
+                >
+                  Best per player
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={selectedScope === 'all'}
+                  onClick={() => handleScopeSelect('all')}
+                  className={`rounded-md px-3 py-1.5 text-xs font-semibold transition-colors duration-150 ${
+                    selectedScope === 'all'
+                      ? 'bg-yellow-500/15 text-yellow-400'
+                      : 'text-zinc-300 hover:text-zinc-100'
+                  }`}
+                >
+                  All runs
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  void loadPage(currentPage, 'manual');
+                }}
+                disabled={loading || refreshing}
+                className="inline-flex items-center gap-2 rounded-lg border border-zinc-700 bg-zinc-900/60 px-4 py-2 text-sm font-medium text-zinc-200 transition-colors duration-150 hover:border-zinc-500 hover:text-zinc-100 disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                <RefreshCcw
+                  className={`w-4 h-4 ${loading || refreshing ? 'animate-spin' : ''}`}
+                  aria-hidden="true"
+                />
+                {loading || refreshing ? 'Refreshing' : 'Refresh'}
+              </button>
+            </div>
           </div>
 
           {fetchError && leaderboard.length > 0 && (
@@ -722,26 +779,31 @@ export default function LeaderboardClient({
             </div>
           ) : (
             <div>
-              <div className="overflow-x-auto">
-                <div role="table" aria-label="Leaderboard" className="min-w-[720px]">
+              <div
+                role="region"
+                aria-label="Leaderboard scores"
+                tabIndex={0}
+                className="overflow-x-auto"
+              >
+                <div role="table" aria-label="Leaderboard" className="w-full">
                   <div role="rowgroup">
                     <div
                       role="row"
                       className={`grid ${GRID_COLUMNS} bg-zinc-900/40 text-left text-xs font-medium uppercase tracking-wider text-zinc-400`}
                     >
-                      <div role="columnheader" className="px-6 py-3.5">
+                      <div role="columnheader" className="px-3 py-3 md:px-6 md:py-3.5">
                         Rank
                       </div>
-                      <div role="columnheader" className="px-6 py-3.5">
+                      <div role="columnheader" className="px-3 py-3 md:px-6 md:py-3.5">
                         Player
                       </div>
-                      <div role="columnheader" className="px-6 py-3.5">
+                      <div role="columnheader" className="px-3 py-3 md:px-6 md:py-3.5">
                         WPM
                       </div>
-                      <div role="columnheader" className="px-6 py-3.5">
-                        Accuracy
+                      <div role="columnheader" className="px-3 py-3 md:px-6 md:py-3.5">
+                        Acc
                       </div>
-                      <div role="columnheader" className="px-6 py-3.5">
+                      <div role="columnheader" className="hidden md:block px-6 py-3.5">
                         When
                       </div>
                     </div>
@@ -752,7 +814,7 @@ export default function LeaderboardClient({
                       <div
                         key={entry.id}
                         role="row"
-                        className={`grid ${GRID_COLUMNS} border-b border-zinc-800/80 transition-colors ${
+                        className={`grid ${GRID_COLUMNS} items-center border-b border-zinc-800/80 transition-colors ${
                           rowDeltas[entry.id]?.type === 'insert'
                             ? 'bg-green-500/10'
                             : rowDeltas[entry.id]?.type === 'move'
@@ -767,47 +829,59 @@ export default function LeaderboardClient({
                             : `${ROW_TRANSITION_MS}ms`,
                         }}
                       >
-                        <div role="cell" className="px-6 py-5 text-lg font-semibold tabular-nums">
+                        <div
+                          role="cell"
+                          className="px-3 py-3.5 md:px-6 md:py-5 text-base md:text-lg font-semibold tabular-nums"
+                        >
                           <div
-                            className={`flex items-center gap-3 ${getRankColor(entry.rank || 0)}`}
+                            className={`flex items-center gap-2 md:gap-3 ${getRankColor(entry.rank || 0)}`}
                           >
                             {getMedalIcon(entry.rank || 0)}
                           </div>
                         </div>
-                        <div role="cell" className="px-6 py-5">
-                          <div className="flex items-center gap-3">
-                            <div className="flex h-9 w-9 items-center justify-center rounded-full bg-zinc-700 text-sm font-semibold text-zinc-100 shrink-0">
+                        <div role="cell" className="px-3 py-3.5 md:px-6 md:py-5 min-w-0">
+                          <div className="flex items-center gap-2.5 md:gap-3 min-w-0">
+                            <div className="hidden sm:flex h-9 w-9 items-center justify-center rounded-full bg-zinc-700 text-sm font-semibold text-zinc-100 shrink-0">
                               {entry.username.charAt(0).toUpperCase()}
                             </div>
                             <div className="min-w-0">
-                              <p className="font-medium text-zinc-100 truncate">{entry.username}</p>
+                              <p className="font-medium text-sm md:text-base text-zinc-100 truncate">
+                                {entry.username}
+                              </p>
                               {isCurrentUser(entry.user_id) && (
                                 <p className="text-xs text-yellow-400">This is you</p>
                               )}
                             </div>
                           </div>
                         </div>
-                        <div role="cell" className="px-6 py-5 tabular-nums">
-                          <div className="flex items-baseline gap-2">
-                            <span className={`text-2xl font-semibold ${getWpmColor(entry.wpm)}`}>
+                        <div role="cell" className="px-3 py-3.5 md:px-6 md:py-5 tabular-nums">
+                          <div className="flex items-baseline gap-1.5 md:gap-2">
+                            <span
+                              className={`text-lg md:text-2xl font-semibold ${getWpmColor(entry.wpm)}`}
+                            >
                               {entry.wpm}
                             </span>
-                            <span className="text-xs uppercase tracking-wider text-zinc-400">
+                            <span className="hidden md:inline text-xs uppercase tracking-wider text-zinc-400">
                               WPM
                             </span>
                           </div>
                         </div>
-                        <div role="cell" className="px-6 py-5 tabular-nums">
+                        <div role="cell" className="px-3 py-3.5 md:px-6 md:py-5 tabular-nums">
                           <div className="flex items-baseline gap-2">
-                            <span className="text-lg font-semibold text-zinc-100">
+                            <span className="text-sm md:text-lg font-semibold text-zinc-100">
                               {entry.accuracy}%
                             </span>
                             {entry.accuracy >= 95 && (
-                              <span className="text-green-400 text-xs font-medium">precise</span>
+                              <span className="hidden md:inline text-green-400 text-xs font-medium">
+                                precise
+                              </span>
                             )}
                           </div>
                         </div>
-                        <div role="cell" className="px-6 py-5 text-sm text-zinc-400">
+                        <div
+                          role="cell"
+                          className="hidden md:block px-6 py-5 text-sm text-zinc-400"
+                        >
                           {formatDate(entry.created_at)}
                           {rowDeltas[entry.id]?.type === 'insert' && (
                             <span className="ml-2 text-green-400 font-semibold">new</span>

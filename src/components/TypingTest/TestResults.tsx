@@ -16,7 +16,7 @@ import {
 import { logger } from '@/lib/logger';
 import type { LeaderboardEntry } from '@/types/leaderboard';
 import type { WpmBucket } from './types';
-import { useAnimatedNumber } from '@/hooks/useAnimatedNumber';
+import { isReducedMotionPreferred, useAnimatedNumber } from '@/hooks/useAnimatedNumber';
 
 interface TestResultsProps {
   wpm: number;
@@ -24,6 +24,9 @@ interface TestResultsProps {
   correctChars: number;
   incorrectChars: number;
   duration: number;
+  elapsedMs?: number;
+  mode?: 'time' | 'words' | 'custom';
+  isNewPersonalBest?: boolean;
   wpmHistory?: WpmBucket[];
   coinsEarned?: number | null;
   isGuest?: boolean;
@@ -44,6 +47,9 @@ export const TestResults: React.FC<TestResultsProps> = ({
   correctChars,
   incorrectChars,
   duration,
+  elapsedMs,
+  mode = 'time',
+  isNewPersonalBest = false,
   wpmHistory,
   coinsEarned,
   isGuest,
@@ -89,11 +95,19 @@ export const TestResults: React.FC<TestResultsProps> = ({
     }
 
     const media = window.matchMedia('(prefers-reduced-motion: reduce)');
-    const update = () => setPrefersReducedMotion(media.matches);
+    const update = () => setPrefersReducedMotion(isReducedMotionPreferred());
     update();
 
+    const observer = typeof MutationObserver !== 'undefined' ? new MutationObserver(update) : null;
+    observer?.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['data-reduced-motion'],
+    });
     media.addEventListener('change', update);
-    return () => media.removeEventListener('change', update);
+    return () => {
+      media.removeEventListener('change', update);
+      observer?.disconnect();
+    };
   }, []);
 
   useEffect(() => {
@@ -317,13 +331,13 @@ export const TestResults: React.FC<TestResultsProps> = ({
 
   return (
     <div className="animate-fadeIn">
-      <div className="bg-zinc-800/40 border border-zinc-700/60 rounded-xl p-5 sm:p-6 space-y-6">
+      <div className="bg-zinc-800/40 border border-zinc-700/60 rounded-xl p-4 sm:p-5 space-y-4">
         <div className="flex items-center justify-between gap-4">
-          <div className="text-left space-y-1">
-            <h2 className="text-2xl font-bold text-zinc-100">
+          <div className="text-left space-y-0.5">
+            <h2 className="text-xl sm:text-2xl font-bold text-zinc-100">
               {isPracticeMode ? 'Practice Complete' : 'Test Complete'}
             </h2>
-            <p className="text-sm text-zinc-400">
+            <p className="text-xs sm:text-sm text-zinc-400">
               {isPracticeMode
                 ? practiceModeLabel || 'Custom practice run complete.'
                 : 'Your score is in. Check where you landed.'}
@@ -334,7 +348,7 @@ export const TestResults: React.FC<TestResultsProps> = ({
             <button
               type="button"
               onClick={() => setShowLeaderboard((current) => !current)}
-              className="inline-flex items-center gap-2 rounded-lg border border-zinc-700 bg-zinc-900/60 px-3 py-2 text-xs font-semibold uppercase tracking-wider text-zinc-300 transition-colors duration-150 hover:border-zinc-500 hover:text-zinc-100"
+              className="inline-flex items-center gap-2 rounded-lg border border-zinc-700 bg-zinc-900/60 px-3 py-1.5 text-xs font-semibold uppercase tracking-wider text-zinc-300 transition-colors duration-150 hover:border-zinc-500 hover:text-zinc-100"
               aria-label={showLeaderboard ? 'Hide leaderboard' : 'Show leaderboard'}
               title={showLeaderboard ? 'Hide leaderboard' : 'Show leaderboard'}
             >
@@ -354,9 +368,9 @@ export const TestResults: React.FC<TestResultsProps> = ({
         </div>
 
         <div
-          className={`grid gap-6 ${!isPracticeMode && showLeaderboard ? 'grid-cols-1 xl:grid-cols-2' : 'grid-cols-1'}`}
+          className={`grid gap-5 ${!isPracticeMode && showLeaderboard ? 'grid-cols-1 xl:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)]' : 'grid-cols-1'}`}
         >
-          <div className="space-y-6">
+          <div className="space-y-4">
             {isSaving && (
               <div className="flex items-center justify-center gap-2 text-xs text-zinc-400">
                 <RotateCcw className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
@@ -368,7 +382,7 @@ export const TestResults: React.FC<TestResultsProps> = ({
                 role="alert"
                 className="flex flex-wrap items-center justify-center gap-3 rounded-xl border border-zinc-700 bg-zinc-900/60 px-3 py-2 text-xs text-zinc-300"
               >
-                <span>Result not saved to your account — the stats above are still yours.</span>
+                <span>Result not saved to your account. Your stats above are still yours.</span>
                 {onRetrySave && (
                   <button
                     type="button"
@@ -386,7 +400,7 @@ export const TestResults: React.FC<TestResultsProps> = ({
                 role="status"
                 className="flex flex-wrap items-center justify-center gap-2 rounded-xl border border-yellow-500/30 bg-yellow-500/10 px-3 py-2 text-xs text-yellow-200"
               >
-                <span>Practice mode — custom settings are not ranked on the leaderboard.</span>
+                <span>Practice mode: custom settings are not ranked on the leaderboard.</span>
               </div>
             )}
             {!isPracticeMode && !isSaving && !saveFailed && isGuest && (
@@ -403,15 +417,13 @@ export const TestResults: React.FC<TestResultsProps> = ({
             )}
 
             {typeof coinsEarned === 'number' && coinsEarned > 0 && (
-              <div className="bg-yellow-500/10 border border-yellow-500/20 rounded-xl p-4">
-                <div className="flex items-center justify-center gap-3">
-                  <Coins className="w-6 h-6 text-yellow-500" aria-hidden="true" />
-                  <div className="text-center">
-                    <div className="text-2xl font-bold text-yellow-500 tabular-nums">
-                      +{Math.round(animatedCoinsEarned)} WRCoins
-                    </div>
-                    <div className="text-xs text-zinc-400">Added to your balance</div>
-                  </div>
+              <div className="bg-yellow-500/10 border border-yellow-500/20 rounded-xl px-4 py-2.5">
+                <div className="flex items-center justify-center gap-2.5">
+                  <Coins className="w-5 h-5 text-yellow-500" aria-hidden="true" />
+                  <span className="text-lg font-bold text-yellow-500 tabular-nums">
+                    +{Math.round(animatedCoinsEarned)} WRCoins
+                  </span>
+                  <span className="text-xs text-zinc-400">added to your balance</span>
                 </div>
               </div>
             )}
@@ -423,11 +435,16 @@ export const TestResults: React.FC<TestResultsProps> = ({
                 correctChars={correctChars}
                 incorrectChars={incorrectChars}
                 duration={duration}
+                elapsedMs={elapsedMs}
+                mode={mode}
+                isPracticeMode={isPracticeMode}
+                practiceModeLabel={practiceModeLabel}
+                isNewPersonalBest={isNewPersonalBest}
                 wpmHistory={wpmHistory}
               />
             </div>
 
-            <div className="flex items-center justify-center gap-4 pt-2">
+            <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
               <button
                 type="button"
                 onClick={onReset}
@@ -436,15 +453,24 @@ export const TestResults: React.FC<TestResultsProps> = ({
                 <RotateCcw className="w-4 h-4" aria-hidden="true" />
                 Try Again
               </button>
+              <span className="hidden sm:inline-flex items-center gap-1 text-xs text-zinc-400">
+                <kbd className="rounded border border-zinc-700 bg-zinc-800/80 px-1.5 py-0.5 font-mono text-[11px] text-zinc-200">
+                  Tab
+                </kbd>
+                <span>+</span>
+                <kbd className="rounded border border-zinc-700 bg-zinc-800/80 px-1.5 py-0.5 font-mono text-[11px] text-zinc-200">
+                  Enter
+                </kbd>
+              </span>
             </div>
           </div>
 
           {!isPracticeMode && showLeaderboard && (
-            <div className="rounded-xl border border-zinc-700/70 bg-zinc-900/50 p-4 md:p-5">
-              <div className="mb-4 flex items-center justify-between gap-2">
+            <div className="rounded-xl border border-zinc-700/70 bg-zinc-900/50 p-4">
+              <div className="mb-3 flex items-center justify-between gap-2">
                 <div>
                   <p className="text-xs font-medium text-zinc-400">Live leaderboard</p>
-                  <h3 className="text-lg font-semibold text-zinc-100 flex items-center gap-2 tabular-nums">
+                  <h3 className="text-base font-semibold text-zinc-100 flex items-center gap-2 tabular-nums">
                     <Trophy className="w-4 h-4 text-yellow-400" aria-hidden="true" />
                     Top {PREVIEW_SIZE} for {duration}s
                   </h3>
@@ -473,13 +499,13 @@ export const TestResults: React.FC<TestResultsProps> = ({
                 </div>
               </div>
 
-              <div className="space-y-2">
+              <div className="space-y-1.5">
                 {loadingLeaderboard && rowsToRender.length === 0 ? (
-                  <div className="space-y-2">
+                  <div className="space-y-1.5">
                     {Array.from({ length: PREVIEW_SIZE }).map((_, index) => (
                       <div
                         key={`skeleton-${index}`}
-                        className="h-11 rounded-xl bg-zinc-800/70 animate-pulse-soft"
+                        className="h-9 rounded-lg bg-zinc-800/70 animate-pulse-soft"
                       />
                     ))}
                   </div>
@@ -495,7 +521,7 @@ export const TestResults: React.FC<TestResultsProps> = ({
                     return (
                       <div
                         key={entry.id}
-                        className={`flex items-center justify-between rounded-xl border px-3 py-2.5 transition-colors ${
+                        className={`flex items-center justify-between rounded-lg border px-3 py-1.5 transition-colors ${
                           highlighted
                             ? 'border-yellow-500/60 bg-yellow-500/10'
                             : delta?.type === 'insert'
@@ -505,43 +531,40 @@ export const TestResults: React.FC<TestResultsProps> = ({
                                 : 'border-zinc-800 bg-zinc-900/40'
                         }`}
                         style={{
-                          transitionDelay: prefersReducedMotion ? '0ms' : `${index * 40}ms`,
+                          transitionDelay: prefersReducedMotion ? '0ms' : `${index * 30}ms`,
                           transitionDuration: prefersReducedMotion
                             ? '0ms'
                             : `${ROW_TRANSITION_MS}ms`,
                         }}
                       >
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-2 text-sm">
-                            <span
-                              className={`font-semibold tabular-nums ${highlighted ? 'text-yellow-300' : 'text-zinc-300'}`}
-                            >
-                              #{entry.rank || '-'}
+                        <div className="min-w-0 flex items-center gap-2 text-sm">
+                          <span
+                            className={`w-7 shrink-0 font-semibold tabular-nums ${highlighted ? 'text-yellow-300' : 'text-zinc-300'}`}
+                          >
+                            #{entry.rank || '-'}
+                          </span>
+                          <span
+                            className={`truncate ${highlighted ? 'text-yellow-200 font-medium' : 'text-zinc-200'}`}
+                          >
+                            {highlighted ? 'You' : entry.username}
+                          </span>
+                          {delta?.type === 'insert' && !highlighted && (
+                            <span className="text-[11px] font-medium text-green-400">new</span>
+                          )}
+                          {delta?.type === 'move' && (
+                            <span className="text-[11px] text-yellow-400">
+                              #{delta.previousRank || '-'}
                             </span>
-                            <span
-                              className={`truncate ${highlighted ? 'text-yellow-200' : 'text-zinc-200'}`}
-                            >
-                              {highlighted ? 'You' : entry.username}
-                            </span>
-                          </div>
-                          <p className="text-xs text-zinc-400">
-                            {highlighted
-                              ? 'Latest run added to leaderboard'
-                              : delta?.type === 'insert'
-                                ? 'New on this panel'
-                                : delta?.type === 'move'
-                                  ? `Moved from #${delta.previousRank || '-'}`
-                                  : 'Verified run'}
-                          </p>
+                          )}
                         </div>
 
-                        <div className="text-right tabular-nums">
-                          <div
+                        <div className="flex items-center gap-3 text-right tabular-nums shrink-0">
+                          <span
                             className={`text-sm font-semibold ${highlighted ? 'text-yellow-300' : 'text-zinc-100'}`}
                           >
                             {entry.wpm} WPM
-                          </div>
-                          <p className="text-xs text-zinc-400">{entry.accuracy}% acc</p>
+                          </span>
+                          <span className="text-xs text-zinc-400 w-10">{entry.accuracy}%</span>
                         </div>
                       </div>
                     );
@@ -549,26 +572,24 @@ export const TestResults: React.FC<TestResultsProps> = ({
                 )}
 
                 {pinnedEntry && (
-                  <div className="border-t border-zinc-800 pt-2 mt-2">
+                  <div className="border-t border-zinc-800 pt-1.5 mt-1.5">
                     <div
                       key={pinnedEntry.id}
-                      className="flex items-center justify-between rounded-xl border border-yellow-500/60 bg-yellow-500/10 px-3 py-2.5"
+                      className="flex items-center justify-between rounded-lg border border-yellow-500/60 bg-yellow-500/10 px-3 py-1.5"
                     >
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2 text-sm">
-                          <span className="font-semibold tabular-nums text-yellow-300">
-                            #{pinnedEntry.rank ?? '-'}
-                          </span>
-                          <span className="truncate text-yellow-200">You</span>
-                        </div>
-                        <p className="text-xs text-zinc-400">Your latest run</p>
+                      <div className="min-w-0 flex items-center gap-2 text-sm">
+                        <span className="w-7 shrink-0 font-semibold tabular-nums text-yellow-300">
+                          #{pinnedEntry.rank ?? '-'}
+                        </span>
+                        <span className="truncate text-yellow-200 font-medium">You</span>
+                        <span className="text-[11px] text-zinc-400">Your latest run</span>
                       </div>
 
-                      <div className="text-right tabular-nums">
-                        <div className="text-sm font-semibold text-yellow-300">
+                      <div className="flex items-center gap-3 text-right tabular-nums shrink-0">
+                        <span className="text-sm font-semibold text-yellow-300">
                           {pinnedEntry.wpm} WPM
-                        </div>
-                        <p className="text-xs text-zinc-400">{pinnedEntry.accuracy}% acc</p>
+                        </span>
+                        <span className="text-xs text-zinc-400 w-10">{pinnedEntry.accuracy}%</span>
                       </div>
                     </div>
                   </div>

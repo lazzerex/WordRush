@@ -14,7 +14,7 @@ describe('TurnstileWidget', () => {
     expect(html).toBe('');
   });
 
-  it('renders container element when a site key is provided', () => {
+  it('renders dark-framed container element when a site key is provided', () => {
     const html = renderToStaticMarkup(
       React.createElement(TurnstileWidget, {
         siteKey: '0x4AAAAAA-test-key',
@@ -22,6 +22,8 @@ describe('TurnstileWidget', () => {
         onVerify: () => {},
       })
     );
-    expect(html).toBe('<div class="turnstile-box"></div>');
+    expect(html).toContain('turnstile-box');
+    expect(html).toContain('bg-zinc-950/90');
+    expect(html).toContain('color-scheme:dark');
   });
 });

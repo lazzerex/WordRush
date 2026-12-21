@@ -13,6 +13,8 @@ import {
   Shield,
   FileText,
   Swords,
+  Palette,
+  Settings,
 } from 'lucide-react';
 import { COINS_EVENT, CoinsEventDetail, broadcastResetTestEvent } from '@/lib/ui-events';
 import { logger } from '@/lib/logger';
@@ -187,26 +189,12 @@ export default function Navigation() {
     dispatch({ type: 'SIGNED_OUT' });
   };
 
-  if (!hasResolvedInitialAuth) {
-    return (
-      <nav
-        aria-label="Primary navigation"
-        className="fixed top-0 left-0 right-0 z-50 bg-zinc-900/90 backdrop-blur-md border-b border-zinc-800 wr-elevated wr-border"
-      >
-        <div className="max-w-7xl mx-auto px-3 sm:px-6 py-3 sm:py-4">
-          <div className="flex items-center justify-between gap-2">
-            <div className="h-8 w-28 sm:w-32 bg-zinc-800 animate-pulse rounded-lg" />
-            <div className="h-8 w-24 bg-zinc-800 animate-pulse rounded-lg" />
-          </div>
-        </div>
-      </nav>
-    );
-  }
+  const isThemesActive = pathname === '/shop' || pathname === '/customize';
 
   return (
     <nav
       aria-label="Primary navigation"
-      className="fixed top-0 left-0 right-0 z-50 bg-zinc-900/90 backdrop-blur-md border-b border-zinc-800 wr-elevated wr-border"
+      className="wr-focus-dim fixed top-0 left-0 right-0 z-50 bg-zinc-900/90 backdrop-blur-md border-b border-zinc-800 wr-elevated wr-border"
     >
       <div className="max-w-7xl mx-auto px-3 sm:px-6 py-3 sm:py-4">
         <div className="flex items-center justify-between gap-2">
@@ -241,7 +229,7 @@ export default function Navigation() {
           </div>
 
           <div className="flex items-center gap-1 lg:gap-1.5 shrink-0">
-            {user && (
+            {hasResolvedInitialAuth && user && (
               <div
                 className="flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 bg-yellow-500/10 border border-yellow-500/20 rounded-lg lg:mr-0.5 wr-border"
                 aria-label={`${coins} coins`}
@@ -285,7 +273,40 @@ export default function Navigation() {
               <span className="sr-only sm:not-sr-only sm:inline">Leaderboard</span>
             </AppLink>
 
-            {user ? (
+            <AppLink
+              href="/shop"
+              loadingMessage="Opening themes…"
+              aria-current={isThemesActive ? 'page' : undefined}
+              className={`px-2 sm:px-2.5 lg:px-3 py-2 transition-colors duration-150 font-medium text-sm flex items-center gap-1.5 lg:gap-2 rounded-lg hover:bg-zinc-800/60 ${
+                isThemesActive
+                  ? 'text-yellow-500 wr-accent bg-zinc-800/50'
+                  : 'text-zinc-400 hover:text-zinc-100 wr-text-secondary'
+              }`}
+            >
+              <Palette className="w-4 h-4" aria-hidden="true" />
+              <span className="sr-only lg:not-sr-only lg:inline">Themes</span>
+            </AppLink>
+
+            <AppLink
+              href="/settings"
+              loadingMessage="Opening settings…"
+              aria-current={pathname === '/settings' ? 'page' : undefined}
+              className={`px-2 sm:px-2.5 lg:px-3 py-2 transition-colors duration-150 font-medium text-sm flex items-center gap-1.5 lg:gap-2 rounded-lg hover:bg-zinc-800/60 ${
+                pathname === '/settings'
+                  ? 'text-yellow-500 wr-accent bg-zinc-800/50'
+                  : 'text-zinc-400 hover:text-zinc-100 wr-text-secondary'
+              }`}
+            >
+              <Settings className="w-4 h-4" aria-hidden="true" />
+              <span className="sr-only lg:not-sr-only lg:inline">Settings</span>
+            </AppLink>
+
+            {!hasResolvedInitialAuth ? (
+              <div
+                aria-hidden="true"
+                className="h-9 w-20 sm:w-32 rounded-lg bg-zinc-800/70 animate-pulse"
+              />
+            ) : user ? (
               <>
                 {isAdmin && (
                   <AppLink

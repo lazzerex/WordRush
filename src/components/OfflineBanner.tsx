@@ -37,7 +37,7 @@ export default function OfflineBanner() {
     >
       <span className="inline-flex items-center justify-center gap-2">
         <WifiOff className="w-4 h-4 shrink-0" aria-hidden="true" />
-        <span>You are offline — score saving and live updates will resume when reconnected.</span>
+        <span>You are offline. Score saving and live updates will resume when reconnected.</span>
       </span>
     </div>
   );

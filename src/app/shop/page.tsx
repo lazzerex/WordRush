@@ -24,11 +24,13 @@ export default async function ShopPage() {
     redirect('/login');
   }
 
-  const [{ data: profile }, { data: allThemes }, { data: userThemes }] = await Promise.all([
-    supabase.from('profiles').select('coins').eq('id', user.id).maybeSingle(),
-    supabase.from('themes').select('*').order('price', { ascending: true }),
-    supabase.from('user_themes').select('theme_id').eq('user_id', user.id),
-  ]);
+  const [{ data: profile }, { data: settings }, { data: allThemes }, { data: userThemes }] =
+    await Promise.all([
+      supabase.from('profiles').select('coins').eq('id', user.id).maybeSingle(),
+      supabase.from('user_settings').select('active_theme_id').eq('user_id', user.id).maybeSingle(),
+      supabase.from('themes').select('*').order('price', { ascending: true }),
+      supabase.from('user_themes').select('theme_id').eq('user_id', user.id),
+    ]);
 
   const purchasedThemeIds = new Set((userThemes ?? []).map((ut) => ut.theme_id));
   const initialThemes: ShopThemeWithOwnership[] = ((allThemes as Theme[] | null) ?? []).map(
@@ -38,5 +40,11 @@ export default async function ShopPage() {
     })
   );
 
-  return <ShopClient initialThemes={initialThemes} initialCoins={profile?.coins ?? 0} />;
+  return (
+    <ShopClient
+      initialThemes={initialThemes}
+      initialCoins={profile?.coins ?? 0}
+      initialActiveThemeId={settings?.active_theme_id ?? null}
+    />
+  );
 }

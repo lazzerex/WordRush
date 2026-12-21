@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import AppLink from '@/components/AppLink';
-import { Palette, Lock, Check, Settings, ShoppingCart } from 'lucide-react';
+import { Palette, Lock, Check, ShoppingBag } from 'lucide-react';
 import type { Theme } from '@/types/database';
 import { createSynchronousActionLock } from '@/lib/actionLock';
 import { applyThemeVariables, storeThemePreference } from '@/lib/theme';
@@ -187,18 +187,20 @@ export default function CustomizeClient({
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-8">
             <div>
               <h1 className="text-2xl sm:text-3xl font-bold text-zinc-100 mb-1.5 flex items-center gap-3 wr-text-primary">
-                <Settings className="w-7 h-7 text-yellow-500" aria-hidden="true" />
-                Customize
+                <Palette className="w-7 h-7 text-yellow-500 wr-accent" aria-hidden="true" />
+                My Themes
               </h1>
-              <p className="text-sm text-zinc-400 wr-text-secondary">Choose your preferred theme</p>
+              <p className="text-sm text-zinc-400 wr-text-secondary">
+                Switch between your unlocked color themes.
+              </p>
             </div>
             <AppLink
               href="/shop"
-              loadingMessage="Loading shop…"
-              className="self-start sm:self-auto px-4 py-2.5 text-yellow-400 hover:text-yellow-300 transition-colors duration-150 font-medium text-sm flex items-center gap-2 rounded-lg hover:bg-yellow-500/10 border border-yellow-500/20"
+              loadingMessage="Loading themes…"
+              className="self-start sm:self-auto px-4 py-2.5 text-yellow-400 hover:text-yellow-300 transition-colors duration-150 font-medium text-sm flex items-center gap-2 rounded-lg hover:bg-yellow-500/10 border border-yellow-500/20 wr-accent"
             >
-              <ShoppingCart className="w-4 h-4" aria-hidden="true" />
-              <span>Shop</span>
+              <ShoppingBag className="w-4 h-4" aria-hidden="true" />
+              <span>Theme Shop</span>
             </AppLink>
           </div>
 

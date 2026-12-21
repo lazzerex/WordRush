@@ -12,6 +12,7 @@ import {
   type StreakSummary,
 } from '@/lib/accountStats';
 import { DURATION_OPTIONS } from '@/constants/testConfig';
+import { formatDateTimeHydrationSafe, formatUtcDate } from '@/lib/dateFormat';
 import { getUserStats } from '@/lib/typingResults';
 import type { UserStats } from '@/types/database';
 import ActivityHeatmap from '@/components/ActivityHeatmap';
@@ -77,8 +78,13 @@ export default function AccountClient({
   const [streak, setStreak] = useState<StreakSummary>(
     initialStreak ?? { currentStreak: 0, longestStreak: 0, lastActivityDate: null }
   );
+  const [isClientMounted, setIsClientMounted] = useState(false);
   const router = useRouter();
   const { supabase } = useSupabase();
+
+  useEffect(() => {
+    setIsClientMounted(true);
+  }, []);
 
   const personalBests = useMemo(
     () => computePersonalBests(stats?.allResults ?? []),
@@ -241,11 +247,7 @@ export default function AccountClient({
 
   const username = user.user_metadata?.username || user.email?.split('@')[0] || 'User';
   const email = user.email || '';
-  const createdAt = new Date(user.created_at).toLocaleDateString('en-US', {
-    year: 'numeric',
-    month: 'long',
-    day: 'numeric',
-  });
+  const createdAt = formatUtcDate(user.created_at, 'long');
   const matchesPlayed = profile?.matches_played ?? 0;
   const hasRankedMatches = matchesPlayed > 0;
   const rankedWins = profile?.wins ?? 0;
@@ -653,7 +655,7 @@ export default function AccountClient({
                             </p>
                           </div>
                           <div className="text-sm text-zinc-400 sm:justify-self-end">
-                            {new Date(result.created_at).toLocaleString()}
+                            {formatDateTimeHydrationSafe(result.created_at, isClientMounted)}
                           </div>
                         </div>
                       ))}
@@ -762,7 +764,8 @@ export default function AccountClient({
 
               {profile.last_ranked_at && (
                 <div className="mt-5 text-xs text-zinc-400">
-                  Last ranked match: {new Date(profile.last_ranked_at).toLocaleString()}
+                  Last ranked match:{' '}
+                  {formatDateTimeHydrationSafe(profile.last_ranked_at, isClientMounted)}
                 </div>
               )}
 

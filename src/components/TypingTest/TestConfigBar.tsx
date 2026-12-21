@@ -1,8 +1,9 @@
 'use client';
 
 import { useState } from 'react';
-import { Code2, FileText, Hash, Sparkles } from 'lucide-react';
+import { Code2, FileText, Globe, Hash, RotateCcw, Sparkles } from 'lucide-react';
 import Modal from '@/components/ui/Modal';
+import { DURATION_OPTIONS } from '@/constants/testConfig';
 import {
   MAX_CUSTOM_TEXT_CHARS,
   MAX_CUSTOM_WORDS,
@@ -15,9 +16,17 @@ import {
   type WordCountOption,
   type WordRangeOption,
 } from '@/lib/testCustomization';
+import type { DurationOption } from './types';
 
 interface TestConfigBarProps {
   config: TestCustomizationConfig;
+  selectedDuration?: DurationOption;
+  onDurationChange?: (duration: DurationOption) => void;
+  selectedLanguage?: string;
+  languageLabel?: string;
+  onToggleLanguage?: () => void;
+  onReset?: () => void;
+  onConfigApplied?: () => void;
   disabled?: boolean;
   onChange: (next: TestCustomizationConfig) => void;
 }
@@ -34,7 +43,18 @@ const RANGE_LABELS: Record<WordRangeOption, string> = {
   top1000: 'Top 1000',
 };
 
-export function TestConfigBar({ config, disabled = false, onChange }: TestConfigBarProps) {
+export function TestConfigBar({
+  config,
+  selectedDuration = 30,
+  onDurationChange,
+  selectedLanguage = 'en',
+  languageLabel = 'English',
+  onToggleLanguage,
+  onReset,
+  onConfigApplied,
+  disabled = false,
+  onChange,
+}: TestConfigBarProps) {
   const [customModalOpen, setCustomModalOpen] = useState(false);
   const [draftCustomText, setDraftCustomText] = useState(config.customText);
   const [customError, setCustomError] = useState<string | null>(null);
@@ -42,28 +62,41 @@ export function TestConfigBar({ config, disabled = false, onChange }: TestConfig
   const ranked = isRankedTestConfig(config);
   const draftWordCount = parseCustomTextWords(draftCustomText).length;
 
+  const finishPointerAction = (event: React.MouseEvent<HTMLButtonElement>) => {
+    if (event.detail > 0) {
+      event.currentTarget.blur();
+      onConfigApplied?.();
+    }
+  };
+
   const openCustomModal = () => {
     setDraftCustomText(config.customText);
     setCustomError(null);
     setCustomModalOpen(true);
   };
 
-  const handleModeSelect = (mode: TestMode) => {
+  const handleModeSelect = (mode: TestMode, event: React.MouseEvent<HTMLButtonElement>) => {
     if (mode === 'custom' && parseCustomTextWords(config.customText).length === 0) {
       openCustomModal();
       return;
     }
     onChange({ ...config, mode });
+    finishPointerAction(event);
   };
 
-  const handleWordCountSelect = (wordCount: WordCountOption) => {
+  const handleWordCountSelect = (
+    wordCount: WordCountOption,
+    event: React.MouseEvent<HTMLButtonElement>
+  ) => {
     onChange({ ...config, mode: 'words', wordCount });
+    finishPointerAction(event);
   };
 
-  const handleCycleWordRange = () => {
+  const handleCycleWordRange = (event: React.MouseEvent<HTMLButtonElement>) => {
     const idx = WORD_RANGE_OPTIONS.indexOf(config.wordRange);
     const nextRange = WORD_RANGE_OPTIONS[(idx + 1) % WORD_RANGE_OPTIONS.length] ?? 'all';
     onChange({ ...config, wordRange: nextRange });
+    finishPointerAction(event);
   };
 
   const handleApplyCustomText = (e: React.FormEvent) => {
@@ -80,6 +113,7 @@ export function TestConfigBar({ config, disabled = false, onChange }: TestConfig
     });
     setCustomError(null);
     setCustomModalOpen(false);
+    onConfigApplied?.();
   };
 
   const pillClass = (active: boolean) =>
@@ -90,7 +124,7 @@ export function TestConfigBar({ config, disabled = false, onChange }: TestConfig
     }`;
 
   return (
-    <div className="flex flex-col items-center gap-2 mb-6">
+    <div className="wr-focus-dim flex flex-col items-center gap-2 mb-6">
       <div
         role="toolbar"
         aria-label="Test customization"
@@ -103,13 +137,37 @@ export function TestConfigBar({ config, disabled = false, onChange }: TestConfig
               type="button"
               disabled={disabled}
               aria-pressed={config.mode === mode}
-              onClick={() => handleModeSelect(mode)}
+              onClick={(event) => handleModeSelect(mode, event)}
               className={pillClass(config.mode === mode)}
             >
               {MODE_LABELS[mode]}
             </button>
           ))}
         </div>
+
+        {config.mode === 'time' && onDurationChange && (
+          <>
+            <span aria-hidden="true" className="mx-1 h-4 w-px bg-zinc-700/70" />
+            <div className="inline-flex items-center gap-1">
+              {DURATION_OPTIONS.map((duration) => (
+                <button
+                  key={duration}
+                  type="button"
+                  disabled={disabled}
+                  aria-pressed={selectedDuration === duration}
+                  aria-label={`${duration}s duration`}
+                  onClick={(event) => {
+                    onDurationChange(duration);
+                    finishPointerAction(event);
+                  }}
+                  className={`${pillClass(selectedDuration === duration)} tabular-nums`}
+                >
+                  {duration}s
+                </button>
+              ))}
+            </div>
+          </>
+        )}
 
         {config.mode === 'words' && (
           <>
@@ -122,7 +180,7 @@ export function TestConfigBar({ config, disabled = false, onChange }: TestConfig
                   disabled={disabled}
                   aria-pressed={config.wordCount === count}
                   aria-label={`${count} words`}
-                  onClick={() => handleWordCountSelect(count)}
+                  onClick={(event) => handleWordCountSelect(count, event)}
                   className={`${pillClass(config.wordCount === count)} tabular-nums`}
                 >
                   {count}
@@ -155,7 +213,10 @@ export function TestConfigBar({ config, disabled = false, onChange }: TestConfig
                 type="button"
                 disabled={disabled}
                 aria-pressed={config.punctuation}
-                onClick={() => onChange({ ...config, punctuation: !config.punctuation })}
+                onClick={(event) => {
+                  onChange({ ...config, punctuation: !config.punctuation });
+                  finishPointerAction(event);
+                }}
                 className={`${pillClass(config.punctuation)} inline-flex items-center gap-1`}
               >
                 <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
@@ -165,7 +226,10 @@ export function TestConfigBar({ config, disabled = false, onChange }: TestConfig
                 type="button"
                 disabled={disabled}
                 aria-pressed={config.numbers}
-                onClick={() => onChange({ ...config, numbers: !config.numbers })}
+                onClick={(event) => {
+                  onChange({ ...config, numbers: !config.numbers });
+                  finishPointerAction(event);
+                }}
                 className={`${pillClass(config.numbers)} inline-flex items-center gap-1`}
               >
                 <Hash className="w-3.5 h-3.5" aria-hidden="true" />
@@ -175,12 +239,13 @@ export function TestConfigBar({ config, disabled = false, onChange }: TestConfig
                 type="button"
                 disabled={disabled}
                 aria-pressed={config.topic === 'programming'}
-                onClick={() =>
+                onClick={(event) => {
                   onChange({
                     ...config,
                     topic: config.topic === 'programming' ? 'common' : 'programming',
-                  })
-                }
+                  });
+                  finishPointerAction(event);
+                }}
                 className={`${pillClass(config.topic === 'programming')} inline-flex items-center gap-1`}
               >
                 <Code2 className="w-3.5 h-3.5" aria-hidden="true" />
@@ -195,6 +260,45 @@ export function TestConfigBar({ config, disabled = false, onChange }: TestConfig
                   className={pillClass(config.wordRange !== 'all')}
                 >
                   {RANGE_LABELS[config.wordRange]}
+                </button>
+              )}
+            </div>
+          </>
+        )}
+
+        {(onToggleLanguage || onReset) && (
+          <>
+            <span aria-hidden="true" className="mx-1 h-4 w-px bg-zinc-700/70" />
+            <div className="inline-flex items-center gap-1">
+              {onToggleLanguage && (
+                <button
+                  type="button"
+                  disabled={disabled}
+                  onClick={(event) => {
+                    onToggleLanguage();
+                    finishPointerAction(event);
+                  }}
+                  aria-label={`Language: ${languageLabel}`}
+                  title={`Switch language (${languageLabel})`}
+                  className={`${pillClass(false)} inline-flex items-center gap-1`}
+                >
+                  <Globe className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>{selectedLanguage === 'vi' ? 'Tiếng Việt' : 'English'}</span>
+                </button>
+              )}
+              {onReset && (
+                <button
+                  type="button"
+                  disabled={disabled}
+                  onClick={(event) => {
+                    onReset();
+                    finishPointerAction(event);
+                  }}
+                  aria-label="Reset test"
+                  title="Reset test"
+                  className={`${pillClass(false)} inline-flex items-center justify-center`}
+                >
+                  <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
                 </button>
               )}
             </div>

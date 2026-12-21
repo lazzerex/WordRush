@@ -64,7 +64,9 @@ describe('TestResults guest prompt', () => {
     );
     expect(html).toContain('Practice Complete');
     expect(html).toContain('25 words · Punctuation');
-    expect(html).toContain('Practice mode — custom settings are not ranked on the leaderboard.');
+    expect(html).toContain('Practice mode: custom settings are not ranked on the leaderboard.');
+    expect(html).toContain('Try Again');
+    expect(html).toContain('Tab');
     expect(html).not.toContain('Sign in to save this score');
     expect(html).not.toContain('Live leaderboard');
   });

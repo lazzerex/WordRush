@@ -265,6 +265,19 @@ dialog::backdrop {
   will-change: transform;
 }
 
+.wr-focus-dim {
+  transition: opacity 220ms var(--ease-smooth);
+}
+
+html[data-typing-focus='true'] .wr-focus-dim {
+  opacity: 0.15;
+}
+
+html[data-typing-focus='true'] .wr-focus-dim:hover,
+html[data-typing-focus='true'] .wr-focus-dim:focus-within {
+  opacity: 1;
+}
+
 .animate-shake {
   animation: shake 0.2s ease-in-out;
 }
@@ -410,7 +423,7 @@ dialog::backdrop {
 
 .wr-accent-bg {
   background-color: var(--color-accent-primary) !important;
-  color: var(--color-bg-primary) !important;
+  color: var(--color-accent-foreground) !important;
 }
 
 .wr-elevated {
@@ -546,6 +559,97 @@ dialog::backdrop {
 .text-zinc-600,
 .text-zinc-700 {
   color: var(--color-text-tertiary) !important;
+}
+
+.text-yellow-500,
+.text-yellow-400,
+.text-yellow-300,
+.text-yellow-200 {
+  color: var(--color-accent-primary) !important;
+}
+
+.hover\:text-yellow-400:hover,
+.hover\:text-yellow-300:hover {
+  color: var(--color-accent-secondary) !important;
+}
+
+.bg-yellow-500,
+.bg-yellow-400 {
+  background-color: var(--color-accent-primary) !important;
+}
+
+.hover\:bg-yellow-400:hover {
+  background-color: var(--color-accent-secondary) !important;
+}
+
+.bg-yellow-500.text-zinc-950,
+.bg-yellow-400.text-zinc-950 {
+  color: var(--color-accent-foreground) !important;
+}
+
+.bg-yellow-500\/75 {
+  background-color: color-mix(in srgb, var(--color-accent-primary) 75%, transparent) !important;
+}
+
+.bg-yellow-500\/50 {
+  background-color: color-mix(in srgb, var(--color-accent-primary) 50%, transparent) !important;
+}
+
+.bg-yellow-400\/35 {
+  background-color: color-mix(in srgb, var(--color-accent-primary) 35%, transparent) !important;
+}
+
+.bg-yellow-500\/25 {
+  background-color: color-mix(in srgb, var(--color-accent-primary) 25%, transparent) !important;
+}
+
+.bg-yellow-500\/20 {
+  background-color: color-mix(in srgb, var(--color-accent-primary) 20%, transparent) !important;
+}
+
+.bg-yellow-500\/15 {
+  background-color: color-mix(in srgb, var(--color-accent-primary) 15%, transparent) !important;
+}
+
+.bg-yellow-500\/10 {
+  background-color: color-mix(in srgb, var(--color-accent-primary) 10%, transparent) !important;
+}
+
+.bg-yellow-500\/5 {
+  background-color: color-mix(in srgb, var(--color-accent-primary) 6%, transparent) !important;
+}
+
+.border-yellow-500,
+.border-yellow-400 {
+  border-color: var(--color-accent-primary) !important;
+}
+
+.border-yellow-500\/70 {
+  border-color: color-mix(in srgb, var(--color-accent-primary) 70%, transparent) !important;
+}
+
+.border-yellow-500\/60 {
+  border-color: color-mix(in srgb, var(--color-accent-primary) 60%, transparent) !important;
+}
+
+.border-yellow-500\/50 {
+  border-color: color-mix(in srgb, var(--color-accent-primary) 50%, transparent) !important;
+}
+
+.border-yellow-500\/40 {
+  border-color: color-mix(in srgb, var(--color-accent-primary) 40%, transparent) !important;
+}
+
+.border-yellow-500\/30 {
+  border-color: color-mix(in srgb, var(--color-accent-primary) 30%, transparent) !important;
+}
+
+.border-yellow-500\/20 {
+  border-color: color-mix(in srgb, var(--color-accent-primary) 20%, transparent) !important;
+}
+
+.border-t-yellow-500 {
+  border-top-color: var(--color-accent-primary) !important;
 }
 
 html[data-reduced-motion='true'] *,
