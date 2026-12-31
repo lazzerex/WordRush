@@ -4,7 +4,6 @@ import { describe, expect, it } from 'vitest';
 import { getDefaultThemeVariables } from './theme';
 
 const GLOBALS_CSS_PATH = path.resolve(process.cwd(), 'src/app/globals.css');
-const DOCK_CSS_PATH = path.resolve(process.cwd(), 'src/components/Dock.css');
 const SEED_SQL_PATH = path.resolve(process.cwd(), 'supabase/seed.sql');
 
 function parseSeededThemes(sql: string): Array<{ name: string; vars: Record<string, string> }> {
@@ -70,7 +69,6 @@ function parseThemeTokens(css: string): Record<string, string> {
 
 describe('theme tokens and CSS accessibility contract', () => {
   const globalsCss = readFileSync(GLOBALS_CSS_PATH, 'utf8');
-  const dockCss = readFileSync(DOCK_CSS_PATH, 'utf8');
   const themeTokens = parseThemeTokens(globalsCss);
   const defaultThemeVars = getDefaultThemeVariables();
 
@@ -117,37 +115,25 @@ describe('theme tokens and CSS accessibility contract', () => {
     expect(contrastRatio(errorColor, bgPrimary)).toBeGreaterThanOrEqual(4.5);
   });
 
-  it('has zero unresolved var(--color-*) references in globals.css and Dock.css', () => {
-    const combinedCss = `${globalsCss}\n${dockCss}`;
+  it('has zero unresolved var(--color-*) references in globals.css', () => {
     const referenced = new Set<string>();
     const varRegex = /var\((--color-[a-z0-9-]+)\)/gi;
-    let match = varRegex.exec(combinedCss);
+    let match = varRegex.exec(globalsCss);
     while (match !== null) {
       if (match[1]) {
         referenced.add(match[1]);
       }
-      match = varRegex.exec(combinedCss);
+      match = varRegex.exec(globalsCss);
     }
     const unresolved = Array.from(referenced).filter((token) => !(token in themeTokens));
     expect(unresolved).toEqual([]);
   });
 
-  it('preserves visible :focus-visible outlines in globals.css and Dock.css', () => {
+  it('preserves visible :focus-visible outlines in globals.css', () => {
     const focusBlock = globalsCss.match(/:focus-visible\s*\{([\s\S]*?)\}/);
     expect(focusBlock).not.toBeNull();
     expect(focusBlock?.[1]).toMatch(/outline\s*:\s*2px\s+solid/);
     expect(focusBlock?.[1]).not.toMatch(/outline\s*:\s*none/);
-
-    const dockItemBlock = dockCss.match(/\.dock-item\s*\{([\s\S]*?)\}/);
-    expect(dockItemBlock).not.toBeNull();
-    expect(dockItemBlock?.[1]).not.toMatch(/outline\s*:\s*none/);
-
-    const dockFocusBlock = dockCss.match(/\.dock-item:focus-visible\s*\{([\s\S]*?)\}/);
-    expect(dockFocusBlock).not.toBeNull();
-    expect(dockFocusBlock?.[1]).toMatch(/outline\s*:\s*2px\s+solid/);
-
-    expect(dockCss).not.toContain('#060010');
-    expect(dockCss).not.toContain('#222');
   });
 
   it('disables motion cleanly under prefers-reduced-motion without re-enabling animations', () => {

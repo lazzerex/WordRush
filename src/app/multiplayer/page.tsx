@@ -151,21 +151,6 @@ export default function MultiplayerPage() {
     eloTrend === 'up' ? 'text-green-400' : eloTrend === 'down' ? 'text-red-400' : 'text-yellow-500'
   }`;
 
-  // Track original ELO before match starts
-  const [originalElo, setOriginalElo] = useState<number | null>(null);
-  useEffect(() => {
-    if (
-      phase === 'playing' &&
-      originalElo === null &&
-      typeof rankedStats?.elo_rating === 'number'
-    ) {
-      setOriginalElo(rankedStats.elo_rating);
-    }
-    if (phase !== 'playing' && phase !== 'completed') {
-      setOriginalElo(null);
-    }
-  }, [phase, rankedStats?.elo_rating, originalElo]);
-
   if (inMatch && match && me) {
     return (
       <div className="min-h-screen bg-zinc-900 text-zinc-100">

@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useRef, useCallback } from 'react';
 import type { User } from '@supabase/supabase-js';
-import { getUserResultsPaginated, deleteResult } from '@/lib/typingResults';
+import { createTypingResultsService } from '@/services/typingResultsService';
 import { createSynchronousActionLock } from '@/lib/actionLock';
 import { formatDateTimeHydrationSafe } from '@/lib/dateFormat';
 import type { TypingResult } from '@/types/database';
@@ -43,7 +43,8 @@ export default function ResultsClient({
     const safePage = Math.max(1, requestedPage);
     const offset = (safePage - 1) * PAGE_SIZE;
 
-    const { results: pageResults, total } = await getUserResultsPaginated(PAGE_SIZE, offset);
+    const { results: pageResults, total } =
+      await createTypingResultsService().getUserResultsPaginated(PAGE_SIZE, offset);
     const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
     const normalizedPage = Math.min(safePage, totalPages);
 
@@ -69,7 +70,7 @@ export default function ResultsClient({
     await deleteLockRef.current.run(async () => {
       setDeleting(resultId);
       setDeleteError(null);
-      const success = await deleteResult(resultId);
+      const success = await createTypingResultsService().deleteResult(resultId);
 
       if (success) {
         await loadResults(page);

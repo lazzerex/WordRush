@@ -13,7 +13,7 @@ import {
 } from '@/lib/accountStats';
 import { DURATION_OPTIONS } from '@/constants/testConfig';
 import { formatDateTimeHydrationSafe, formatUtcDate } from '@/lib/dateFormat';
-import { getUserStats } from '@/lib/typingResults';
+import { createTypingResultsService } from '@/services/typingResultsService';
 import type { UserStats } from '@/types/database';
 import ActivityHeatmap from '@/components/ActivityHeatmap';
 import Modal from '@/components/ui/Modal';
@@ -110,7 +110,7 @@ export default function AccountClient({
 
   const loadStats = useCallback(async () => {
     setLoadingStats(true);
-    const userStats = await getUserStats();
+    const userStats = await createTypingResultsService().getUserStats();
     setStats(userStats);
     setLoadingStats(false);
   }, []);

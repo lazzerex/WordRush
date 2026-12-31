@@ -1,5 +1,4 @@
 @import "tailwindcss";
-@import '../components/Dock.css';
 
 /* Utility class for Roboto Mono font (loaded via next/font in layout.tsx) */
 .roboto-mono {

@@ -14,7 +14,7 @@ const nextConfig: NextConfig = {
     '/api/admin/openapi': ['./src/app/api/**/*.ts'],
   },
   async headers() {
-    // Content-Security-Policy is set per-request in middleware.ts (needs a
+    // Content-Security-Policy is set per-request in proxy.ts (needs a
     // fresh nonce each time, so it can't live in this static config).
     const securityHeaders = [
       { key: 'X-Frame-Options', value: 'DENY' },
