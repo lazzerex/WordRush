@@ -32,13 +32,43 @@ describe('proxy security and routing', () => {
     mockProfileSingle.mockResolvedValue({ data: { is_admin: false } });
   });
 
-  it('attaches CSP nonce header and excludes Upstash Redis URL from connect-src', async () => {
+  it('attaches matching CSP nonce on both forwarded request and response headers', async () => {
     const res = await proxy(new NextRequest('http://localhost:3000/'));
     const csp = res.headers.get('Content-Security-Policy') || '';
+    const forwardedCsp = res.headers.get('x-middleware-request-content-security-policy');
+    const forwardedNonce = res.headers.get('x-middleware-request-x-nonce');
+
     expect(csp).toContain("script-src 'self' 'nonce-");
     expect(csp).toContain("frame-ancestors 'none'");
     expect(csp).not.toContain('redis.upstash.io');
     expect(csp).not.toContain('challenges.cloudflare.com');
+    expect(forwardedCsp).toBe(csp);
+    expect(forwardedNonce).toBeTruthy();
+    expect(csp).toContain(`'nonce-${forwardedNonce}'`);
+  });
+
+  it('maps local http Supabase URLs to ws in CSP connect-src', async () => {
+    process.env.NEXT_PUBLIC_SUPABASE_URL = 'http://127.0.0.1:54321';
+    const res = await proxy(new NextRequest('http://localhost:3000/'));
+    const csp = res.headers.get('Content-Security-Policy') || '';
+    expect(csp).toMatch(/connect-src [^;]*http:\/\/127\.0\.0\.1:54321/);
+    expect(csp).toMatch(/connect-src [^;]*ws:\/\/127\.0\.0\.1:54321/);
+  });
+
+  it('preserves forwarded CSP header when clearing stale refresh cookies on public routes', async () => {
+    mockGetUser.mockResolvedValue({
+      data: { user: null },
+      error: { message: 'refresh_token_not_found' },
+    });
+
+    const req = new NextRequest('http://localhost:3000/', {
+      headers: { cookie: 'sb-test-auth-token=stale' },
+    });
+    const res = await proxy(req);
+    expect(res.status).toBe(200);
+    expect(res.headers.get('x-middleware-request-content-security-policy')).toBe(
+      res.headers.get('Content-Security-Policy')
+    );
   });
 
   it('allowlists Cloudflare Turnstile in CSP when site key is configured', async () => {

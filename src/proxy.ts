@@ -16,6 +16,10 @@ function buildCsp(nonce: string) {
   const turnstileEnabled = Boolean(process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY?.trim());
   const turnstileOrigin = turnstileEnabled ? 'https://challenges.cloudflare.com' : '';
   const frameSrcDirective = turnstileEnabled ? `frame-src 'self' ${turnstileOrigin};` : '';
+  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || '';
+  const supabaseWsUrl = supabaseUrl.replace(/^https?:\/\//, (scheme) =>
+    scheme === 'https://' ? 'wss://' : 'ws://'
+  );
 
   return `
     default-src 'self';
@@ -23,7 +27,7 @@ function buildCsp(nonce: string) {
     style-src 'self' 'unsafe-inline';
     img-src 'self' data: blob: https:;
     font-src 'self' data:;
-    connect-src 'self' ${process.env.NEXT_PUBLIC_SUPABASE_URL || ''} ${(process.env.NEXT_PUBLIC_SUPABASE_URL || '').replace('https://', 'wss://')} ${sentryIngestOrigin()} ${turnstileOrigin};
+    connect-src 'self' ${supabaseUrl} ${supabaseWsUrl} ${sentryIngestOrigin()} ${turnstileOrigin};
     ${frameSrcDirective}
     object-src 'none';
     base-uri 'self';
@@ -62,15 +66,17 @@ export function shouldSkipProxyAuth(pathname: string, method: string): boolean {
   return false;
 }
 
-function withCsp(response: NextResponse, nonce: string) {
-  response.headers.set('Content-Security-Policy', buildCsp(nonce));
+function withCsp(response: NextResponse, csp: string) {
+  response.headers.set('Content-Security-Policy', csp);
   return response;
 }
 
 export async function proxy(request: NextRequest) {
   const nonce = Buffer.from(crypto.randomUUID()).toString('base64');
+  const csp = buildCsp(nonce);
   const requestHeaders = new Headers(request.headers);
   requestHeaders.set('x-nonce', nonce);
+  requestHeaders.set('Content-Security-Policy', csp);
 
   let supabaseResponse = NextResponse.next({
     request: {
@@ -79,7 +85,7 @@ export async function proxy(request: NextRequest) {
   });
 
   if (shouldSkipProxyAuth(request.nextUrl.pathname, request.method)) {
-    return withCsp(supabaseResponse, nonce);
+    return withCsp(supabaseResponse, csp);
   }
 
   const supabase = createServerClient(
@@ -137,7 +143,7 @@ export async function proxy(request: NextRequest) {
         response.cookies.delete(name);
       });
 
-      return withCsp(response, nonce);
+      return withCsp(response, csp);
     }
 
     user = data.user;
@@ -150,13 +156,13 @@ export async function proxy(request: NextRequest) {
   if (isProtectedRoute && !user) {
     const redirectUrl = new URL('/login', request.url);
     redirectUrl.searchParams.set('returnTo', request.nextUrl.pathname);
-    return withCsp(NextResponse.redirect(redirectUrl), nonce);
+    return withCsp(NextResponse.redirect(redirectUrl), csp);
   }
 
   // Protect admin routes - check if user is admin
   if (request.nextUrl.pathname.startsWith('/admin')) {
     if (!user) {
-      return withCsp(NextResponse.redirect(new URL('/login', request.url)), nonce);
+      return withCsp(NextResponse.redirect(new URL('/login', request.url)), csp);
     }
 
     // Check admin status
@@ -167,7 +173,7 @@ export async function proxy(request: NextRequest) {
       .single();
 
     if (!profile?.is_admin) {
-      return withCsp(NextResponse.redirect(new URL('/', request.url)), nonce);
+      return withCsp(NextResponse.redirect(new URL('/', request.url)), csp);
     }
   }
 
@@ -177,10 +183,10 @@ export async function proxy(request: NextRequest) {
       request.nextUrl.pathname.startsWith('/register')) &&
     user
   ) {
-    return withCsp(NextResponse.redirect(new URL('/account', request.url)), nonce);
+    return withCsp(NextResponse.redirect(new URL('/account', request.url)), csp);
   }
 
-  return withCsp(supabaseResponse, nonce);
+  return withCsp(supabaseResponse, csp);
 }
 
 export const config = {
