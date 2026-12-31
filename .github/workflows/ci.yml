@@ -138,6 +138,7 @@ jobs:
     timeout-minutes: 15
 
     env:
+      WORDRUSH_DIST_DIR: .next-e2e
       NEXT_PUBLIC_SUPABASE_URL: http://127.0.0.1:54321
       NEXT_PUBLIC_SUPABASE_ANON_KEY: placeholder-anon-key
       SUPABASE_SERVICE_ROLE_KEY: placeholder-service-role-key
@@ -190,6 +191,8 @@ jobs:
         run: npm run build
 
       - name: Run Playwright E2E
+        env:
+          E2E_SKIP_BUILD: 'true'
         run: npm run test:e2e
 
       - name: Upload Playwright report on failure

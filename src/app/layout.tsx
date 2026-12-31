@@ -87,7 +87,7 @@ export const metadata: Metadata = {
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   // Reading headers() opts this layout into dynamic rendering, which is
-  // required for Next.js to apply the per-request CSP nonce (see middleware.ts)
+  // required for Next.js to apply the per-request CSP nonce (see proxy.ts)
   // to the inline scripts it generates.
   await headers();
 

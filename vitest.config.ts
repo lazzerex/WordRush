@@ -33,7 +33,6 @@ export default defineConfig({
         'src/lib/ui-events.ts',
         'src/lib/uuid.ts',
         'src/lib/theme.ts',
-        'src/lib/typingResults.ts',
         'src/lib/leaderboard.ts',
         'src/lib/admin.ts',
         'src/services/multiplayerService.ts',

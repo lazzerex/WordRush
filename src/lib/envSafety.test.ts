@@ -18,13 +18,14 @@ describe('isLocalHostUrl', () => {
 });
 
 describe('assertNonProductionTargets', () => {
-  it('throws when Supabase or Upstash env vars point to remote hosts', () => {
+  it('throws when Supabase, Upstash, or Playwright env vars point to remote hosts', () => {
     expect(() =>
       assertNonProductionTargets({
         NEXT_PUBLIC_SUPABASE_URL: 'https://prod.supabase.co',
         UPSTASH_REDIS_REST_URL: 'https://prod.upstash.io',
+        PLAYWRIGHT_BASE_URL: 'https://wordrush-io.vercel.app',
       })
-    ).toThrow(/NEXT_PUBLIC_SUPABASE_URL.*UPSTASH_REDIS_REST_URL/);
+    ).toThrow(/NEXT_PUBLIC_SUPABASE_URL.*UPSTASH_REDIS_REST_URL.*PLAYWRIGHT_BASE_URL/);
   });
 
   it('passes for local URLs or explicit ALLOW_PRODUCTION_TARGET override', () => {

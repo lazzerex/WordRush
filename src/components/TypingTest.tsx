@@ -290,7 +290,6 @@ const TypingTest: React.FC<TypingTestProps> = ({ initialSession = null }) => {
 
         testIdRef.current = payload.sessionId;
         rankedWordsRef.current.set(language, payload.wordList);
-        localStorage.setItem('currentTestId', payload.sessionId);
         initializeTest(payload.wordList, duration);
 
         if (shouldFocusInput && inputRef.current) {
@@ -539,7 +538,6 @@ const TypingTest: React.FC<TypingTestProps> = ({ initialSession = null }) => {
 
     if (initialSessionPendingRef.current && initialSession) {
       initialSessionPendingRef.current = false;
-      localStorage.setItem('currentTestId', initialSession.sessionId);
       return;
     }
 
@@ -736,9 +734,6 @@ const TypingTest: React.FC<TypingTestProps> = ({ initialSession = null }) => {
         applyServerData(result.data);
       } else {
         applyServerData(result.data);
-
-        // Clear the test ID from localStorage after successful submission
-        localStorage.removeItem('currentTestId');
       }
     } catch (error) {
       // Network or other errors - log but don't break UX
@@ -1016,7 +1011,6 @@ const TypingTest: React.FC<TypingTestProps> = ({ initialSession = null }) => {
       prefetchedSessionRef.current = null;
       sessionRequestIdRef.current += 1;
       testIdRef.current = prefetched.sessionId;
-      localStorage.setItem('currentTestId', prefetched.sessionId);
       setWordPoolError(null);
       initializeTest(prefetched.wordList, selectedDuration);
       inputRef.current?.focus();

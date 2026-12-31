@@ -49,7 +49,6 @@ import sitemap from '@/app/sitemap';
 import { DEFAULT_TEST_CUSTOMIZATION } from '@/lib/testCustomization';
 import ChatBox from './ChatBox';
 import CookieNotice, { isNoticeDismissed } from './CookieNotice';
-import Dock from './Dock';
 import Navigation from './Navigation';
 import OfflineBanner from './OfflineBanner';
 import { TestConfigBar } from './TypingTest/TestConfigBar';
@@ -96,37 +95,6 @@ describe('SSR accessibility invariants', () => {
     expect(html).toContain('href="/settings"');
     expect(html).toContain('flex items-center gap-2 lg:gap-3 shrink-0');
     expect(html).not.toMatch(/<h1[\s>]/i);
-    assertEveryButtonHasAccessibleName(html);
-  });
-
-  it('renders Dock as a toolbar of native buttons with non-focusable dividers', () => {
-    const html = renderToStaticMarkup(
-      React.createElement(Dock, {
-        items: [
-          {
-            icon: React.createElement('span', null, 'S'),
-            label: 'Shop',
-            onClick: () => {},
-          },
-          { kind: 'divider' },
-          {
-            icon: React.createElement('span', null, '30s'),
-            label: '30 seconds',
-            active: true,
-            onClick: () => {},
-          },
-        ],
-      })
-    );
-
-    expect(html).toContain('role="toolbar"');
-    expect(html).not.toContain('aria-haspopup');
-    expect(html).not.toContain('role="button"');
-    const buttonMatches = html.match(/<button\b/gi) ?? [];
-    expect(buttonMatches.length).toBe(2);
-    expect(html).toContain('aria-label="Shop"');
-    expect(html).toContain('aria-label="30 seconds"');
-    expect(html).toContain('aria-pressed="true"');
     assertEveryButtonHasAccessibleName(html);
   });
 
