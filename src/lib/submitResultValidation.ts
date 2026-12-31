@@ -1,6 +1,9 @@
 import { createHash } from 'node:crypto';
 import { DURATION_OPTIONS } from '@/constants/testConfig';
 import type { TypingSession } from '@/lib/session';
+import { normalizeTypingText, scoreTypingSubmission } from '@/lib/typingScoring';
+
+export { normalizeTypingText, scoreTypingSubmission };
 
 const UUID_V4_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -9,10 +12,6 @@ const MAX_WORDS_TYPED = 2000;
 const MAX_EXPECTED_WORDS = 5000;
 export const MIN_SERVER_ELAPSED_GRACE_MS = 3000;
 export const MAX_SESSION_IDLE_SECONDS = 600;
-
-export function normalizeTypingText(value: string): string {
-  return value.normalize('NFC');
-}
 
 export interface SubmitResultKeystroke {
   timestamp: number;
@@ -228,49 +227,4 @@ export function validateServerSessionSubmission(params: {
   }
 
   return { valid: true, expectedWords: authoritativeWords };
-}
-
-export function scoreTypingSubmission(
-  wordsTyped: string[],
-  expectedWords: string[],
-  duration: number
-): {
-  wpm: number;
-  accuracy: number;
-  correctChars: number;
-  incorrectChars: number;
-  totalWords: number;
-} {
-  let correctChars = 0;
-  let incorrectChars = 0;
-  let totalWords = 0;
-
-  for (let i = 0; i < Math.min(wordsTyped.length, expectedWords.length); i++) {
-    const typed = normalizeTypingText(wordsTyped[i] || '');
-    const expected = normalizeTypingText(expectedWords[i] || '');
-    totalWords++;
-
-    if (typed === expected) {
-      correctChars += expected.length + 1;
-    } else {
-      const minLength = Math.min(typed.length, expected.length);
-      let matchingChars = 0;
-
-      for (let j = 0; j < minLength; j++) {
-        if (typed[j] === expected[j]) {
-          matchingChars++;
-        }
-      }
-
-      correctChars += matchingChars;
-      incorrectChars += Math.abs(typed.length - expected.length) + (minLength - matchingChars) + 1;
-    }
-  }
-
-  const timeInMinutes = duration / 60;
-  const wpm = timeInMinutes > 0 ? Math.round(correctChars / 5 / timeInMinutes) : 0;
-  const totalChars = correctChars + incorrectChars;
-  const accuracy = totalChars > 0 ? Math.round((correctChars / totalChars) * 100) : 100;
-
-  return { wpm, accuracy, correctChars, incorrectChars, totalWords };
 }
