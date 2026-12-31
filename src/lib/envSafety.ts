@@ -24,6 +24,7 @@ export function assertNonProductionTargets(
     'NEXT_PUBLIC_SUPABASE_URL',
     'UPSTASH_REDIS_REST_URL',
     'NEXT_PUBLIC_SITE_URL',
+    'PLAYWRIGHT_BASE_URL',
   ];
 
   const remoteTargets = guardedVars.filter((name) => !isLocalHostUrl(env[name]));
