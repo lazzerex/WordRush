@@ -1,5 +1,6 @@
+import { cookies } from 'next/headers';
 import { createClient } from '@/lib/supabase/server';
-import { issueTypingSession } from '@/lib/typingSession';
+import { getCachedWordPool, issueTypingSession } from '@/lib/typingSession';
 import type { InitialTypingSession } from '@/components/TypingTest/types';
 import HomeClient from './HomeClient';
 
@@ -7,22 +8,47 @@ import HomeClient from './HomeClient';
 export const dynamic = 'force-dynamic';
 
 export default async function Home() {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
+  const cookieStore = await cookies();
+  const hasAuthCookie = cookieStore
+    .getAll()
+    .some((cookie) => cookie.name.startsWith('sb-') || cookie.name.includes('auth-token'));
 
+  let user: { id: string } | null = null;
   let initialSession: InitialTypingSession | null = null;
+
   try {
-    const result = await issueTypingSession({
-      supabase,
-      userId: user?.id ?? null,
-      duration: 30,
-      language: 'en',
-      theme: 'monkeytype-inspired',
-    });
-    if (result.ok) {
-      initialSession = result.session;
+    if (hasAuthCookie) {
+      const supabase = await createClient();
+      const [authResult, cachedPool] = await Promise.all([
+        supabase.auth.getUser(),
+        getCachedWordPool('en'),
+      ]);
+      user = authResult.data.user;
+      const result = await issueTypingSession({
+        supabase,
+        userId: user?.id ?? null,
+        duration: 30,
+        language: 'en',
+        theme: 'monkeytype-inspired',
+        prefetchedPool: cachedPool ?? undefined,
+      });
+      if (result.ok) {
+        initialSession = result.session;
+      }
+    } else {
+      const cachedPool = await getCachedWordPool('en');
+      const supabase = cachedPool ? undefined : await createClient();
+      const result = await issueTypingSession({
+        supabase,
+        userId: null,
+        duration: 30,
+        language: 'en',
+        theme: 'monkeytype-inspired',
+        prefetchedPool: cachedPool ?? undefined,
+      });
+      if (result.ok) {
+        initialSession = result.session;
+      }
     }
   } catch {
     initialSession = null;

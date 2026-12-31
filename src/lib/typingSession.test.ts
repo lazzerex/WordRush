@@ -7,7 +7,12 @@ vi.mock('@/lib/session', () => ({
   createTypingSession: (...args: unknown[]) => mockCreateTypingSession(...args),
 }));
 
-import { clearWordPoolCache, getSessionWordCount, issueTypingSession } from './typingSession';
+import {
+  clearWordPoolCache,
+  getCachedWordPool,
+  getSessionWordCount,
+  issueTypingSession,
+} from './typingSession';
 
 function createMockSupabase(orderResult: { data: unknown[] | null; error: unknown }) {
   const order = vi.fn(async () => orderResult);
@@ -107,5 +112,39 @@ describe('typingSession', () => {
     expect(second.ok).toBe(true);
     expect(order).toHaveBeenCalledTimes(1);
     expect(mockCreateTypingSession).toHaveBeenCalledTimes(1);
+  });
+
+  it('uses prefetchedPool without querying Supabase and serves warm cache from getCachedWordPool', async () => {
+    const { supabase, order } = createMockSupabase({
+      data: [{ word: 'unused' }],
+      error: null,
+    });
+
+    const res = await issueTypingSession({
+      supabase,
+      userId: null,
+      duration: 30,
+      language: 'en',
+      theme: 'default',
+      prefetchedPool: ['alpha', 'bravo'],
+    });
+    expect(res.ok).toBe(true);
+    expect(order).not.toHaveBeenCalled();
+
+    const cached = await getCachedWordPool('en');
+    expect(cached).toEqual(['alpha', 'bravo']);
+  });
+
+  it('returns 500 when cold cache has no Supabase client and returns null when cached fetch fails outside Next', async () => {
+    const res = await issueTypingSession({
+      userId: null,
+      duration: 30,
+      language: 'en',
+      theme: 'default',
+    });
+    expect(res).toEqual({ ok: false, status: 500, error: 'Failed to load word pool' });
+
+    const cached = await getCachedWordPool('en');
+    expect(cached).toBeNull();
   });
 });

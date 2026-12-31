@@ -49,6 +49,14 @@ const PUBLIC_STATELESS_API_PATHS = [
 
 const PUBLIC_READ_ONLY_API_PATHS = ['/api/active-users', '/api/chat'];
 
+function isSupabaseAuthCookie(name: string): boolean {
+  return name.startsWith('sb-') || name.includes('auth-token');
+}
+
+export function hasSupabaseAuthCookie(request: NextRequest): boolean {
+  return request.cookies.getAll().some((cookie) => isSupabaseAuthCookie(cookie.name));
+}
+
 export function shouldSkipProxyAuth(pathname: string, method: string): boolean {
   if (
     PUBLIC_STATELESS_API_PATHS.some(
@@ -88,6 +96,20 @@ export async function proxy(request: NextRequest) {
     return withCsp(supabaseResponse, csp);
   }
 
+  const protectedRoutes = ['/account', '/admin', '/shop', '/customize'];
+  const isProtectedRoute = protectedRoutes.some((route) =>
+    request.nextUrl.pathname.startsWith(route)
+  );
+
+  if (!hasSupabaseAuthCookie(request)) {
+    if (isProtectedRoute) {
+      const redirectUrl = new URL('/login', request.url);
+      redirectUrl.searchParams.set('returnTo', request.nextUrl.pathname);
+      return withCsp(NextResponse.redirect(redirectUrl), csp);
+    }
+    return withCsp(supabaseResponse, csp);
+  }
+
   const supabase = createServerClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
@@ -111,11 +133,6 @@ export async function proxy(request: NextRequest) {
     }
   );
 
-  const protectedRoutes = ['/account', '/admin', '/shop', '/customize'];
-  const isProtectedRoute = protectedRoutes.some((route) =>
-    request.nextUrl.pathname.startsWith(route)
-  );
-
   // Refreshing the auth token
   let user = null;
   try {
@@ -125,7 +142,7 @@ export async function proxy(request: NextRequest) {
     if (error && error.message.includes('refresh_token_not_found')) {
       const cookiesToClear = request.cookies
         .getAll()
-        .filter((cookie) => cookie.name.startsWith('sb-') || cookie.name.includes('auth-token'));
+        .filter((cookie) => isSupabaseAuthCookie(cookie.name));
 
       const response = isProtectedRoute
         ? (() => {
